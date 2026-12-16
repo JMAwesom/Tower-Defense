@@ -358,6 +358,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         realm={sceneRealm}
         loadout={sceneRealm === 'frostpunk' ? progress.frostpunkLoadout : progress.loadout}
         armoryFocusTowerId={activeTab === 'armory' ? inspectedTower.id : null}
+        tab={activeTab}
         graphicsQuality={progress.graphicsQuality ?? 'high'}
         onClickLoadoutSlot={(slotIdx) => {
           setActiveSlotIndex(slotIdx);
