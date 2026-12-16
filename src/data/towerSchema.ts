@@ -38,6 +38,8 @@ export type AbilityEffectType =
   | 'airstrike'
   | 'barrage'
   | 'cloak'
+  | 'taunt_pulse'
+  | 'crow_murder'
   | 'slam_stun'
   | 'toxic_blast'
   | 'overcharge'
@@ -272,6 +274,7 @@ export interface TowerBaseStats {
   reloadCash?: number;
   autoRebuildTime?: number; // seconds (Sentry, XWM Turret)
   tauntPriority?: number; // Scarecrow decoy priority
+  damageReductionPct?: number; // fraction of incoming damage ignored (Scarecrow straw armour, 0.4)
   antiHealDuration?: number;
   debuffResistPct?: number;
   flyerDamageMult?: number;
