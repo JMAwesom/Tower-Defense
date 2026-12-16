@@ -693,7 +693,8 @@ export function computeTowerStats(
       slotMap.set(key, { ...tier.spawnsUnitOverride, slot: key });
     }
     if (tier.mineConfigOverride) {
-      stats.mineConfig = { ...tier.mineConfigOverride };
+      // Merge, so a mine trait from one path (homing, bonus cash) survives the other path's override.
+      stats.mineConfig = { ...(stats.mineConfig ?? {}), ...tier.mineConfigOverride } as MineConfig;
     }
     if (tier.weaponModesOverride) {
       stats.weaponModes = tier.weaponModesOverride.map((m) => ({ ...m }));
