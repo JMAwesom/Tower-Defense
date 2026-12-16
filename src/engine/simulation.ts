@@ -55,6 +55,9 @@ interface PendingSpawn {
   pathIndex: number;
 }
 
+// Enemy ids already reported as missing, so each one logs a single warning.
+const warnedMissingArchetypes = new Set<string>();
+
 export class GameSimulation {
   public realm: GameRealm;
   public map: MapDefinition;
@@ -1907,7 +1910,14 @@ export class GameSimulation {
       (this.realm === 'frostpunk'
         ? FROSTPUNK_ENEMIES[archetypeId] ?? ENEMY_ARCHETYPES[archetypeId]
         : ENEMY_ARCHETYPES[archetypeId]);
-    if (!arch) return;
+    if (!arch) {
+      // Unknown archetypes used to vanish silently; warn once per id so wave-table typos surface in dev.
+      if (!warnedMissingArchetypes.has(archetypeId)) {
+        warnedMissingArchetypes.add(archetypeId);
+        console.warn(`[simulation] No archetype defined for enemy id "${archetypeId}"; it will not spawn.`);
+      }
+      return;
+    }
 
     const pIdx = pathIndex % this.map.paths.length;
     const startPt = overridePos ?? this.map.paths[pIdx][0];
