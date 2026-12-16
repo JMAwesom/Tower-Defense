@@ -7,7 +7,9 @@ import {
 import { TowerDefinition } from './data/towerSchema';
 import { MAPS } from './data/maps';
 import { GAME_MODES } from './data/gamemodes';
-import { getEventById } from './data/eventsData';
+import { getEventById, getEventMapById } from './data/eventsData';
+import { FROSTPUNK_MAPS, FROSTPUNK_MODES } from './data/frostpunkData';
+import { MissionBriefing } from './components/MissionBriefing';
 import {
   EventDifficulty,
   EventId,
@@ -21,6 +23,23 @@ import { MatchView } from './components/MatchView';
 import { musicManager } from './audio/musicManager';
 
 const STORAGE_KEY = 'gda_tactical_tdx_progress_v1';
+const SKIP_BRIEFING_KEY = 'gda_tactical_skip_briefing_v1';
+
+function loadSkipBriefing(): boolean {
+  try {
+    return localStorage.getItem(SKIP_BRIEFING_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveSkipBriefing(value: boolean) {
+  try {
+    localStorage.setItem(SKIP_BRIEFING_KEY, value ? '1' : '0');
+  } catch {
+    // Ignore storage errors; the preference just won't persist.
+  }
+}
 
 const DEFAULT_FROSTPUNK_LOADOUT = [
   'mountain_climber',
@@ -159,6 +178,8 @@ function loadProgress(): PlayerProgress {
 export default function App() {
   const [progress, setProgress] = useState<PlayerProgress>(loadProgress);
   const [screen, setScreen] = useState<'lobby' | 'match'>('lobby');
+  const [briefingOpen, setBriefingOpen] = useState(false);
+  const [skipBriefing, setSkipBriefing] = useState<boolean>(loadSkipBriefing);
   const [selectedMapId, setSelectedMapId] = useState<string>(MAPS[0].id);
   const [selectedModeId, setSelectedModeId] = useState<GameModeId>(GAME_MODES[1].id);
   const [activeMatchConfig, setActiveMatchConfig] = useState<{
@@ -296,7 +317,8 @@ export default function App() {
       eventId: null,
       eventDifficulty: 'normal',
     });
-    setScreen('match');
+    if (skipBriefing) setScreen('match');
+    else setBriefingOpen(true);
   };
 
   const handleStartFrostpunkMatch = (mapId: string, modeId: GameModeId) => {
@@ -307,7 +329,8 @@ export default function App() {
       eventId: null,
       eventDifficulty: 'normal',
     });
-    setScreen('match');
+    if (skipBriefing) setScreen('match');
+    else setBriefingOpen(true);
   };
 
   const handleStartEventMatch = (eventId: EventId, difficulty: EventDifficulty) => {
@@ -320,7 +343,8 @@ export default function App() {
       eventId,
       eventDifficulty: difficulty,
     });
-    setScreen('match');
+    if (skipBriefing) setScreen('match');
+    else setBriefingOpen(true);
   };
 
   const handleMatchEnd = useCallback(
@@ -394,7 +418,47 @@ export default function App() {
     );
   }
 
+  // Briefing data for the match that is about to start (set just before the briefing opens).
+  const briefingData = (() => {
+    const cfg = activeMatchConfig;
+    const ev = cfg.eventId ? getEventById(cfg.eventId) : undefined;
+    const map =
+      (ev ? getEventMapById(ev.mapId) : undefined) ??
+      [...MAPS, ...FROSTPUNK_MAPS].find((m) => m.id === cfg.mapId) ??
+      MAPS[0];
+    const loadoutIds = cfg.realm === 'frostpunk' ? progress.frostpunkLoadout : progress.loadout;
+    const loadout = loadoutIds
+      .map((id) => getTowerById(id))
+      .filter((t): t is TowerDefinition => Boolean(t));
+    if (ev) {
+      return {
+        map,
+        title: ev.name,
+        subtitle: ev.subtitle,
+        totalWaves: ev.totalWaves,
+        bossName: ev.bossName,
+        hazards: ev.mechanicBullets,
+        rewards: cfg.eventDifficulty === 'nightmare' ? ev.nightmareRewards : ev.normalRewards,
+        loadout,
+      };
+    }
+    const mode =
+      (cfg.realm === 'frostpunk' ? FROSTPUNK_MODES : GAME_MODES).find((m) => m.id === cfg.modeId) ??
+      GAME_MODES[0];
+    return {
+      map,
+      title: mode.name,
+      subtitle: mode.subtitle,
+      totalWaves: mode.totalWaves,
+      bossName: mode.bossName,
+      hazards: [] as string[],
+      rewards: { gold: mode.goldReward, crystals: mode.crystalReward },
+      loadout,
+    };
+  })();
+
   return (
+    <>
     <LobbyView
       progress={progress}
       selectedMapId={selectedMapId}
@@ -412,5 +476,28 @@ export default function App() {
       onStartFrostpunkMatch={handleStartFrostpunkMatch}
       onStartEventMatch={handleStartEventMatch}
     />
+    {briefingOpen && screen === 'lobby' && (
+      <MissionBriefing
+        map={briefingData.map}
+        title={briefingData.title}
+        subtitle={briefingData.subtitle}
+        totalWaves={briefingData.totalWaves}
+        bossName={briefingData.bossName}
+        hazards={briefingData.hazards}
+        rewards={briefingData.rewards}
+        loadout={briefingData.loadout}
+        skipNextTime={skipBriefing}
+        onToggleSkip={(value) => {
+          setSkipBriefing(value);
+          saveSkipBriefing(value);
+        }}
+        onBegin={() => {
+          setBriefingOpen(false);
+          setScreen('match');
+        }}
+        onCancel={() => setBriefingOpen(false)}
+      />
+    )}
+    </>
   );
 }
