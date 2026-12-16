@@ -338,8 +338,10 @@ export default function App() {
         if (result.victory && result.eventId) {
           const ev = getEventById(result.eventId);
           if (ev) {
-            if (!nextUnlocked.includes(ev.rewardTowerId)) {
-              nextUnlocked = [...nextUnlocked, ev.rewardTowerId];
+            for (const rewardId of [ev.rewardTowerId, ...(ev.bonusRewardTowerIds ?? [])]) {
+              if (!nextUnlocked.includes(rewardId)) {
+                nextUnlocked = [...nextUnlocked, rewardId];
+              }
             }
             const diffKey = result.eventDifficulty ?? 'normal';
             nextCompleted = {

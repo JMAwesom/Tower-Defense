@@ -25,7 +25,8 @@ export type EventId =
   | 'event_iron_empire'
   | 'event_hollowed'
   | 'event_great_whiteout'
-  | 'event_paradox_protocol';
+  | 'event_paradox_protocol'
+  | 'event_armageddon';
 
 export type EventDifficulty = 'normal' | 'nightmare';
 
@@ -41,6 +42,7 @@ export interface EventDefinition {
   totalWaves: number;
   bossName: string;
   rewardTowerId: string;
+  bonusRewardTowerIds?: string[]; // additional towers unlocked on victory
   description: string;
   mechanicBullets: string[];
   accentColor: string;

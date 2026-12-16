@@ -97,6 +97,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
     event_hollowed: 'normal',
     event_great_whiteout: 'normal',
     event_paradox_protocol: 'normal',
+    event_armageddon: 'normal',
   });
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
