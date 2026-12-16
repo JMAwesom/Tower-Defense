@@ -245,6 +245,7 @@ export interface ActiveEnemy {
   attackRange: number;
   attackCooldown: number;
   attackTimer: number;
+  surgeTimer?: number; // boss ability burst remaining (seconds)
   attackSplash: number;
   attackStun: number;
   attackBurnDps: number;

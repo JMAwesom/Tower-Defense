@@ -55,6 +55,12 @@ interface PendingSpawn {
   pathIndex: number;
 }
 
+// Boss pacing: bosses walk slowly, and only surge while using a special ability.
+const BOSS_BASE_SPEED_MULT = 0.7; // bosses walk at 70% of their listed speed
+const BOSS_SURGE_MULT = 1.6; // speed while an ability is active
+const BOSS_SURGE_DURATION = 2.5; // seconds of surge after firing a special attack
+const BOSS_SURGE_RAMP = 0.8; // final seconds of the surge ease back to slow
+
 // Enemy ids already reported as missing, so each one logs a single warning.
 const warnedMissingArchetypes = new Set<string>();
 
@@ -1927,7 +1933,8 @@ export class GameSimulation {
     const waveScale = 1 + Math.max(0, this.wave - 1) * 0.035;
 
     const scaledHp = Math.round(arch.hp * this.mode.hpMultiplier * waveScale * endlessMult);
-    const scaledSpeed = arch.speed * this.mode.speedMultiplier;
+    const bossPace = arch.traits.includes('Boss') ? BOSS_BASE_SPEED_MULT : 1;
+    const scaledSpeed = arch.speed * this.mode.speedMultiplier * bossPace;
 
     this.enemies.push({
       uid: nextUid('enm'),
@@ -3258,7 +3265,13 @@ export class GameSimulation {
             else if (hz.kind === 'time_slow') timeFieldMult = Math.min(timeFieldMult, 0.62);
           }
         }
-        const effectiveSpeed = e.speed * (1 - Math.min(0.75, e.slowPct)) * timeFieldMult;
+        let surgeMult = 1;
+        if (e.surgeTimer && e.surgeTimer > 0) {
+          e.surgeTimer = Math.max(0, e.surgeTimer - dt);
+          const ramp = Math.min(1, e.surgeTimer / BOSS_SURGE_RAMP);
+          surgeMult = 1 + (BOSS_SURGE_MULT - 1) * ramp;
+        }
+        const effectiveSpeed = e.speed * (1 - Math.min(0.75, e.slowPct)) * timeFieldMult * surgeMult;
         const path = this.map.paths[e.pathIndex];
         if (e.waypointIndex < path.length) {
           const wp = path[e.waypointIndex];
@@ -3298,6 +3311,9 @@ export class GameSimulation {
           const targetTower = this.pickTowerForEnemyAttack(e);
           if (targetTower) {
             e.attackTimer = e.attackCooldown;
+            if (e.traits.includes('Boss') && (e.attackType === 'aoe' || e.attackType === 'stun')) {
+              e.surgeTimer = BOSS_SURGE_DURATION;
+            }
             if (e.traits.includes('Boss')) {
               const telegraphDur = e.maxHp >= 45000 ? 3.0 : 2.5;
               if (this.bossTelegraphs.length < 8) {
