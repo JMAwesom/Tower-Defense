@@ -89,6 +89,7 @@ export class GameSimulation {
   public units: AlliedUnit[] = [];
   public mines: TrackMine[] = [];
   public supplyCrates: SupplyCrate[] = [];
+  public orbitalGunshipUid: string | null = null;
   public projectiles: Projectile[] = [];
   public effects: VisualEffect[] = [];
   public hazardZones: HazardZone[] = [];
@@ -851,6 +852,20 @@ export class GameSimulation {
     targetX?: number,
     targetY?: number
   ): boolean {
+    const before = this.units.length;
+    const ok = this.triggerAbilityInner(towerUid, abilityId, targetX, targetY);
+    if (ok) {
+      for (const u of this.units.slice(before)) u.deployed = true;
+    }
+    return ok;
+  }
+
+  private triggerAbilityInner(
+    towerUid: string,
+    abilityId: string,
+    targetX?: number,
+    targetY?: number
+  ): boolean {
     const tower = this.towers.find((t) => t.uid === towerUid);
     if (!tower || tower.rebuildTimer > 0 || tower.disabledLockTimer > 0 || tower.chillLevel >= 100) {
       return false;
@@ -1225,6 +1240,81 @@ export class GameSimulation {
         }
         this.spawnRing(source.x, source.y, rad, '#FB923C');
         this.addFloatingText(source.x, source.y - 24, 'SIGNAL FLARE!', '#FDBA74');
+        break;
+      }
+      case 'hangar_set_patrol': {
+        source.planePatrolArea = { x: tx, y: ty };
+        this.spawnRing(tx, ty, 92, '#22D3EE');
+        this.addFloatingText(tx, ty - 20, 'PLANE PATROL AREA SET', '#22D3EE');
+        break;
+      }
+      case 'hangar_clear_patrol': {
+        source.planePatrolArea = null;
+        this.addFloatingText(source.x, source.y - 20, 'PATROL CLEARED', '#94A3B8');
+        break;
+      }
+      case 'hangar_frogleg': {
+        // Frogleg: chemical/thermite strike. Lowers enemy resistances 35% and burns while it lingers.
+        this.hazardZones.push({
+          uid: nextUid('hz'),
+          kind: 'debuff_zone',
+          x: tx,
+          y: ty,
+          radius: rad,
+          life: ability.duration || 8,
+          maxLife: ability.duration || 8,
+          damagePerSec: ability.power || 260,
+          slowPct: 0,
+          resistanceStripPct: 0.35,
+          ownerTowerUid: source.uid,
+        });
+        this.spawnRing(tx, ty, rad, '#84CC16');
+        this.addFloatingText(tx, ty - 22, 'FROGLEG STRIKE', '#84CC16');
+        break;
+      }
+      case 'hangar_deploy_rail': {
+        this.deployDropPod(source, tx, ty, 0, rad, 3, 'Rail Trooper');
+        this.addFloatingText(tx, ty - 24, 'RAIL TROOPERS DEPLOYED', '#60A5FA');
+        break;
+      }
+      case 'hangar_orbital_gunship': {
+        // Sky flagship at altitude 13. While it lives, every friendly air unit gets +25% fire rate, +20% damage, +15% range.
+        const gunshipUid = nextUid('unit');
+        this.units.push({
+          uid: gunshipUid,
+          ownerTowerUid: source.uid,
+          name: 'GDA Orbital Gunship',
+          x: source.x,
+          y: source.y,
+          hp: 38000,
+          maxHp: 38000,
+          speed: 120,
+          damage: ability.power || 900,
+          fireRate: 4.2,
+          fireCooldown: 0,
+          range: 260,
+          splashRadius: 60,
+          damageType: 'Golden',
+          stealthDetection: true,
+          airTargeting: true,
+          ignoreResistances: true,
+          stunDuration: 0,
+          isFlying: true,
+          unitLayer: 'air',
+          flightAltitude: 13.0,
+          unitRole: 'gunship',
+          patrolAngle: 0,
+          lifeTimer: ability.duration || 45,
+          lastShotTime: -10,
+          pathIndex: 0,
+          waypointIndex: 0,
+          color: '#F59E0B',
+          size: 28,
+          angle: 0,
+        });
+        this.orbitalGunshipUid = gunshipUid;
+        this.spawnRing(source.x, source.y, 120, '#F59E0B');
+        this.addFloatingText(source.x, source.y - 26, 'ORBITAL GUNSHIP ON STATION', '#F59E0B');
         break;
       }
       case 'hangar_circle_patrol': {
@@ -2301,6 +2391,7 @@ export class GameSimulation {
     // 6. Update Mines
     this.updateMines();
     this.updateSupplyCrates(dt);
+    this.updateAirBuff();
 
     // 7. Update Projectiles
     this.updateProjectiles(dt);
@@ -3771,6 +3862,14 @@ export class GameSimulation {
             orbitCy = u.patrolTargetY ?? owner?.y ?? orbitCy;
             orbitRad = 55;
           }
+        } else if (
+          owner?.planePatrolArea &&
+          !u.deployed &&
+          (u.unitRole === 'fighter' || u.unitRole === 'bomber')
+        ) {
+          orbitCx = owner.planePatrolArea.x;
+          orbitCy = owner.planePatrolArea.y;
+          orbitRad = 92;
         } else if (hasPatrol && owner && owner.patrolTargetX !== undefined && owner.patrolTargetY !== undefined) {
           orbitCx = owner.patrolTargetX;
           orbitCy = owner.patrolTargetY;
@@ -4881,6 +4980,34 @@ export class GameSimulation {
     }
   }
 
+  /** Orbital Gunship: applies or removes the air buff on friendly air units and reveals Stealth while it is on station. */
+  private updateAirBuff() {
+    const gunship = this.orbitalGunshipUid
+      ? this.units.find((u) => u.uid === this.orbitalGunshipUid)
+      : undefined;
+    const active = Boolean(gunship);
+    if (!active) this.orbitalGunshipUid = null;
+    for (const u of this.units) {
+      if (!(u.isFlying || u.unitLayer === 'air')) continue;
+      if (active && !u.airBuffed) {
+        u.damage *= 1.2;
+        u.fireRate *= 1.25;
+        u.range *= 1.15;
+        u.airBuffed = true;
+      } else if (!active && u.airBuffed) {
+        u.damage /= 1.2;
+        u.fireRate /= 1.25;
+        u.range /= 1.15;
+        u.airBuffed = false;
+      }
+    }
+    if (active) {
+      for (const e of this.enemies) {
+        if (e.traits.includes('Stealth')) e.revealedTimer = Math.max(e.revealedTimer, 0.5);
+      }
+    }
+  }
+
   private updateSupplyCrates(dt: number) {
     for (let i = this.supplyCrates.length - 1; i >= 0; i--) {
       this.supplyCrates[i].life -= dt;
@@ -4927,6 +5054,7 @@ export class GameSimulation {
       const def = getTowerById(t.defId)!;
       const stats = computeTowerStats(def, t.topLevel, t.bottomLevel);
       for (const ab of stats.abilities) {
+        if (ab.excludeFromUniversalBar) continue;
         const key = `${t.defId}:${ab.id}`;
         const cd = t.abilityCooldowns[ab.id] ?? 0;
         const entry = abilityMap.get(key) ?? {

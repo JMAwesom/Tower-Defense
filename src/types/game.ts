@@ -157,6 +157,7 @@ export interface GameModeConfig {
 }
 
 export interface PlacedTower {
+  planePatrolArea?: { x: number; y: number } | null; // Hangar: passive planes orbit this until cleared
   uid: string;
   defId: string;
   x: number;
@@ -347,6 +348,8 @@ export interface AlliedUnit {
   patrolTargetY?: number;
   patrolAngle?: number;
   huntBoss?: boolean;
+  deployed?: boolean; // spawned by a paid/triggered ability, not passively
+  airBuffed?: boolean; // currently under the Orbital Gunship air buff
   lifeTimer?: number;
   resistanceStripPct?: number;
   warmthRadius?: number;
