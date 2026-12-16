@@ -70,7 +70,7 @@ export const EVENT_TOWERS: TowerDefinition[] = [
     placementLimit: 6,
     terrainType: 'Land',
     isSinglePath: true,
-    baseStats: { canTowerAttack: false, damage: 0, fireRate: 0, range: 120, maxHp: 1400, damageType: 'Melee', tauntPriority: 100 },
+    baseStats: { canTowerAttack: false, damage: 0, fireRate: 0, range: 120, maxHp: 1400, damageType: 'Melee', tauntPriority: 100, damageReductionPct: 0.4 },
     topPath: [
       { level: 1, name: 'Sandbag Base', cost: 300, description: '+1,200 Max HP & higher boss aggro', maxHpAdd: 1200, tauntPriorityAdd: 60 },
       { level: 2, name: 'Steel Frame', cost: 750, description: '+2,400 Max HP & reinforced armor frame', maxHpAdd: 2400, tauntPriorityAdd: 80 },
@@ -79,6 +79,10 @@ export const EVENT_TOWERS: TowerDefinition[] = [
       { level: 5, name: 'Titan Bait Bastion', cost: 8800, description: '+18,000 Max HP, heavy shield & massive boss taunt', maxHpAdd: 18000, tauntPriorityAdd: 300, buffAuraOverride: { shieldAmount: 450 } },
     ],
     bottomPath: [],
+    abilities: [
+      { id: 'scarecrow_taunt', name: 'Taunt Aggro Pulse', description: 'Nearby bosses and ranged enemies prioritise attacking the Scarecrow for 6s.', cooldown: 24, duration: 6, effectType: 'taunt_pulse', power: 1 },
+      { id: 'scarecrow_crows', name: 'Murder of Crows', description: 'A circling flock of crows strips Stealth from enemies around the Scarecrow for 8s.', cooldown: 30, duration: 8, effectType: 'crow_murder', power: 1 },
+    ],
     visualConfig: { silhouette: 'decoy', primaryColor: '#78350F', secondaryColor: '#F59E0B', accentColor: '#FEF3C7', footprintRadius: 19 },
   },
   {

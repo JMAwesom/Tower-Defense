@@ -886,7 +886,7 @@ export const GOLD_TOWERS: TowerDefinition[] = [
     placementCost: 3200,
     placementLimit: 6,
     terrainType: 'Land',
-    baseStats: { damage: 45, fireRate: 4.5, range: 205, maxHp: 950, damageType: 'Bullet', airTargeting: true, autoRebuildTime: 9 },
+    baseStats: { damage: 45, fireRate: 4.5, range: 205, maxHp: 950, damageType: 'Bullet', airTargeting: true, autoRebuildTime: 12 },
     topPath: [
       { level: 1, name: 'Heavy Autocannons', cost: 1600, description: '+28 Damage & +25 Range', damageAdd: 28, rangeAdd: 25 },
       { level: 2, name: 'Stealth Radar', cost: 3600, description: 'Stealth Detection & +45 Damage', stealthDetection: true, damageAdd: 45 },

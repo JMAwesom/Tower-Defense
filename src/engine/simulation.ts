@@ -737,18 +737,7 @@ export class GameSimulation {
       (cliffMult + (stats.noFriendlyBuffs ? 0 : tower.activeBuffs.rangePct + (tower.activeBuffs.encoreTimer > 0 ? 0.15 : 0))) *
       eclipseMult;
     const dmgMult = 1 + (stats.noFriendlyBuffs ? 0 : tower.activeBuffs.damagePct + (tower.activeBuffs.rageTimer > 0 ? 0.5 : 0));
-    let rateMult =
-      1 +
-      (stats.noFriendlyBuffs
-        ? 0
-        : tower.activeBuffs.fireRatePct +
-          (tower.activeBuffs.rageTimer > 0 ? 0.25 : 0) +
-          (tower.activeBuffs.encoreTimer > 0 ? 0.45 : 0) +
-          (tower.activeBuffs.ctaTimer > 0 ? 0.55 : 0));
-
-    if (this.overdriveActiveTimer > 0) {
-      rateMult += 0.25;
-    }
+    let rateMult = 1 + (stats.noFriendlyBuffs ? 0 : this.fireRateBuffBonus(tower));
     if (tower.barrageLockdownTimer && tower.barrageLockdownTimer > 0) {
       rateMult *= 2.0;
     }
@@ -959,6 +948,32 @@ export class GameSimulation {
           source.activeBuffs.ctaTimer = Math.max(source.activeBuffs.ctaTimer, ability.duration);
         }
         this.spawnRing(source.x, source.y, 65, '#FACC15');
+        break;
+      }
+      case 'taunt_pulse': {
+        const tauntRadius = 260;
+        let taunted = 0;
+        for (const e of this.enemies) {
+          const d = Math.hypot(e.x - source.x, e.y - source.y);
+          if (d > tauntRadius) continue;
+          // Bosses and ranged enemies (attack range above melee) are drawn to the Scarecrow.
+          if (!e.traits.includes('Boss') && e.attackRange <= 100) continue;
+          e.tauntTowerUid = source.uid;
+          e.tauntTimer = ability.duration;
+          taunted += 1;
+        }
+        this.spawnRing(source.x, source.y, tauntRadius, '#F59E0B');
+        this.addFloatingText(source.x, source.y - 22, `TAUNTED ${taunted}`, '#F59E0B');
+        break;
+      }
+      case 'crow_murder': {
+        const crowRadius = 220;
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - source.x, e.y - source.y) > crowRadius) continue;
+          e.revealedTimer = Math.max(e.revealedTimer, ability.duration);
+        }
+        this.spawnRing(source.x, source.y, crowRadius, '#A3A3A3');
+        this.addFloatingText(source.x, source.y - 22, 'CROWS STRIP STEALTH', '#D4D4D4');
         break;
       }
       case 'spotter_reveal': {
@@ -3742,6 +3757,10 @@ export class GameSimulation {
         e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
       }
       if (e.revealedTimer > 0) e.revealedTimer = Math.max(0, e.revealedTimer - dt);
+      if (e.tauntTimer && e.tauntTimer > 0) {
+        e.tauntTimer = Math.max(0, e.tauntTimer - dt);
+        if (e.tauntTimer === 0) e.tauntTowerUid = undefined;
+      }
       if (e.antiHealTimer && e.antiHealTimer > 0) e.antiHealTimer = Math.max(0, e.antiHealTimer - dt);
       if (e.regenPausedTimer && e.regenPausedTimer > 0) e.regenPausedTimer = Math.max(0, e.regenPausedTimer - dt);
       if (e.soulShackleTimer && e.soulShackleTimer > 0) e.soulShackleTimer = Math.max(0, e.soulShackleTimer - dt);
@@ -4095,6 +4114,17 @@ export class GameSimulation {
   }
 
   private pickTowerForEnemyAttack(enemy: ActiveEnemy): PlacedTower | null {
+    if (enemy.tauntTimer && enemy.tauntTimer > 0 && enemy.tauntTowerUid) {
+      const taunter = this.towers.find((tt) => tt.uid === enemy.tauntTowerUid);
+      if (
+        taunter &&
+        taunter.rebuildTimer <= 0 &&
+        taunter.isCloakedTimer <= 0 &&
+        Math.hypot(taunter.x - enemy.x, taunter.y - enemy.y) <= enemy.attackRange
+      ) {
+        return taunter;
+      }
+    }
     let best: PlacedTower | null = null;
     let bestScore = -Infinity;
     for (const t of this.towers) {
@@ -4304,8 +4334,29 @@ export class GameSimulation {
     });
   }
 
+  /**
+   * Total fire-rate buff for one tower. Guardrails:
+   * - Buffs are grouped into categories (Command, Morale, Tech, Music/Aura); a tower
+   *   takes only its strongest source per category, so duplicate sources don't stack.
+   * - Diminishing returns above +50%: each extra point counts half.
+   * - Hard cap at +85% total fire rate per tower.
+   */
+  private fireRateBuffBonus(t: PlacedTower): number {
+    const command = t.activeBuffs.ctaTimer > 0 ? 0.55 : 0;
+    const morale = Math.max(
+      t.activeBuffs.rageTimer > 0 ? 0.25 : 0,
+      t.activeBuffs.encoreTimer > 0 ? 0.45 : 0
+    );
+    const tech = this.overdriveActiveTimer > 0 ? 0.25 : 0;
+    const music = t.activeBuffs.fireRatePct;
+    const raw = command + morale + tech + music;
+    const diminished = raw > 0.5 ? 0.5 + (raw - 0.5) * 0.5 : raw;
+    return Math.min(0.85, diminished);
+  }
+
   private applyDamageToTower(t: PlacedTower, amount: number) {
-    let rem = amount;
+    const dr = getTowerById(t.defId)?.baseStats.damageReductionPct ?? 0;
+    let rem = amount * (1 - dr);
     if (t.shield > 0) {
       const absorbed = Math.min(t.shield, rem);
       t.shield -= absorbed;
@@ -4345,7 +4396,7 @@ export class GameSimulation {
     if (stats.autoRebuildTime > 0) {
       t.rebuildTimer = stats.autoRebuildTime;
       t.hp = 0;
-      this.addFloatingText(t.x, t.y - 18, `REBUILDING (${stats.autoRebuildTime}s)`, '#38BDF8');
+      this.addFloatingText(t.x, t.y - 18, `REBUILDING: ${stats.autoRebuildTime}s`, '#38BDF8');
     } else {
       this.towers.splice(index, 1);
       this.units = this.units.filter((u) => u.ownerTowerUid !== t.uid);

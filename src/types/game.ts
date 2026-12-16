@@ -276,6 +276,8 @@ export interface ActiveEnemy {
   poisonTimer: number;
   resistanceStripPct: number;
   revealedTimer: number;
+  tauntTimer?: number; // Scarecrow taunt: enemy prioritises tauntTowerUid while > 0
+  tauntTowerUid?: string;
   hitFlashTimer?: number;
   antiHealTimer?: number;
   attackSlowPct?: number;
