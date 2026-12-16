@@ -1461,7 +1461,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
               </div>
             )}
 
-            {selectedTower.defId === 'artillery' && (() => {
+            {(selectedTower.defId === 'artillery' || selectedTower.defId === 'golden_artillery') && (() => {
               const crosspath =
                 (selectedTower.topLevel === 5 && selectedTower.bottomLevel === 2) ||
                 (selectedTower.topLevel === 2 && selectedTower.bottomLevel === 5);
@@ -1471,7 +1471,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
                     onClick={() =>
                       handleActivateAbility({
                         towerUid: selectedTower.uid,
-                        towerDefId: 'artillery',
+                        towerDefId: selectedTower.defId,
                         ability: ARTILLERY_RETICLE_ABILITY,
                       })
                     }

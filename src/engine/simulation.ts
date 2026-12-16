@@ -48,6 +48,11 @@ import { checkTowerPlacement, getTrackPointsSample } from './terrain';
 import { soundEngine } from '../engine3d/soundEngine';
 
 let uidSeq = 1;
+/** Artillery towers share the reticle / auto-target engine. */
+export function isArtilleryDef(defId: string): boolean {
+  return defId === 'artillery' || defId === 'golden_artillery';
+}
+
 const nextUid = (prefix: string) => `${prefix}_${uidSeq++}`;
 
 interface PendingSpawn {
@@ -3204,7 +3209,7 @@ export class GameSimulation {
   /** Artillery: place the manual reticle (must be inside range). Returns false if out of range. */
   public setArtilleryZone(towerUid: string, x: number, y: number): boolean {
     const t = this.towers.find((tt) => tt.uid === towerUid);
-    if (!t || t.defId !== 'artillery') return false;
+    if (!t || !isArtilleryDef(t.defId)) return false;
     if (this.artilleryAutoUnlocked(t)) return false; // 5-2 / 2-5 use auto modes only
     const range = computeTowerStats(getTowerById(t.defId)!, t.topLevel, t.bottomLevel).range;
     if (Math.hypot(x - t.x, y - t.y) > range) return false;
@@ -3230,7 +3235,7 @@ export class GameSimulation {
   /** Artillery: switch between manual and the auto modes (auto needs the 5-2 or 2-5 crosspath). */
   public setArtilleryMode(towerUid: string, mode: 'manual' | 'first' | 'strongest' | 'dense'): boolean {
     const t = this.towers.find((tt) => tt.uid === towerUid);
-    if (!t || t.defId !== 'artillery') return false;
+    if (!t || !isArtilleryDef(t.defId)) return false;
     if (mode !== 'manual' && !this.artilleryAutoUnlocked(t)) return false;
     if (mode === 'manual' && this.artilleryAutoUnlocked(t)) return false; // crosspath: auto only
     t.artilleryMode = mode;
@@ -3314,7 +3319,7 @@ export class GameSimulation {
   }
 
   private pickTargetForTower(tower: PlacedTower, stats: ComputedTowerStats): ActiveEnemy | null {
-    if (tower.defId === 'artillery') return this.pickArtilleryTarget(tower, stats);
+    if (isArtilleryDef(tower.defId)) return this.pickArtilleryTarget(tower, stats);
     const globalRange = Boolean(stats.mapWideRange || stats.range >= 999);
     if (tower.targetMode === 'Random') {
       const candidates: ActiveEnemy[] = [];
