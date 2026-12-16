@@ -1428,8 +1428,12 @@ export function buildEnemyMesh3D(enemy: ActiveEnemy): THREE.Group {
     return root;
   }
 
-  const legL = addPart(root, boxGeo(0.5 * s, 0.9 * s, 0.44 * s), darkMat, 0, 0.45 * s, -0.28 * s);
-  const legR = addPart(root, boxGeo(0.5 * s, 0.9 * s, 0.44 * s), darkMat, 0, 0.45 * s, 0.28 * s);
+  // Legs use a lightened tint of the body colour instead of near-black, so
+  // figures stay readable against the dark battlefield.
+  const legTint = new THREE.Color(enemy.color).lerp(new THREE.Color('#0F172A'), 0.55);
+  const legMat = getStdMat(`#${legTint.getHexString()}`, { metalness: 0.45, roughness: 0.55 });
+  const legL = addPart(root, boxGeo(0.5 * s, 0.9 * s, 0.44 * s), legMat, 0, 0.45 * s, -0.28 * s);
+  const legR = addPart(root, boxGeo(0.5 * s, 0.9 * s, 0.44 * s), legMat, 0, 0.45 * s, 0.28 * s);
   root.userData.leftLeg = legL;
   root.userData.rightLeg = legR;
 
@@ -1439,6 +1443,16 @@ export function buildEnemyMesh3D(enemy: ActiveEnemy): THREE.Group {
 
   addPart(root, boxGeo(0.72 * s, 0.72 * s, 0.72 * s), bodyMat, 0, 2.25 * s, 0);
   addPart(root, boxGeo(0.14 * s, 0.16 * s, 0.52 * s), accMat, 0.35 * s, 2.28 * s, 0);
+
+  // Backpack gives ground infantry a readable side profile; drones skip it.
+  if (!isFlying) {
+    addPart(root, boxGeo(0.42 * s, 0.9 * s, 0.9 * s), darkMat, -0.5 * s, 1.4 * s, 0);
+  }
+
+  // Heavy units get bulkier shoulder pads so brutes read apart from grunts.
+  if (/brute|heavy|titan|juggernaut|golem|colossus|dread|mega|warboss|stompa/i.test(enemy.name) && !isFlying) {
+    addPart(root, boxGeo(0.7 * s, 0.5 * s, 1.5 * s), darkMat, 0, 1.92 * s, 0);
+  }
 
   if (isArmored) {
     addPart(root, boxGeo(0.88 * s, 0.75 * s, 1.28 * s), darkMat, 0, 1.45 * s, 0);
