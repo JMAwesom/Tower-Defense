@@ -11,14 +11,28 @@ interface LobbyScene3DProps {
   realm: GameRealm;
   loadout: string[];
   armoryFocusTowerId?: string | null;
+  tab?: LobbyTabName;
   graphicsQuality?: GraphicsQuality;
   onClickLoadoutSlot?: (slotIndex: number) => void;
 }
+
+type LobbyTabName = 'deploy' | 'events' | 'loadout' | 'armory' | 'audio' | 'settings';
+
+// Camera framing for each lobby tab. The camera eases toward these each frame.
+const TAB_FRAMING: Record<LobbyTabName, { pos: THREE.Vector3; look: THREE.Vector3 }> = {
+  deploy: { pos: new THREE.Vector3(0, 7.6, 14.5), look: new THREE.Vector3(0, 1.4, -1.5) },
+  events: { pos: new THREE.Vector3(0, 10.5, 17), look: new THREE.Vector3(0, 1.0, -3) },
+  loadout: { pos: new THREE.Vector3(0, 5.2, 10.5), look: new THREE.Vector3(0, 1.6, -1.5) },
+  armory: { pos: new THREE.Vector3(-1.2, 3.4, 5.5), look: new THREE.Vector3(-0.6, 1.35, -2.0) },
+  audio: { pos: new THREE.Vector3(3.0, 6.5, 13.5), look: new THREE.Vector3(0, 1.5, -2.0) },
+  settings: { pos: new THREE.Vector3(0, 8.6, 12.5), look: new THREE.Vector3(0, 1.4, -2.0) },
+};
 
 export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
   realm,
   loadout,
   armoryFocusTowerId = null,
+  tab = 'deploy',
   graphicsQuality = 'high',
   onClickLoadoutSlot,
 }) => {
@@ -29,6 +43,8 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
   loadoutRef.current = loadout;
   const focusRef = useRef<string | null>(armoryFocusTowerId);
   focusRef.current = armoryFocusTowerId;
+  const tabRef = useRef<LobbyTabName>(tab);
+  tabRef.current = tab;
   const onClickPadRef = useRef(onClickLoadoutSlot);
   onClickPadRef.current = onClickLoadoutSlot;
 
@@ -267,6 +283,76 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
     const snowPoints = new THREE.Points(snowGeo, snowMat);
     frostGroup.add(snowPoints);
 
+    // --- PATROL JEEPS (looping the courtyard perimeter) ---
+    const jeepBodyMat = getStdMat('#4D5A2E', { roughness: 0.8, metalness: 0.2 });
+    const jeepGlassMat = getStdMat('#38BDF8', { emissive: '#0EA5E9', emissiveIntensity: 0.6, transparent: true, opacity: 0.7 });
+    const jeepTireMat = getStdMat('#111827', { roughness: 0.95 });
+    const headlampMat = getStdMat('#FEF9C3', { emissive: '#FEF08A', emissiveIntensity: 1.5 });
+    const makeJeep = () => {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 0.5, 0.9)), jeepBodyMat);
+      body.position.y = 0.55;
+      g.add(body);
+      const cabin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.9, 0.45, 0.8)), jeepBodyMat);
+      cabin.position.set(-0.2, 1.0, 0);
+      g.add(cabin);
+      const windshield = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.35, 0.7)), jeepGlassMat);
+      windshield.position.set(0.25, 1.0, 0);
+      g.add(windshield);
+      for (const [wx, wz] of [[0.55, 0.5], [0.55, -0.5], [-0.55, 0.5], [-0.55, -0.5]]) {
+        const wheel = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.2, 10)), jeepTireMat);
+        wheel.rotation.x = Math.PI / 2;
+        wheel.position.set(wx, 0.26, wz);
+        g.add(wheel);
+      }
+      for (const hz of [0.3, -0.3]) {
+        const lamp = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.07, 8, 6)), headlampMat);
+        lamp.position.set(0.82, 0.6, hz);
+        g.add(lamp);
+      }
+      return g;
+    };
+    const jeepPatrols: { group: THREE.Group; radius: number; speed: number; phase: number }[] = [];
+    for (const [radius, speed, phase] of [[21, 0.11, 0], [23.5, -0.08, Math.PI]] as const) {
+      const group = makeJeep();
+      stdGroup.add(group);
+      jeepPatrols.push({ group, radius, speed, phase });
+    }
+
+    // --- SEARCHLIGHTS (sweeping beams at the courtyard perimeter) ---
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: '#FDE68A',
+      transparent: true,
+      opacity: 0.1,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    localMats.push(beamMat);
+    const searchlights: { pivot: THREE.Group; head: THREE.Group; phase: number }[] = [];
+    for (const [angle, phase] of [[0.9 * Math.PI, 0], [-0.1 * Math.PI, 2.1]] as const) {
+      const pivot = new THREE.Group();
+      pivot.position.set(Math.cos(angle) * 22, 0, Math.sin(angle) * 22);
+      const mast = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.12, 0.2, 4.2, 6)),
+        getStdMat('#334155', { metalness: 0.5 })
+      );
+      mast.position.y = 2.1;
+      pivot.add(mast);
+      const head = new THREE.Group();
+      head.position.y = 4.3;
+      const lamp = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.35, 10, 8)), headlampMat);
+      head.add(lamp);
+      // Open cone with its apex at the lamp, extending 16 units upward.
+      const beam = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.6, 16, 18, 1, true)), beamMat);
+      beam.position.y = 8;
+      beam.rotation.x = Math.PI;
+      head.add(beam);
+      pivot.add(head);
+      stdGroup.add(pivot);
+      searchlights.push({ pivot, head, phase });
+    }
+
     // --- 6 FOREGROUND LOADOUT SHOWCASE PEDESTALS ---
     const padGroup = new THREE.Group();
     scene.add(padGroup);
@@ -351,6 +437,8 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
 
     let rafId = 0;
     let prevTime = performance.now();
+    const framePos = TAB_FRAMING.deploy.pos.clone();
+    const frameLook = TAB_FRAMING.deploy.look.clone();
     let elapsed = 0;
     let currentFogColor = new THREE.Color('#0B111A');
 
@@ -495,9 +583,24 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
         if (l2) l2.rotation.x = -stride;
       }
 
-      // Subtle camera breathing sway
-      camera.position.x = Math.sin(elapsed * 0.25) * 0.6;
-      camera.lookAt(focusId ? -0.6 : 0, 1.35, -2.0);
+      for (const p of jeepPatrols) {
+        const a = p.phase + elapsed * p.speed;
+        p.group.position.set(Math.cos(a) * p.radius, 0, Math.sin(a) * p.radius);
+        // Face along the direction of travel around the loop.
+        p.group.rotation.y = a + (p.speed > 0 ? Math.PI / 2 : -Math.PI / 2);
+      }
+      for (const s of searchlights) {
+        s.pivot.rotation.y = Math.sin(elapsed * 0.2 + s.phase) * 0.9;
+        s.head.rotation.z = Math.sin(elapsed * 0.6 + s.phase) * 0.35;
+      }
+
+      // Ease toward the framing for the current tab (or the Armory focus), with a subtle sway.
+      const frame = focusId ? TAB_FRAMING.armory : TAB_FRAMING[tabRef.current] ?? TAB_FRAMING.deploy;
+      const ease = 1 - Math.exp(-dt * 3);
+      framePos.lerp(frame.pos, ease);
+      frameLook.lerp(frame.look, ease);
+      camera.position.set(framePos.x + Math.sin(elapsed * 0.25) * 0.6, framePos.y, framePos.z);
+      camera.lookAt(frameLook);
 
       renderer.render(scene, camera);
     };
