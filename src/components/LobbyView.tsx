@@ -40,6 +40,7 @@ import {
 } from '../types/game';
 import { TowerIcon } from './TowerIcon';
 import { MapPreview } from './MapPreview';
+import { TowerPortrait3D, PortraitPreview } from './TowerPortrait3D';
 import { LobbyScene3D } from '../engine3d/LobbyScene3D';
 import { AudioPanel } from './AudioPanel';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -89,6 +90,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'All' | TowerCategory>('All');
   const [roleFilter, setRoleFilter] = useState<'All' | TowerRole>('All');
+  const [terrainFilter, setTerrainFilter] = useState<string>('All');
+  const [portraitPreview, setPortraitPreview] = useState<PortraitPreview>('base');
+  const [inspectorTab, setInspectorTab] = useState<'top' | 'bottom' | 'ability'>('top');
   const [inspectedStdId, setInspectedStdId] = useState<string>('ranger');
   const [inspectedFrostId, setInspectedFrostId] = useState<string>('mountain_climber');
   const [eventDifficulties, setEventDifficulties] = useState<Record<EventId, EventDifficulty>>({
@@ -142,12 +146,13 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         return false;
       }
       if (roleFilter !== 'All' && t.role !== roleFilter) return false;
+      if (terrainFilter !== 'All' && t.terrainType !== terrainFilter) return false;
       if (q && !t.name.toLowerCase().includes(q) && !t.description.toLowerCase().includes(q)) {
         return false;
       }
       return true;
     });
-  }, [rosterTowers, isEditingFrostDeck, searchQuery, categoryFilter, roleFilter]);
+  }, [rosterTowers, isEditingFrostDeck, searchQuery, categoryFilter, roleFilter, terrainFilter]);
 
   const inspectedTower = getTowerById(inspectedTowerId) ?? rosterTowers[0];
   const selectedMap = MAPS.find((m) => m.id === selectedMapId) ?? MAPS[0];
@@ -926,6 +931,22 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#121C2A] border border-slate-800 rounded-md">
+                {['All', 'Land', 'Naval', 'Cliff', 'Air', 'LandCliff', 'AirCliff', 'Railroad'].map((terrain) => (
+                  <button
+                    key={terrain}
+                    onClick={() => setTerrainFilter(terrain)}
+                    className={`px-2.5 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap ${
+                      terrainFilter === terrain
+                        ? 'bg-slate-700 text-slate-100'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {terrain}
+                  </button>
+                ))}
+              </div>
+
               <div className="relative w-full sm:w-72">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -1047,6 +1068,27 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
               {/* Right 5 Cols: Detailed Inspector */}
               <aside className="lg:col-span-5 p-5 rounded-lg bg-[#0D1521]/94 border border-slate-800 space-y-5 sticky top-20">
+                {activeTab === 'armory' && (
+                  <div className="rounded-lg bg-[#070B12] border border-slate-800 overflow-hidden">
+                    <TowerPortrait3D tower={inspectedTower} preview={portraitPreview} />
+                    <div className="flex items-center gap-1 p-1 border-t border-slate-800">
+                      {(['base', 'top', 'bottom'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setPortraitPreview(mode)}
+                          className={`flex-1 px-2 py-1.5 text-xs font-mono rounded cursor-pointer transition-colors ${
+                            portraitPreview === mode
+                              ? 'bg-amber-500 text-slate-950 font-semibold'
+                              : 'text-slate-400 hover:text-slate-100'
+                          }`}
+                        >
+                          {mode === 'base' ? '0-0' : mode === 'top' ? '5-2' : '2-5'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex items-center gap-3.5">
                     <TowerIcon tower={inspectedTower} size={48} className="shrink-0" />
@@ -1143,56 +1185,76 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   </div>
                 </div>
 
-                <div className="space-y-4 max-h-[360px] overflow-y-auto pr-1">
-                  <div>
-                    <h4 className="text-xs font-semibold text-amber-400 uppercase tracking-wider mb-2">
-                      {inspectedTower.isSinglePath ? 'Upgrade Path (Levels 1–5)' : 'Top Path (Levels 1–5)'}
-                    </h4>
-                    <div className="space-y-1.5">
-                      {inspectedTower.topPath.map((tier) => (
-                        <div
-                          key={tier.level}
-                          className="p-2.5 rounded bg-[#162030] border border-slate-800 flex items-start justify-between gap-3 text-xs"
-                        >
-                          <div>
-                            <div className="font-semibold text-slate-100">
-                              {tier.level}. {tier.name}
-                            </div>
-                            <div className="text-slate-400 mt-0.5">{tier.description}</div>
-                          </div>
-                          <span className="font-mono text-amber-400 shrink-0 tabular-nums">
-                            ${tier.cost.toLocaleString()}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+                <div className="space-y-3">
+                  <div className="flex items-center gap-1 p-1 bg-[#121C2A] border border-slate-800 rounded-md">
+                    {(inspectedTower.isSinglePath ? ['top', 'ability'] : ['top', 'bottom', 'ability'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setInspectorTab(tab as 'top' | 'bottom' | 'ability')}
+                        className={`flex-1 px-2 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer ${
+                          inspectorTab === tab ? 'bg-slate-700 text-slate-100' : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {tab === 'top'
+                          ? inspectedTower.isSinglePath ? 'Upgrades' : 'Top Path'
+                          : tab === 'bottom'
+                          ? 'Bottom Path'
+                          : 'Abilities'}
+                      </button>
+                    ))}
                   </div>
 
-                  {!inspectedTower.isSinglePath && inspectedTower.bottomPath.length > 0 && (
-                    <div>
-                      <h4 className="text-xs font-semibold text-sky-400 uppercase tracking-wider mb-2">
-                        Bottom Path (Levels 1–5)
-                      </h4>
-                      <div className="space-y-1.5">
-                        {inspectedTower.bottomPath.map((tier) => (
-                          <div
-                            key={tier.level}
-                            className="p-2.5 rounded bg-[#162030] border border-slate-800 flex items-start justify-between gap-3 text-xs"
-                          >
-                            <div>
-                              <div className="font-semibold text-slate-100">
-                                {tier.level}. {tier.name}
-                              </div>
-                              <div className="text-slate-400 mt-0.5">{tier.description}</div>
-                            </div>
-                            <span className="font-mono text-sky-400 shrink-0 tabular-nums">
-                              ${tier.cost.toLocaleString()}
-                            </span>
+                  <div className="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
+                    {inspectorTab === 'top' &&
+                      inspectedTower.topPath.map((tier) => (
+                        <div key={tier.level} className="p-2.5 rounded bg-[#162030] border border-slate-800 flex items-start justify-between gap-3 text-xs">
+                          <div>
+                            <div className="font-semibold text-slate-100">{tier.level}. {tier.name}</div>
+                            <div className="text-slate-400 mt-0.5">{tier.description}</div>
                           </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                          <span className="font-mono text-amber-400 shrink-0 tabular-nums">${tier.cost.toLocaleString()}</span>
+                        </div>
+                      ))}
+
+                    {inspectorTab === 'bottom' &&
+                      !inspectedTower.isSinglePath &&
+                      inspectedTower.bottomPath.map((tier) => (
+                        <div key={tier.level} className="p-2.5 rounded bg-[#162030] border border-slate-800 flex items-start justify-between gap-3 text-xs">
+                          <div>
+                            <div className="font-semibold text-slate-100">{tier.level}. {tier.name}</div>
+                            <div className="text-slate-400 mt-0.5">{tier.description}</div>
+                          </div>
+                          <span className="font-mono text-sky-400 shrink-0 tabular-nums">${tier.cost.toLocaleString()}</span>
+                        </div>
+                      ))}
+
+                    {inspectorTab === 'ability' && (() => {
+                      const granted = [
+                        ...inspectedTower.topPath.map((t) => ({ tier: `Top ${t.level}`, ability: t.grantsAbility })),
+                        ...inspectedTower.bottomPath.map((t) => ({ tier: `Bottom ${t.level}`, ability: t.grantsAbility })),
+                      ].filter((g) => g.ability);
+                      const abilities = [
+                        ...(inspectedTower.abilities ?? []).map((ability) => ({ tier: 'Base', ability })),
+                        ...granted.map((g) => ({ tier: g.tier, ability: g.ability! })),
+                      ];
+                      if (abilities.length === 0) {
+                        return <div className="text-xs text-slate-500 p-2.5">No abilities on this tower.</div>;
+                      }
+                      return abilities.map(({ tier, ability }) => (
+                        <div key={`${tier}-${ability.id}`} className="p-2.5 rounded bg-[#162030] border border-slate-800 text-xs">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="font-semibold text-slate-100">{ability.name}</div>
+                            <span className="text-[10px] font-mono uppercase text-slate-400 shrink-0">{tier}</span>
+                          </div>
+                          <div className="text-slate-400 mt-0.5">{ability.description}</div>
+                          <div className="mt-1 font-mono text-[11px] text-slate-500">
+                            Cooldown {ability.cooldown}s{ability.cashCost ? ` · $${ability.cashCost.toLocaleString()}` : ''}
+                          </div>
+                        </div>
+                      ));
+                    })()}
+                  </div>
                 </div>
               </aside>
             </div>
