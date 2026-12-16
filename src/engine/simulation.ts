@@ -2415,6 +2415,15 @@ export class GameSimulation {
         t.cashGenerated += stats.incomePerWave;
         this.addFloatingText(t.x, t.y - 20, `+$${stats.incomePerWave}`, '#4ADE80');
       }
+      if (stats.waveInterestPct > 0) {
+        // Wave interest on banked cash, capped at $2,000 per farm per wave.
+        const interest = Math.min(2000, Math.round(this.cash * stats.waveInterestPct));
+        if (interest > 0) {
+          farmIncome += interest;
+          t.cashGenerated += interest;
+          this.addFloatingText(t.x, t.y - 36, `+$${interest} interest`, '#FDE047');
+        }
+      }
     }
     const totalPayout = waveBonus + farmIncome;
     this.cash += totalPayout;
@@ -3189,7 +3198,63 @@ export class GameSimulation {
     }
   }
 
+  /** Artillery: place the manual reticle (must be inside range). Returns false if out of range. */
+  public setArtilleryZone(towerUid: string, x: number, y: number): boolean {
+    const t = this.towers.find((tt) => tt.uid === towerUid);
+    if (!t || t.defId !== 'artillery') return false;
+    const range = computeTowerStats(getTowerById(t.defId)!, t.topLevel, t.bottomLevel).range;
+    if (Math.hypot(x - t.x, y - t.y) > range) return false;
+    t.artilleryZone = { x, y };
+    return true;
+  }
+
+  /** Artillery: switch between manual and the auto modes (auto needs the 5-2 or 2-5 crosspath). */
+  public setArtilleryMode(towerUid: string, mode: 'manual' | 'first' | 'strongest' | 'dense'): boolean {
+    const t = this.towers.find((tt) => tt.uid === towerUid);
+    if (!t || t.defId !== 'artillery') return false;
+    if (mode !== 'manual' && !this.artilleryAutoUnlocked(t)) return false;
+    t.artilleryMode = mode;
+    return true;
+  }
+
+  private artilleryAutoUnlocked(t: PlacedTower): boolean {
+    return (t.topLevel === 5 && t.bottomLevel === 2) || (t.topLevel === 2 && t.bottomLevel === 5);
+  }
+
+  private pickArtilleryTarget(tower: PlacedTower, stats: ComputedTowerStats): ActiveEnemy | null {
+    const mode = this.artilleryAutoUnlocked(tower) ? tower.artilleryMode ?? 'manual' : 'manual';
+    const inRange = (e: ActiveEnemy) =>
+      Math.hypot(e.x - tower.x, e.y - tower.y) <= stats.range &&
+      !(e.traits.includes('Stealth') && !stats.stealthDetection && e.revealedTimer <= 0) &&
+      !(e.traits.includes('Flying') && !stats.airTargeting);
+    if (mode === 'manual') {
+      const z = tower.artilleryZone;
+      if (!z) return null; // hold fire until a reticle is set
+      let best: ActiveEnemy | null = null;
+      let bestD = 70;
+      for (const e of this.enemies) {
+        if (!inRange(e)) continue;
+        const d = Math.hypot(e.x - z.x, e.y - z.y);
+        if (d <= bestD) { bestD = d; best = e; }
+      }
+      return best;
+    }
+    const candidates = this.enemies.filter(inRange);
+    if (candidates.length === 0) return null;
+    if (mode === 'strongest') return candidates.reduce((a, b) => (b.hp > a.hp ? b : a));
+    if (mode === 'dense') {
+      return candidates.reduce((a, b) => {
+        const da = candidates.filter((o) => Math.hypot(o.x - a.x, o.y - a.y) <= 90).length;
+        const db = candidates.filter((o) => Math.hypot(o.x - b.x, o.y - b.y) <= 90).length;
+        return db > da ? b : a;
+      });
+    }
+    // 'first': the enemy furthest along its route
+    return candidates.reduce((a, b) => (b.distanceTraveled > a.distanceTraveled ? b : a));
+  }
+
   private pickTargetForTower(tower: PlacedTower, stats: ComputedTowerStats): ActiveEnemy | null {
+    if (tower.defId === 'artillery') return this.pickArtilleryTarget(tower, stats);
     const globalRange = Boolean(stats.mapWideRange || stats.range >= 999);
     if (tower.targetMode === 'Random') {
       const candidates: ActiveEnemy[] = [];

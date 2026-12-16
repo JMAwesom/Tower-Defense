@@ -216,6 +216,8 @@ export interface PlacedTower {
   };
   beamTargetId: string | null;
   beamRampTime: number;
+  artilleryZone?: { x: number; y: number } | null; // Artillery manual reticle; holds fire until set
+  artilleryMode?: 'manual' | 'first' | 'strongest' | 'dense'; // auto modes unlock at 5-2 / 2-5
   selectedWeaponModeIndex: number;
   reloadShotCounter: number;
   abilityCooldowns: Record<string, number>;
