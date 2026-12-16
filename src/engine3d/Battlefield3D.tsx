@@ -77,6 +77,7 @@ interface TowerEntry {
   lastShotTime: number;
   muzzleTimer: number;
   recoilVal: number;
+  popT: number;
   barrelSpinSpeed: number;
   leapTimer: number;
   pickFlip: number;
@@ -99,6 +100,20 @@ interface EnemyEntry {
   shadow?: THREE.Mesh;
   walkPhase: number;
   isFlashing: boolean;
+  lastAttackTimer: number;
+  lungeTimer: number;
+  dying?: { t: number; dur: number };
+}
+
+const LUNGE_DURATION = 0.22;
+const DEATH_DURATION = 0.55;
+const POP_DURATION = 0.4;
+
+/** Overshooting ease for tower pop-in: grows past full size, then settles. */
+function easeOutBack(p: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
 }
 
 interface EffectEntry {
@@ -121,7 +136,8 @@ interface HazardEntry {
     | 'shrapnel_zone'
     | 'radiation_cloud'
     | 'time_haste'
-    | 'time_slow';
+    | 'time_slow'
+    | 'oil_spill';
 }
 
 interface TinyParticle {
@@ -327,6 +343,7 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
     const towerEntries = new Map<string, TowerEntry>();
     const unitEntries = new Map<string, UnitEntry>();
     const enemyEntries = new Map<string, EnemyEntry>();
+    const dyingEnemies: EnemyEntry[] = [];
     const mineMeshes = new Map<string, THREE.Mesh>();
     const projMeshes = new Map<string, THREE.Mesh>();
     const beamMeshes = new Map<string, THREE.Mesh>();
@@ -1022,8 +1039,8 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         snow.posAttr.needsUpdate = true;
       }
 
-      // Warmth Zone Rings on Snow
-      const warmthZones = s.realm === 'frostpunk' ? s.getWarmthZones() : [];
+      // Warmth Zone Rings (Frostpunk + Standard TDX when Frostpunk warmth towers are deployed)
+      const warmthZones = s.getWarmthZones();
       while (warmthRingPool.length < warmthZones.length) {
         const rMesh = new THREE.Mesh(warmthRingGeo, warmthRingMat);
         rMesh.position.y = 0.14;
@@ -1043,9 +1060,22 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         }
       }
 
-      // Water gentle shimmer & portal spin
+      // Multi-layered Water Surface Wave Ripples & Portal Spin
       for (const wm of terrain.waterMeshes) {
-        wm.position.y = -0.35 + Math.sin(nowSec * 1.7) * 0.04;
+        wm.mesh.position.y = wm.baseY + Math.sin(nowSec * 1.6 + wm.phase) * 0.03;
+        const posAttr = wm.mesh.geometry.attributes.position as THREE.BufferAttribute | undefined;
+        if (posAttr && wm.basePos.length === posAttr.array.length && wm.amp > 0) {
+          const arr = posAttr.array as Float32Array;
+          for (let v = 0; v < arr.length; v += 3) {
+            const vx = wm.basePos[v];
+            const vz = wm.basePos[v + 2];
+            arr[v + 1] =
+              wm.basePos[v + 1] +
+              Math.sin(vx * 0.42 + nowSec * 2.1 + wm.phase) * wm.amp +
+              Math.cos(vz * 0.48 - nowSec * 1.7 + wm.phase) * (wm.amp * 0.7);
+          }
+          posAttr.needsUpdate = true;
+        }
       }
       for (const ring of terrain.portalRings) {
         ring.rotation.z = nowSec * 1.6;
@@ -1066,6 +1096,7 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             if (entry.iceShell) dynamicGroup.remove(entry.iceShell);
           }
           const mesh = buildTowerMesh3D(def, t.topLevel, t.bottomLevel);
+          mesh.scale.setScalar(0.01);
           mesh.traverse((c) => {
             c.userData.towerUid = t.uid;
           });
@@ -1090,6 +1121,7 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             leapTimer: 0,
             pickFlip: 1,
             steamPuffTimer: 0,
+            popT: 0,
           };
           towerEntries.set(t.uid, entry);
         }
@@ -1097,6 +1129,11 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         const wx = simToWorldX(t.x);
         const wz = simToWorldZ(t.y);
         const groundY = getGroundY(s.map, t.x, t.y);
+        if (entry.popT < POP_DURATION) {
+          entry.popT += rawDt;
+          const p = Math.min(1, entry.popT / POP_DURATION);
+          entry.mesh.scale.setScalar(Math.max(0.01, easeOutBack(p)));
+        }
         const isAir = def.terrainType === 'Air';
         const windSway =
           def.id === 'scout_balloon'
@@ -1104,7 +1141,10 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             : 0;
 
         let wy = isAir
-          ? AIR_BASE_HEIGHT + (def.id === 'aviator' ? 1.8 : 0) + Math.sin(nowSec * 2.5 + t.x) * 0.25
+          ? (def.id === 'valkyrie_super_gunship'
+              ? 10.5
+              : AIR_BASE_HEIGHT + (def.id === 'aviator' ? 1.8 : 0)) +
+            Math.sin(nowSec * 2.5 + t.x) * 0.25
           : groundY;
 
         // Mountain Climber Bottom Path Leap-and-Slam jump arc
@@ -1336,7 +1376,10 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             }
             const tGround = getGroundY(s.map, targetE.x, targetE.y);
             const tY = targetE.traits.includes('Flying') ? 7.2 : tGround + 1.4;
-            const radius = 0.14 + Math.min(0.28, t.beamRampTime * 0.07);
+            const tStats = s.getEffectiveTowerStats(t);
+            const radius = tStats.prismRampWidthBonus
+              ? 0.16 + Math.min(0.85, t.beamRampTime * 0.16)
+              : 0.14 + Math.min(0.28, t.beamRampTime * 0.07);
             orientCylinderBetween(
               beamMesh,
               wx,
@@ -1380,9 +1423,18 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           const mesh = buildUnitMesh3D(u);
           dynamicGroup.add(mesh);
           let shadow: THREE.Mesh | undefined;
-          if (u.isFlying || u.isDropship) {
+          const isAirUnit = Boolean(u.isFlying || u.isDropship || u.unitLayer === 'air');
+          if (isAirUnit) {
             shadow = new THREE.Mesh(shadowCircleGeo, shadowMat);
-            shadow.scale.setScalar(u.isDropship ? 2.8 : 1.8);
+            const shadowScale =
+              u.unitRole === 'ac130'
+                ? 3.2
+                : u.isDropship
+                ? 2.8
+                : u.isKamikazeDrone
+                ? 0.95
+                : 1.8;
+            shadow.scale.setScalar(shadowScale);
             dynamicGroup.add(shadow);
           }
           entry = {
@@ -1401,11 +1453,12 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         const ux = simToWorldX(u.x);
         const uz = simToWorldZ(u.y);
         const groundY = getGroundY(s.map, u.x, u.y);
+        const isAirUnit = Boolean(u.isFlying || u.isDropship || u.unitLayer === 'air');
         const hoverBob = u.isDropship && u.isHovering ? Math.sin(nowSec * 3.5) * 0.28 : 0;
-        const uy = u.isDropship
-          ? (u.isHovering ? 5.6 : 7.8) + hoverBob
-          : u.isFlying
-          ? 7.8 + Math.sin(nowSec * 2.8 + u.x) * 0.22
+        const baseAirAlt =
+          u.flightAltitude ?? (u.isDropship ? (u.isHovering ? 5.6 : 8.4) : 7.8);
+        const uy = isAirUnit
+          ? baseAirAlt + (u.isDropship ? hoverBob : Math.sin(nowSec * 2.8 + u.x) * 0.22)
           : groundY + 0.05;
 
         entry.mesh.position.set(ux, uy, uz);
@@ -1431,7 +1484,7 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           }
         }
 
-        // Turn banking for aircraft / fighters / dropships
+        // Turn banking for aircraft / fighters / dropships / AC-130 / VTOL / Drones
         const bankGrp = entry.mesh.userData.bankGroup as THREE.Object3D | undefined;
         if (bankGrp) {
           let dAng = u.angle - entry.prevAngle;
@@ -1444,6 +1497,13 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
 
         const rotor = entry.mesh.userData.rotorPivot as THREE.Object3D | undefined;
         if (rotor) rotor.rotation.y += rawDt * 20;
+
+        const wingRotors = entry.mesh.userData.wingRotors as THREE.Object3D[] | undefined;
+        if (wingRotors) {
+          for (const wr of wingRotors) {
+            wr.rotation.x += rawDt * 24;
+          }
+        }
 
         // Unit shooting muzzle flash & recoil
         if ((u.lastShotTime ?? -10) > entry.lastShotTime) {
@@ -1543,7 +1603,14 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             shadow.scale.setScalar(1.5);
             dynamicGroup.add(shadow);
           }
-          entry = { mesh, shadow, walkPhase: Math.random() * 6, isFlashing: false };
+          entry = {
+            mesh,
+            shadow,
+            walkPhase: Math.random() * 6,
+            isFlashing: false,
+            lastAttackTimer: e.attackTimer ?? 0,
+            lungeTimer: 0,
+          };
           enemyEntries.set(e.uid, entry);
         }
 
@@ -1559,6 +1626,13 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
 
         entry.mesh.position.set(ex, ey, ez);
         entry.mesh.rotation.y = -headingAngle;
+
+        // Attack lunge: the cooldown timer jumps up when an attack fires.
+        if (e.attackTimer > entry.lastAttackTimer + 0.01) entry.lungeTimer = LUNGE_DURATION;
+        entry.lastAttackTimer = e.attackTimer;
+        if (entry.lungeTimer > 0) entry.lungeTimer = Math.max(0, entry.lungeTimer - rawDt);
+        const lunge = entry.lungeTimer > 0 ? Math.sin((entry.lungeTimer / LUNGE_DURATION) * Math.PI) : 0;
+        entry.mesh.rotation.x = -lunge * 0.16;
 
         if (entry.shadow) {
           entry.shadow.position.set(ex, Math.max(0.08, groundY + 0.08), ez);
@@ -1595,11 +1669,27 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
       }
       for (const [uid, entry] of enemyEntries) {
         if (!activeEnemyIds.has(uid)) {
-          dynamicGroup.remove(entry.mesh);
-          const bMat = entry.mesh.userData.bodyMat as THREE.MeshStandardMaterial | undefined;
-          if (bMat) bMat.dispose();
+          // Keep the body on screen briefly: it topples and shrinks before it is removed.
           if (entry.shadow) dynamicGroup.remove(entry.shadow);
+          entry.dying = { t: 0, dur: DEATH_DURATION };
+          dyingEnemies.push(entry);
           enemyEntries.delete(uid);
+        }
+      }
+
+      // Update enemies that are dying: topple forward and shrink, then dispose.
+      for (let i = dyingEnemies.length - 1; i >= 0; i--) {
+        const d = dyingEnemies[i];
+        const dy = d.dying!;
+        dy.t += rawDt;
+        const p = Math.min(1, dy.t / dy.dur);
+        d.mesh.rotation.x = -p * 1.1;
+        d.mesh.scale.setScalar(Math.max(0.01, 1 - p * p));
+        if (p >= 1) {
+          dynamicGroup.remove(d.mesh);
+          const bMat = d.mesh.userData.bodyMat as THREE.MeshStandardMaterial | undefined;
+          if (bMat) bMat.dispose();
+          dyingEnemies.splice(i, 1);
         }
       }
 
@@ -1681,6 +1771,8 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
               ? '#FACC15'
               : hz.kind === 'time_slow'
               ? '#22D3EE'
+              : hz.kind === 'oil_spill'
+              ? '#64748B'
               : '#A855F7';
           const discColor =
             hz.kind === 'patrol_circle'
@@ -1695,6 +1787,8 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
               ? '#EAB308'
               : hz.kind === 'time_slow'
               ? '#0891B2'
+              : hz.kind === 'oil_spill'
+              ? '#1E293B'
               : '#22C55E';
 
           const outerRing = new THREE.Mesh(
@@ -1826,11 +1920,11 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             dome.position.set(wx, gy + 1.0, wz);
             dynamicGroup.add(dome);
             entry = { obj: dome, kind: 'explosion', maxLife: fx.maxLife, radius: fx.radius * WORLD_SCALE };
-          } else if (fx.type === 'temporal_rewind') {
+          } else if (fx.type === 'temporal_rewind' || fx.type === 'stealth_pulse') {
             const rng = new THREE.Mesh(
               unitRingGeo,
               new THREE.MeshBasicMaterial({
-                color: '#22D3EE',
+                color: fx.type === 'stealth_pulse' ? fx.color : '#22D3EE',
                 transparent: true,
                 opacity: 0.9,
                 side: THREE.DoubleSide,
@@ -1839,6 +1933,19 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             rng.position.set(wx, gy + 0.35, wz);
             dynamicGroup.add(rng);
             entry = { obj: rng, kind: 'ring', maxLife: fx.maxLife, radius: fx.radius * WORLD_SCALE };
+          } else if (fx.type === 'naval_shell') {
+            const startY = gy + (fx.zHeight ?? 20);
+            const shell = new THREE.Mesh(
+              unitCylGeo,
+              getStdMat(fx.color || '#F59E0B', {
+                emissive: '#FB923C',
+                emissiveIntensity: 2.0,
+              })
+            );
+            shell.scale.set(0.32, 1.85, 0.32);
+            shell.position.set(wx, startY, wz);
+            dynamicGroup.add(shell);
+            entry = { obj: shell, kind: 'naval_shell', maxLife: fx.maxLife, radius: gy };
           } else if (fx.type === 'drop_pod') {
             // Slams down from orbit onto the track
             const pod = new THREE.Mesh(
@@ -1873,32 +1980,58 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             dynamicGroup.add(line);
             entry = { obj: line, kind: 'lightning', maxLife: fx.maxLife, radius: fx.radius };
           } else if (
-            (fx.type === 'tracer' || fx.type === 'beam' || fx.type === 'grapple') &&
+            (fx.type === 'tracer' ||
+              fx.type === 'beam' ||
+              fx.type === 'grapple' ||
+              fx.type === 'prism_beam' ||
+              fx.type === 'rail_lance') &&
             fx.x2 !== undefined &&
             fx.y2 !== undefined
           ) {
             const gx2 = getGroundY(s.map, fx.x2, fx.y2);
+            const startY = fx.type === 'rail_lance' ? gy + 26 : gy + 1.7;
             const cyl = new THREE.Mesh(
               unitCylGeo,
               getStdMat(fx.color, {
                 emissive: fx.color,
-                emissiveIntensity: 1.8,
+                emissiveIntensity: fx.type === 'rail_lance' || fx.type === 'prism_beam' ? 2.4 : 1.8,
                 transparent: true,
-                opacity: 0.9,
+                opacity: 0.92,
               })
             );
             orientCylinderBetween(
               cyl,
               wx,
-              gy + 1.7,
+              startY,
               wz,
               simToWorldX(fx.x2),
               gx2 + 1.4,
               simToWorldZ(fx.y2),
-              fx.type === 'beam' ? 0.24 : fx.type === 'grapple' ? 0.12 : 0.08
+              fx.type === 'rail_lance'
+                ? 0.65
+                : fx.type === 'prism_beam'
+                ? 0.42
+                : fx.type === 'beam'
+                ? 0.24
+                : fx.type === 'grapple'
+                ? 0.12
+                : 0.08
             );
             dynamicGroup.add(cyl);
             entry = { obj: cyl, kind: 'tracer', maxLife: fx.maxLife, radius: fx.radius };
+          } else if (fx.type === 'broadside' || fx.type === 'frost_bell') {
+            const rng = new THREE.Mesh(
+              unitRingGeo,
+              new THREE.MeshBasicMaterial({
+                color: fx.type === 'broadside' ? '#2DD4BF' : fx.color || '#7DD3FC',
+                transparent: true,
+                opacity: 0.9,
+                side: THREE.DoubleSide,
+              })
+            );
+            rng.position.set(wx, gy + 0.35, wz);
+            dynamicGroup.add(rng);
+            entry = { obj: rng, kind: 'ring', maxLife: fx.maxLife, radius: fx.radius * WORLD_SCALE };
           } else if (fx.type === 'debris') {
             const grp = new THREE.Group();
             grp.position.set(wx, gy + 0.6, wz);
@@ -1951,6 +2084,10 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           const baseGround = entry.radius;
           const dropFrac = Math.min(1, tNorm * 3.5);
           entry.obj.position.y = baseGround + 1.25 + (1 - dropFrac) * 18;
+        } else if (entry.kind === 'naval_shell') {
+          const baseGround = entry.radius;
+          const fallFrac = Math.min(1, tNorm * 1.15);
+          entry.obj.position.y = baseGround + 0.6 + (1 - fallFrac) * 20;
         } else if (entry.kind === 'explosion') {
           const r = Math.max(0.4, entry.radius * (0.35 + tNorm * 0.75));
           entry.obj.scale.setScalar(r);
@@ -2012,9 +2149,13 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         const gy = getGroundY(s.map, selTower.x, selTower.y);
         const wx = simToWorldX(selTower.x);
         const wz = simToWorldZ(selTower.y);
+        const isMapWide = Boolean(stats.mapWideRange || stats.range >= 999);
+        const displayRngWorld = isMapWide
+          ? Math.max(2.8, def.visualConfig.footprintRadius * WORLD_SCALE * 2.2)
+          : Math.max(1, stats.range * WORLD_SCALE);
         selectRangeMesh.visible = true;
         selectRangeMesh.position.set(wx, gy + 0.16, wz);
-        selectRangeMesh.scale.setScalar(Math.max(1, stats.range * WORLD_SCALE));
+        selectRangeMesh.scale.setScalar(displayRngWorld);
 
         selectFootMesh.visible = true;
         selectFootMesh.position.set(wx, gy + 0.18, wz);
@@ -2089,7 +2230,12 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           const wx = simToWorldX(previewPt.x);
           const wz = simToWorldZ(previewPt.y);
           const gy = getGroundY(s.map, previewPt.x, previewPt.y);
-          const wy = def.terrainType === 'Air' ? AIR_BASE_HEIGHT : gy;
+          const wy =
+            def.terrainType === 'Air'
+              ? def.id === 'valkyrie_super_gunship'
+                ? 10.5
+                : AIR_BASE_HEIGHT
+              : gy;
 
           ghostContainer.visible = true;
           ghostContainer.position.set(wx, wy, wz);
@@ -2097,7 +2243,10 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           ghostRangeMat.color.set(tint);
           ghostSphereMat.color.set(tint);
 
-          const baseRng = def.baseStats.range * (check.terrain === 'Cliff' ? 1.15 : 1) * WORLD_SCALE;
+          const isBaseMapWide = Boolean(def.baseStats.mapWideRange || def.baseStats.range >= 999);
+          const baseRng = isBaseMapWide
+            ? Math.max(2.8, def.visualConfig.footprintRadius * WORLD_SCALE * 2.2)
+            : def.baseStats.range * (check.terrain === 'Cliff' ? 1.15 : 1) * WORLD_SCALE;
           ghostRangeMesh.position.set(0, gy - wy + 0.2, 0);
           ghostRangeMesh.scale.setScalar(Math.max(1, baseRng));
           ghostSphere.scale.setScalar(Math.max(1, baseRng));
@@ -2231,9 +2380,17 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
       // Allied Units HP bars + Hold the Line tag
       for (const u of s.units) {
         const showHold = Boolean(u.isHoldingLine);
-        if (!u.isTrain && !u.isMech && !u.isAutomaton && !u.isDropship && u.hp >= u.maxHp && !showHold) continue;
+        const isBigAir = u.unitRole === 'ac130' || u.unitRole === 'vtol';
+        if (!u.isTrain && !u.isMech && !u.isAutomaton && !u.isDropship && !isBigAir && u.hp >= u.maxHp && !showHold) continue;
         const gy = getGroundY(s.map, u.x, u.y);
-        const yOff = (u.isDropship ? 8.2 : u.isFlying ? 7.6 : gy) + 2.9;
+        const yOff =
+          (u.flightAltitude !== undefined
+            ? u.flightAltitude
+            : u.isDropship
+            ? 8.2
+            : u.isFlying || u.unitLayer === 'air'
+            ? 7.6
+            : gy) + 2.9;
         _projVec.set(simToWorldX(u.x), yOff, simToWorldZ(u.y));
         _projVec.project(camera);
         if (_projVec.z < 1) {
@@ -2244,8 +2401,8 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             x: sx,
             y: sy,
             pct: Math.max(0, u.hp / u.maxHp),
-            color: u.isDropship ? '#F59E0B' : '#38BDF8',
-            width: u.isTrain || u.isDropship ? 52 : 34,
+            color: u.isDropship || isBigAir ? '#F59E0B' : '#38BDF8',
+            width: u.isTrain || u.isDropship || isBigAir ? 52 : 34,
             statusTag: showHold ? 'HOLD' : undefined,
             statusColor: showHold ? '#FBBF24' : undefined,
           });

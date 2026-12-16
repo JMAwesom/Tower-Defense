@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  FROSTPUNK_TOWERS,
   TOWER_LIST,
   getTowerById,
 } from './data/towers';
@@ -16,14 +15,17 @@ import {
   GameModeId,
   GameRealm,
   GraphicsQuality,
+  MatchSecretTracker,
   PlayerProgress,
 } from './types/game';
 import { LobbyView } from './components/LobbyView';
 import { MatchView } from './components/MatchView';
 import { musicManager } from './audio/musicManager';
 
-const STORAGE_KEY = 'gda_tactical_tdx_progress_v1';
+const STORAGE_KEY = 'gda_tactical_tdx_progress_v2';
 const SKIP_BRIEFING_KEY = 'gda_tactical_skip_briefing_v1';
+
+const MO_PHASE_COSTS = [3, 4, 5] as const;
 
 function loadSkipBriefing(): boolean {
   try {
@@ -56,29 +58,20 @@ function detectTouchDevice(): boolean {
 }
 
 function createDefaultProgress(): PlayerProgress {
-  const freeEventIds = TOWER_LIST.filter((t) => t.unlockCost === 0).map((t) => t.id);
-  const frostIds = FROSTPUNK_TOWERS.map((t) => t.id);
-  const starterUnlocked = Array.from(
-    new Set([
-      'ranger',
-      'shotgunner',
-      'farm',
-      'sniper',
-      'patrol_boat',
-      'tactical_ops_center',
-      'temporal_outpost',
-      ...freeEventIds,
-      ...frostIds,
-    ])
-  );
-
   return {
-    gold: 1200,
-    crystals: 100,
-    unlockedTowerIds: starterUnlocked,
-    loadout: ['ranger', 'shotgunner', 'farm', 'sniper', 'patrol_boat', 'tactical_ops_center'],
+    gold: 0,
+    crystals: 0,
+    customTokens: 0,
+    eventCoins: 0,
+    moCores: 0,
+    moResearch: {},
+    unlockedTowerIds: ['ranger'],
+    loadout: ['ranger'],
     frostpunkLoadout: [...DEFAULT_FROSTPUNK_LOADOUT],
     completedEvents: {},
+    frostpunkCleared: false,
+    frostpunkChapter1Won: false,
+    secretUnlockedIds: [],
     sandboxMode: false,
     victories: 0,
     bestEndlessWave: 0,
@@ -104,29 +97,74 @@ function sanitizeCompletedEvents(
   return result;
 }
 
+function sanitizeMoResearch(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object') return {};
+  const result: Record<string, number> = {};
+  for (const [towerId, phase] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof phase === 'number' && Number.isFinite(phase)) {
+      result[towerId] = Math.max(0, Math.min(3, Math.floor(phase)));
+    }
+  }
+  return result;
+}
+
 function sanitizeProgress(parsed: Partial<PlayerProgress>): PlayerProgress {
   const def = createDefaultProgress();
-  const validStdLoadout = Array.isArray(parsed.loadout)
-    ? parsed.loadout
-        .filter((id) => {
-          const t = getTowerById(id);
-          return Boolean(t && (t.category !== 'Frostpunk' || t.id === 'dreadnought'));
-        })
-        .slice(0, 6)
+  const completedEvents = sanitizeCompletedEvents(parsed.completedEvents);
+  const moResearch = sanitizeMoResearch(parsed.moResearch);
+  const frostpunkChapter1Won = Boolean(parsed.frostpunkChapter1Won || parsed.frostpunkCleared);
+  const frostpunkCleared = Boolean(
+    parsed.frostpunkCleared ||
+      frostpunkChapter1Won ||
+      completedEvents.event_great_whiteout?.normal ||
+      completedEvents.event_great_whiteout?.nightmare
+  );
+  const sandboxMode = Boolean(parsed.sandboxMode);
+  const secretUnlockedIds = Array.isArray(parsed.secretUnlockedIds)
+    ? parsed.secretUnlockedIds.filter((id): id is string => typeof id === 'string' && Boolean(getTowerById(id)))
     : [];
-  const paddedStd = [...validStdLoadout];
-  for (const fallbackId of def.loadout) {
-    if (paddedStd.length >= 6) break;
-    if (!paddedStd.includes(fallbackId)) paddedStd.push(fallbackId);
+
+  const unlockedSet = new Set<string>(['ranger']);
+  if (Array.isArray(parsed.unlockedTowerIds)) {
+    for (const id of parsed.unlockedTowerIds) {
+      if (typeof id === 'string' && getTowerById(id)) unlockedSet.add(id);
+    }
+  }
+  for (const id of secretUnlockedIds) unlockedSet.add(id);
+  for (const [id, phase] of Object.entries(moResearch)) {
+    if (phase >= 3 && getTowerById(id)) unlockedSet.add(id);
+  }
+  if (frostpunkChapter1Won) {
+    unlockedSet.add('captain');
+    unlockedSet.add('workers_camp');
   }
 
+  const canUseFrostInStd = Boolean(sandboxMode || frostpunkChapter1Won || frostpunkCleared);
+  const validStdLoadout = Array.isArray(parsed.loadout)
+    ? Array.from(
+        new Set(
+          parsed.loadout.filter((id): id is string => {
+            if (typeof id !== 'string') return false;
+            const t = getTowerById(id);
+            if (!t) return false;
+            if (!sandboxMode && !unlockedSet.has(id)) return false;
+            if (t.category === 'Frostpunk' && !canUseFrostInStd) return false;
+            return true;
+          })
+        )
+      ).slice(0, 6)
+    : [];
+
   const validFrostLoadout = Array.isArray(parsed.frostpunkLoadout)
-    ? parsed.frostpunkLoadout
-        .filter((id) => {
-          const t = getTowerById(id);
-          return Boolean(t && (t.category === 'Frostpunk' || t.usableInFrostpunk));
-        })
-        .slice(0, 6)
+    ? Array.from(
+        new Set(
+          parsed.frostpunkLoadout.filter((id): id is string => {
+            if (typeof id !== 'string') return false;
+            const t = getTowerById(id);
+            return Boolean(t && (t.category === 'Frostpunk' || t.usableInFrostpunk));
+          })
+        )
+      ).slice(0, 6)
     : [];
   const paddedFrost = [...validFrostLoadout];
   for (const fallbackId of def.frostpunkLoadout) {
@@ -142,18 +180,32 @@ function sanitizeProgress(parsed: Partial<PlayerProgress>): PlayerProgress {
       : def.graphicsQuality!;
 
   return {
-    gold: typeof parsed.gold === 'number' && Number.isFinite(parsed.gold) ? Math.max(0, parsed.gold) : def.gold,
+    gold: typeof parsed.gold === 'number' && Number.isFinite(parsed.gold) ? Math.max(0, parsed.gold) : 0,
     crystals:
       typeof parsed.crystals === 'number' && Number.isFinite(parsed.crystals)
         ? Math.max(0, parsed.crystals)
-        : def.crystals,
-    unlockedTowerIds: Array.isArray(parsed.unlockedTowerIds)
-      ? Array.from(new Set([...def.unlockedTowerIds, ...parsed.unlockedTowerIds]))
-      : def.unlockedTowerIds,
-    loadout: paddedStd.length === 6 ? paddedStd : def.loadout,
+        : 0,
+    customTokens:
+      typeof parsed.customTokens === 'number' && Number.isFinite(parsed.customTokens)
+        ? Math.max(0, Math.floor(parsed.customTokens))
+        : 0,
+    eventCoins:
+      typeof parsed.eventCoins === 'number' && Number.isFinite(parsed.eventCoins)
+        ? Math.max(0, parsed.eventCoins)
+        : 0,
+    moCores:
+      typeof parsed.moCores === 'number' && Number.isFinite(parsed.moCores)
+        ? Math.max(0, Math.floor(parsed.moCores))
+        : 0,
+    moResearch,
+    unlockedTowerIds: Array.from(unlockedSet),
+    loadout: validStdLoadout.length > 0 ? validStdLoadout : ['ranger'],
     frostpunkLoadout: paddedFrost.length === 6 ? paddedFrost : def.frostpunkLoadout,
-    completedEvents: sanitizeCompletedEvents(parsed.completedEvents),
-    sandboxMode: Boolean(parsed.sandboxMode),
+    completedEvents,
+    frostpunkCleared,
+    frostpunkChapter1Won,
+    secretUnlockedIds,
+    sandboxMode,
     victories: typeof parsed.victories === 'number' ? Math.max(0, parsed.victories) : 0,
     bestEndlessWave:
       typeof parsed.bestEndlessWave === 'number' ? Math.max(0, parsed.bestEndlessWave) : 0,
@@ -175,13 +227,28 @@ function loadProgress(): PlayerProgress {
   }
 }
 
+export function isWinEventSatisfied(
+  progress: PlayerProgress,
+  requiredWinEventId?: string
+): boolean {
+  if (!requiredWinEventId) return true;
+  if (progress.sandboxMode) return true;
+  if (requiredWinEventId === 'frostpunk_ch1') {
+    return Boolean(progress.frostpunkChapter1Won || progress.frostpunkCleared);
+  }
+  return Boolean(
+    progress.completedEvents?.[requiredWinEventId]?.normal ||
+      progress.completedEvents?.[requiredWinEventId]?.nightmare
+  );
+}
+
 export default function App() {
   const [progress, setProgress] = useState<PlayerProgress>(loadProgress);
   const [screen, setScreen] = useState<'lobby' | 'match'>('lobby');
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [skipBriefing, setSkipBriefing] = useState<boolean>(loadSkipBriefing);
   const [selectedMapId, setSelectedMapId] = useState<string>(MAPS[0].id);
-  const [selectedModeId, setSelectedModeId] = useState<GameModeId>(GAME_MODES[1].id);
+  const [selectedModeId, setSelectedModeId] = useState<GameModeId>(GAME_MODES[0].id);
   const [activeMatchConfig, setActiveMatchConfig] = useState<{
     realm: GameRealm;
     mapId: string;
@@ -191,7 +258,7 @@ export default function App() {
   }>({
     realm: 'standard',
     mapId: MAPS[0].id,
-    modeId: GAME_MODES[1].id,
+    modeId: GAME_MODES[0].id,
     eventId: null,
     eventDifficulty: 'normal',
   });
@@ -236,9 +303,18 @@ export default function App() {
   };
 
   const handleUnlockTower = (tower: TowerDefinition) => {
-    if (tower.unlockCost < 0 || tower.requiredEventId) return;
+    if (
+      tower.unlockCost < 0 ||
+      tower.requiredEventId ||
+      tower.unlockType === 'research' ||
+      tower.unlockType === 'secret'
+    ) {
+      return;
+    }
     setProgress((prev) => {
       if (prev.unlockedTowerIds.includes(tower.id)) return prev;
+      if (!isWinEventSatisfied(prev, tower.requiredWinEventId)) return prev;
+
       if (tower.unlockCurrency === 'Gold') {
         if (prev.gold < tower.unlockCost) return prev;
         return {
@@ -255,9 +331,50 @@ export default function App() {
           unlockedTowerIds: [...prev.unlockedTowerIds, tower.id],
         };
       }
+      if (tower.unlockCurrency === 'Tokens') {
+        if ((prev.customTokens ?? 0) < tower.unlockCost) return prev;
+        return {
+          ...prev,
+          customTokens: (prev.customTokens ?? 0) - tower.unlockCost,
+          unlockedTowerIds: [...prev.unlockedTowerIds, tower.id],
+        };
+      }
+      if (tower.unlockCurrency === 'EventCoins') {
+        if ((prev.eventCoins ?? 0) < tower.unlockCost) return prev;
+        return {
+          ...prev,
+          eventCoins: (prev.eventCoins ?? 0) - tower.unlockCost,
+          unlockedTowerIds: [...prev.unlockedTowerIds, tower.id],
+        };
+      }
+      return prev;
+    });
+  };
+
+  const handleResearchMagnumOpusPhase = (towerId: string) => {
+    const def = getTowerById(towerId);
+    if (!def || def.unlockType !== 'research') return;
+    setProgress((prev) => {
+      const curPhase = Math.max(0, Math.min(3, prev.moResearch?.[towerId] ?? 0));
+      if (curPhase >= 3) return prev;
+      const cost = MO_PHASE_COSTS[curPhase];
+      if ((prev.moCores ?? 0) < cost) return prev;
+
+      const nextPhase = curPhase + 1;
+      const nextResearch = {
+        ...(prev.moResearch ?? {}),
+        [towerId]: nextPhase,
+      };
+      const nextUnlocked =
+        nextPhase >= 3 && !prev.unlockedTowerIds.includes(towerId)
+          ? [...prev.unlockedTowerIds, towerId]
+          : prev.unlockedTowerIds;
+
       return {
         ...prev,
-        unlockedTowerIds: [...prev.unlockedTowerIds, tower.id],
+        moCores: (prev.moCores ?? 0) - cost,
+        moResearch: nextResearch,
+        unlockedTowerIds: nextUnlocked,
       };
     });
   };
@@ -268,21 +385,58 @@ export default function App() {
     setProgress((prev) => {
       if (deckRealm === 'frostpunk') {
         if (def.category !== 'Frostpunk' && !def.usableInFrostpunk) return prev;
+        if (
+          def.usableInFrostpunk &&
+          !prev.sandboxMode &&
+          !prev.unlockedTowerIds.includes(towerId)
+        ) {
+          return prev;
+        }
         const next = [...prev.frostpunkLoadout];
         const existingIdx = next.indexOf(towerId);
         if (existingIdx !== -1 && existingIdx !== slotIndex) {
-          next[existingIdx] = next[slotIndex];
+          if (slotIndex < next.length) {
+            next[existingIdx] = next[slotIndex];
+          } else {
+            return prev;
+          }
         }
         next[slotIndex] = towerId;
         return { ...prev, frostpunkLoadout: next };
       }
-      if (def.category === 'Frostpunk' && def.id !== 'dreadnought') return prev;
+
+      if (!prev.sandboxMode && !prev.unlockedTowerIds.includes(towerId)) {
+        return prev;
+      }
+
+      const canUseFrostInStd = Boolean(
+        prev.sandboxMode || prev.frostpunkChapter1Won || prev.frostpunkCleared
+      );
+      if (def.category === 'Frostpunk' && !canUseFrostInStd) {
+        return prev;
+      }
+
       const next = [...prev.loadout];
       const existingIdx = next.indexOf(towerId);
-      if (existingIdx !== -1 && existingIdx !== slotIndex) {
-        next[existingIdx] = next[slotIndex];
+      if (existingIdx !== -1) {
+        if (existingIdx === slotIndex) return prev;
+        if (slotIndex < next.length) {
+          next[existingIdx] = next[slotIndex];
+          next[slotIndex] = towerId;
+          return { ...prev, loadout: next };
+        }
+        return prev;
       }
-      next[slotIndex] = towerId;
+
+      if (slotIndex >= next.length) {
+        if (next.length < 6) {
+          next.push(towerId);
+        } else {
+          next[5] = towerId;
+        }
+      } else {
+        next[slotIndex] = towerId;
+      }
       return { ...prev, loadout: next };
     });
   };
@@ -353,18 +507,31 @@ export default function App() {
       wave: number;
       goldEarned: number;
       crystalsEarned: number;
+      customTokensEarned?: number;
+      eventCoinsEarned?: number;
+      moCoresEarned?: number;
       eventId?: EventId;
       eventDifficulty?: EventDifficulty;
+      secretTracker?: MatchSecretTracker;
     }) => {
       setProgress((prev) => {
-        let nextUnlocked = prev.unlockedTowerIds;
+        let nextUnlocked = [...prev.unlockedTowerIds];
+        let nextSecrets = [...(prev.secretUnlockedIds ?? [])];
         let nextCompleted = prev.completedEvents ?? {};
+        let firstTimeMoBonus = 0;
+
         if (result.victory && result.eventId) {
           const ev = getEventById(result.eventId);
           if (ev) {
+            const wasAlreadyWon = Boolean(
+              nextCompleted[ev.id]?.normal || nextCompleted[ev.id]?.nightmare
+            );
+            if (!wasAlreadyWon) {
+              firstTimeMoBonus = 3;
+            }
             for (const rewardId of [ev.rewardTowerId, ...(ev.bonusRewardTowerIds ?? [])]) {
               if (!nextUnlocked.includes(rewardId)) {
-                nextUnlocked = [...nextUnlocked, rewardId];
+                nextUnlocked.push(rewardId);
               }
             }
             const diffKey = result.eventDifficulty ?? 'normal';
@@ -375,19 +542,64 @@ export default function App() {
                 [diffKey]: true,
               },
             };
+
+            // Secret Tower Challenge Evaluations
+            if (
+              ev.id === 'event_santas_plea' &&
+              result.secretTracker &&
+              !result.secretTracker.hadBaseDamage &&
+              result.secretTracker.towerDeaths === 0 &&
+              !result.secretTracker.usedNonFrostTower &&
+              !result.secretTracker.usedHealerTower
+            ) {
+              if (!nextUnlocked.includes('polar_express')) nextUnlocked.push('polar_express');
+              if (!nextSecrets.includes('polar_express')) nextSecrets.push('polar_express');
+            }
+
+            if (
+              ev.id === 'event_summer_break' &&
+              (result.eventDifficulty === 'nightmare' ||
+                (result.secretTracker &&
+                  !result.secretTracker.hadBaseDamage &&
+                  result.secretTracker.navalAliveCount >= 1))
+            ) {
+              if (!nextUnlocked.includes('flying_dutchman')) nextUnlocked.push('flying_dutchman');
+              if (!nextSecrets.includes('flying_dutchman')) nextSecrets.push('flying_dutchman');
+            }
           }
+        }
+
+        const isFrostCh1Victory = Boolean(
+          result.victory && activeMatchConfig.realm === 'frostpunk' && !result.eventId
+        );
+        const nextFrostCh1 = Boolean(prev.frostpunkChapter1Won || isFrostCh1Victory);
+        if (isFrostCh1Victory) {
+          if (!nextUnlocked.includes('captain')) nextUnlocked.push('captain');
+          if (!nextUnlocked.includes('workers_camp')) nextUnlocked.push('workers_camp');
         }
 
         const isEndlessRun =
           !result.eventId &&
           (activeMatchConfig.modeId === 'endless' || activeMatchConfig.modeId === 'frost_endless');
 
+        const nextFrostCleared = Boolean(
+          prev.frostpunkCleared ||
+            nextFrostCh1 ||
+            (result.victory && result.eventId === 'event_great_whiteout')
+        );
+
         return {
           ...prev,
           gold: prev.gold + result.goldEarned,
           crystals: prev.crystals + result.crystalsEarned,
+          customTokens: (prev.customTokens ?? 0) + (result.customTokensEarned ?? 0),
+          eventCoins: (prev.eventCoins ?? 0) + (result.eventCoinsEarned ?? 0),
+          moCores: (prev.moCores ?? 0) + (result.moCoresEarned ?? 0) + firstTimeMoBonus,
           unlockedTowerIds: nextUnlocked,
+          secretUnlockedIds: nextSecrets,
           completedEvents: nextCompleted,
+          frostpunkCleared: nextFrostCleared,
+          frostpunkChapter1Won: nextFrostCh1,
           victories: prev.victories + (result.victory ? 1 : 0),
           bestEndlessWave: isEndlessRun
             ? Math.max(prev.bestEndlessWave, result.wave)
@@ -395,12 +607,25 @@ export default function App() {
         };
       });
     },
-    [activeMatchConfig.modeId]
+    [activeMatchConfig.modeId, activeMatchConfig.realm]
   );
 
+  // Chapter 1 Frostpunk Expeditions use the isolated Frostpunk deck;
+  // Chapter 2 Great Whiteout & all Standard/Event ops use the Unified Main Deck.
+  const isIsolatedFrostChapter1 =
+    activeMatchConfig.realm === 'frostpunk' && !activeMatchConfig.eventId;
+
   if (screen === 'match') {
-    const activeLoadout =
-      activeMatchConfig.realm === 'frostpunk' ? progress.frostpunkLoadout : progress.loadout;
+    const activeLoadout = isIsolatedFrostChapter1
+      ? progress.frostpunkLoadout
+      : progress.loadout;
+    const isFirstEventWinEligible = Boolean(
+      activeMatchConfig.eventId &&
+        !(
+          progress.completedEvents?.[activeMatchConfig.eventId]?.normal ||
+          progress.completedEvents?.[activeMatchConfig.eventId]?.nightmare
+        )
+    );
     return (
       <MatchView
         mapId={activeMatchConfig.mapId}
@@ -408,6 +633,7 @@ export default function App() {
         eventId={activeMatchConfig.eventId}
         eventDifficulty={activeMatchConfig.eventDifficulty}
         loadout={activeLoadout}
+        isFirstEventWinEligible={isFirstEventWinEligible}
         graphicsQuality={progress.graphicsQuality ?? 'high'}
         touchConfirmPlacement={Boolean(progress.touchConfirmPlacement)}
         onSetGraphicsQuality={handleSetGraphicsQuality}
@@ -426,7 +652,10 @@ export default function App() {
       (ev ? getEventMapById(ev.mapId) : undefined) ??
       [...MAPS, ...FROSTPUNK_MAPS].find((m) => m.id === cfg.mapId) ??
       MAPS[0];
-    const loadoutIds = cfg.realm === 'frostpunk' ? progress.frostpunkLoadout : progress.loadout;
+    const loadoutIds =
+      cfg.realm === 'frostpunk' && !cfg.eventId
+        ? progress.frostpunkLoadout
+        : progress.loadout;
     const loadout = loadoutIds
       .map((id) => getTowerById(id))
       .filter((t): t is TowerDefinition => Boolean(t));
@@ -459,45 +688,46 @@ export default function App() {
 
   return (
     <>
-    <LobbyView
-      progress={progress}
-      selectedMapId={selectedMapId}
-      selectedModeId={selectedModeId}
-      onSelectMap={setSelectedMapId}
-      onSelectMode={setSelectedModeId}
-      onToggleSandbox={handleToggleSandbox}
-      onSetGraphicsQuality={handleSetGraphicsQuality}
-      onToggleTouchConfirm={handleToggleTouchConfirm}
-      onUnlockTower={handleUnlockTower}
-      onEquipTower={handleEquipTower}
-      onExportSave={handleExportSave}
-      onImportSave={handleImportSave}
-      onStartMatch={handleStartStandardMatch}
-      onStartFrostpunkMatch={handleStartFrostpunkMatch}
-      onStartEventMatch={handleStartEventMatch}
-    />
-    {briefingOpen && screen === 'lobby' && (
-      <MissionBriefing
-        map={briefingData.map}
-        title={briefingData.title}
-        subtitle={briefingData.subtitle}
-        totalWaves={briefingData.totalWaves}
-        bossName={briefingData.bossName}
-        hazards={briefingData.hazards}
-        rewards={briefingData.rewards}
-        loadout={briefingData.loadout}
-        skipNextTime={skipBriefing}
-        onToggleSkip={(value) => {
-          setSkipBriefing(value);
-          saveSkipBriefing(value);
-        }}
-        onBegin={() => {
-          setBriefingOpen(false);
-          setScreen('match');
-        }}
-        onCancel={() => setBriefingOpen(false)}
+      <LobbyView
+        progress={progress}
+        selectedMapId={selectedMapId}
+        selectedModeId={selectedModeId}
+        onSelectMap={setSelectedMapId}
+        onSelectMode={setSelectedModeId}
+        onToggleSandbox={handleToggleSandbox}
+        onSetGraphicsQuality={handleSetGraphicsQuality}
+        onToggleTouchConfirm={handleToggleTouchConfirm}
+        onUnlockTower={handleUnlockTower}
+        onResearchPhase={handleResearchMagnumOpusPhase}
+        onEquipTower={handleEquipTower}
+        onExportSave={handleExportSave}
+        onImportSave={handleImportSave}
+        onStartMatch={handleStartStandardMatch}
+        onStartFrostpunkMatch={handleStartFrostpunkMatch}
+        onStartEventMatch={handleStartEventMatch}
       />
-    )}
+      {briefingOpen && screen === 'lobby' && (
+        <MissionBriefing
+          map={briefingData.map}
+          title={briefingData.title}
+          subtitle={briefingData.subtitle}
+          totalWaves={briefingData.totalWaves}
+          bossName={briefingData.bossName}
+          hazards={briefingData.hazards}
+          rewards={briefingData.rewards}
+          loadout={briefingData.loadout}
+          skipNextTime={skipBriefing}
+          onToggleSkip={(value) => {
+            setSkipBriefing(value);
+            saveSkipBriefing(value);
+          }}
+          onBegin={() => {
+            setBriefingOpen(false);
+            setScreen('match');
+          }}
+          onCancel={() => setBriefingOpen(false)}
+        />
+      )}
     </>
   );
 }

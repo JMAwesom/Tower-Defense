@@ -40,12 +40,14 @@ import { getEventById, getEventMapById } from '../data/eventsData';
 import { GameSimulation } from '../engine/simulation';
 import { Battlefield3D, TargetedAbilityRequest } from '../engine3d/Battlefield3D';
 import { musicManager, MusicManagerSnapshot } from '../audio/musicManager';
+import { soundEngine } from '../engine3d/soundEngine';
 import {
   EventDifficulty,
   EventId,
   GameModeId,
   GraphicsQuality,
   MatchHUDState,
+  MatchSecretTracker,
   PlacedTower,
 } from '../types/game';
 import { TowerIcon } from './TowerIcon';
@@ -57,6 +59,7 @@ interface MatchViewProps {
   eventId?: EventId | null;
   eventDifficulty?: EventDifficulty;
   loadout: string[];
+  isFirstEventWinEligible?: boolean;
   graphicsQuality: GraphicsQuality;
   touchConfirmPlacement: boolean;
   onSetGraphicsQuality: (q: GraphicsQuality) => void;
@@ -66,8 +69,12 @@ interface MatchViewProps {
     wave: number;
     goldEarned: number;
     crystalsEarned: number;
+    customTokensEarned?: number;
+    eventCoinsEarned?: number;
+    moCoresEarned?: number;
     eventId?: EventId;
     eventDifficulty?: EventDifficulty;
+    secretTracker?: MatchSecretTracker;
   }) => void;
   onExit: () => void;
 }
@@ -88,6 +95,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
   eventId,
   eventDifficulty = 'normal',
   loadout,
+  isFirstEventWinEligible = false,
   graphicsQuality,
   touchConfirmPlacement,
   onSetGraphicsQuality,
@@ -137,10 +145,24 @@ export const MatchView: React.FC<MatchViewProps> = ({
   const selectedTowerUidRef = useRef<string | null>(null);
   selectedTowerUidRef.current = selectedTowerUid;
   const rewardClaimedRef = useRef(false);
+  const lastCountdownSecRef = useRef<number | null>(null);
 
   useEffect(() => {
     return musicManager.subscribe(() => setMusicSnap(musicManager.getSnapshot()));
   }, []);
+
+  // Subtle tactical sonar tick on the final 3 seconds of wave intermission
+  useEffect(() => {
+    if (hud.phase === 'PREPARING' && hud.wave > 0 && hud.intermissionTimer !== null && hud.gameSpeed > 0) {
+      const sec = Math.ceil(hud.intermissionTimer);
+      if (sec >= 1 && sec <= 3 && sec !== lastCountdownSecRef.current) {
+        lastCountdownSecRef.current = sec;
+        soundEngine.playCountdownTick(sec === 1);
+      }
+    } else {
+      lastCountdownSecRef.current = null;
+    }
+  }, [hud.phase, hud.wave, hud.intermissionTimer, hud.gameSpeed]);
 
   // Adaptive music state driver
   useEffect(() => {
@@ -163,6 +185,96 @@ export const MatchView: React.FC<MatchViewProps> = ({
     }
   }, []);
 
+  const computeMatchRewards = useCallback(
+    (nextHud: MatchHUDState) => {
+      const isWin = nextHud.phase === 'VICTORY';
+      const isEndless = !activeEvent && (mode.id === 'endless' || mode.id === 'frost_endless');
+      const totalW = activeEvent ? activeEvent.totalWaves : mode.totalWaves;
+      const waveFraction = totalW > 0 ? nextHud.wave / totalW : nextHud.wave / 10;
+
+      const goldEarned = isWin
+        ? eventGoldReward
+        : isEndless
+          ? nextHud.wave * eventGoldReward
+          : Math.round(eventGoldReward * waveFraction * 0.45);
+
+      const strictCrystalZero = !activeEvent && (mode.id === 'easy' || mode.id === 'intermediate');
+      const crystalsEarned = strictCrystalZero
+        ? 0
+        : isWin
+          ? eventCrystalReward
+          : isEndless
+            ? nextHud.wave * eventCrystalReward
+            : Math.round(eventCrystalReward * waveFraction * 0.35);
+
+      let customTokensEarned = 0;
+      if (isWin) {
+        if (activeEvent) {
+          customTokensEarned = eventDifficulty === 'nightmare' ? 3 : 2;
+        } else if (mode.id === 'nightmare') {
+          customTokensEarned = 3;
+        } else if (
+          mode.id === 'elite' ||
+          mode.id === 'expert' ||
+          mode.id === 'frost_standard' ||
+          mode.id === 'frost_survival'
+        ) {
+          customTokensEarned = 2;
+        } else {
+          customTokensEarned = 1;
+        }
+      } else if (isEndless) {
+        customTokensEarned = Math.floor(Math.max(0, nextHud.wave - 1) / 15);
+      }
+
+      const eventCoinsEarned = activeEvent
+        ? isWin
+          ? eventDifficulty === 'nightmare'
+            ? (activeEvent.nightmareRewards.eventCoins ?? 450)
+            : (activeEvent.normalRewards.eventCoins ?? 250)
+          : nextHud.wave * (eventDifficulty === 'nightmare' ? 12 : 8)
+        : 0;
+
+      let moCoresEarned = 0;
+      if (activeEvent) {
+        if (isWin) {
+          moCoresEarned =
+            eventDifficulty === 'nightmare'
+              ? (activeEvent.nightmareRewards.moCores ?? 5)
+              : (activeEvent.normalRewards.moCores ?? 3);
+        }
+      } else if (mode.id === 'nightmare') {
+        if (isWin) moCoresEarned = 5;
+      } else if (isEndless) {
+        const clearedWave = isWin ? nextHud.wave : nextHud.wave - 1;
+        if (clearedWave >= 25) {
+          moCoresEarned = Math.floor((clearedWave - 20) / 5) * 2;
+        }
+      }
+
+      const firstTimeMoBonus = activeEvent && isWin && isFirstEventWinEligible ? 3 : 0;
+
+      return {
+        isWin,
+        goldEarned,
+        crystalsEarned,
+        customTokensEarned,
+        eventCoinsEarned,
+        moCoresEarned,
+        firstTimeMoBonus,
+      };
+    },
+    [
+      activeEvent,
+      eventCrystalReward,
+      eventDifficulty,
+      eventGoldReward,
+      isFirstEventWinEligible,
+      mode.id,
+      mode.totalWaves,
+    ]
+  );
+
   const handleMatchEndCheck = useCallback(
     (nextHud: MatchHUDState) => {
       if (
@@ -170,31 +282,22 @@ export const MatchView: React.FC<MatchViewProps> = ({
         !rewardClaimedRef.current
       ) {
         rewardClaimedRef.current = true;
-        const isWin = nextHud.phase === 'VICTORY';
-        const isEndless = !activeEvent && (mode.id === 'endless' || mode.id === 'frost_endless');
-        const totalW = activeEvent ? activeEvent.totalWaves : mode.totalWaves;
-        const waveFraction = totalW > 0 ? nextHud.wave / totalW : nextHud.wave / 10;
-        const goldEarned = isWin
-          ? eventGoldReward
-          : isEndless
-            ? nextHud.wave * eventGoldReward
-            : Math.round(eventGoldReward * waveFraction * 0.45);
-        const crystalsEarned = isWin
-          ? eventCrystalReward
-          : isEndless
-            ? nextHud.wave * eventCrystalReward
-            : Math.round(eventCrystalReward * waveFraction * 0.35);
+        const rewards = computeMatchRewards(nextHud);
         onMatchEnd({
-          victory: isWin,
+          victory: rewards.isWin,
           wave: nextHud.wave,
-          goldEarned,
-          crystalsEarned,
+          goldEarned: rewards.goldEarned,
+          crystalsEarned: rewards.crystalsEarned,
+          customTokensEarned: rewards.customTokensEarned,
+          eventCoinsEarned: rewards.eventCoinsEarned,
+          moCoresEarned: rewards.moCoresEarned,
           eventId: activeEvent?.id,
           eventDifficulty,
+          secretTracker: nextHud.secretTracker,
         });
       }
     },
-    [activeEvent, eventDifficulty, eventGoldReward, eventCrystalReward, mode.id, mode.totalWaves, onMatchEnd]
+    [activeEvent?.id, computeMatchRewards, eventDifficulty, onMatchEnd]
   );
 
   const handlePlaceTower = useCallback(
@@ -321,6 +424,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
     : null;
   const selectedDef = selectedTower ? getTowerById(selectedTower.defId) ?? null : null;
   const selectedStats = selectedTower ? sim.getEffectiveTowerStats(selectedTower) : null;
+  const selectedSlotStates = selectedTower ? sim.getTowerSlotStates(selectedTower) : [];
 
   const renderPathColumn = (tower: PlacedTower, path: 'top' | 'bottom') => {
     const def = getTowerById(tower.defId)!;
@@ -803,12 +907,52 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 ERA: {hud.activeEra}
               </span>
             )}
+
+            {activeEvent.id === 'event_santas_plea' && hud.secretTracker && (() => {
+              const st = hud.secretTracker;
+              const eligible =
+                !st.hadBaseDamage &&
+                st.towerDeaths === 0 &&
+                !st.usedNonFrostTower &&
+                !st.usedHealerTower;
+              return (
+                <span
+                  className={`px-2 py-0.5 rounded border font-mono font-bold ${
+                    eligible
+                      ? 'bg-emerald-950/80 border-emerald-500/60 text-emerald-300'
+                      : 'bg-slate-900 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {eligible ? 'SECRET TRACK: POLAR EXPRESS ACTIVE' : 'SECRET TRACK: FAILED'}
+                </span>
+              );
+            })()}
+
+            {activeEvent.id === 'event_summer_break' && hud.secretTracker && (() => {
+              const st = hud.secretTracker;
+              const eligible =
+                eventDifficulty === 'nightmare' ||
+                (!st.hadBaseDamage && st.navalAliveCount >= 1);
+              return (
+                <span
+                  className={`px-2 py-0.5 rounded border font-mono font-bold ${
+                    eligible
+                      ? 'bg-cyan-950/80 border-cyan-500/60 text-cyan-300'
+                      : 'bg-slate-900 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {eligible
+                    ? 'SECRET TRACK: FLYING DUTCHMAN READY'
+                    : 'SECRET: 0 BASE DMG + 1 NAVAL TOWER'}
+                </span>
+              );
+            })()}
           </div>
         )}
 
         {/* General Fallout Nuclear Target Warning */}
         {hud.nuclearTarget && (
-          <div className="pointer-events-auto px-4 py-1.5 rounded bg-rose-950/95 border-2 border-rose-400 text-xs font-mono font-bold text-rose-100 flex items-center gap-2 shadow-2xl">
+          <div className="pointer-events-auto animate-boss-warning px-4 py-1.5 rounded bg-rose-950/95 border-2 border-rose-400 text-xs font-mono font-bold text-rose-100 flex items-center gap-2 shadow-2xl">
             <AlertTriangle className="w-4 h-4 text-rose-300" />
             <span>
               MINI-NUKE LOCK ON TOWER CLUSTER — DETONATION IN {hud.nuclearTarget.countdown.toFixed(1)}s
@@ -838,7 +982,10 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
         {/* Boss Health Bar */}
         {hud.bossBar && (
-          <div className="w-[540px] max-w-[92vw] bg-[#120910] border-2 border-rose-500/80 rounded-md px-4 py-2 shadow-2xl">
+          <div
+            key={hud.bossBar.name}
+            className="animate-boss-bar-enter w-[540px] max-w-[92vw] bg-[#120910] border-2 border-rose-500/80 rounded-md px-4 py-2 shadow-2xl"
+          >
             <div className="flex items-center justify-between text-xs font-bold mb-1">
               <span className="text-rose-300 font-display text-base uppercase tracking-wider">
                 {hud.bossBar.name}
@@ -856,7 +1003,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
               />
             </div>
             {hud.bossBar.channelText && (
-              <div className="mt-1.5 text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1.5">
+              <div className="mt-1.5 text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1.5 animate-boss-warning">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
                 {hud.bossBar.channelText}
               </div>
@@ -866,7 +1013,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
         {/* Boss Strike Telegraph Warning */}
         {!hud.nuclearTarget && (hud.bossTelegraphs?.length ?? 0) > 0 && (
-          <div className="pointer-events-none px-3.5 py-1 rounded bg-rose-950/95 border border-rose-400/90 text-[11px] font-mono font-bold text-rose-100 flex items-center gap-2 shadow-xl animate-pulse">
+          <div className="pointer-events-none animate-boss-warning px-3.5 py-1 rounded bg-rose-950/95 border border-rose-400/90 text-[11px] font-mono font-bold text-rose-100 flex items-center gap-2 shadow-xl">
             <AlertTriangle className="w-3.5 h-3.5 text-rose-300" />
             <span>
               BOSS STRIKE TELEGRAPHED — IMPACT IN {hud.bossTelegraphs![0].countdown.toFixed(1)}s
@@ -876,25 +1023,44 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
         {/* Prominent 5s Intermission Countdown Banner */}
         {hud.phase === 'PREPARING' && hud.wave > 0 && hud.intermissionTimer !== null && !targetingAbility && (
-          <div className="px-4 py-1 rounded bg-[#0C1929]/95 border border-sky-400/70 text-xs font-mono font-bold text-sky-200 tracking-wide shadow-lg flex items-center gap-2">
-            <Clock className="w-3.5 h-3.5 text-sky-400" />
+          <div
+            className={`animate-intermission-pulse px-4 py-1 rounded border text-xs font-mono font-bold tracking-wide shadow-lg flex items-center gap-2 transition-colors ${
+              hud.intermissionTimer <= 2.0
+                ? 'bg-[#171B26]/95 border-amber-400/80 text-amber-200'
+                : 'bg-[#0C1929]/95 border-sky-400/70 text-sky-200'
+            }`}
+          >
+            <Clock className={`w-3.5 h-3.5 ${hud.intermissionTimer <= 2.0 ? 'text-amber-400' : 'text-sky-400'}`} />
             <span>NEXT WAVE IN {hud.intermissionTimer.toFixed(1)}s</span>
           </div>
         )}
 
-        {/* Wave / Boss Arrival Banner */}
-        {hud.bannerMessage && !hud.bossBar && !targetingAbility && (
-          <div
-            key={hud.bannerMessage}
-            className={`banner-enter px-4 py-1.5 rounded border text-xs font-bold tracking-wide shadow-xl transition-all ${
-              hud.bannerMessage.includes('BOSS')
-                ? 'bg-rose-950/95 border-rose-400 text-rose-100 uppercase'
-                : 'bg-[#0D1521]/95 border-amber-500/60 text-amber-300'
-            }`}
-          >
-            {hud.bannerMessage}
-          </div>
-        )}
+        {/* Wave Transition & Boss Arrival Banner */}
+        {hud.bannerMessage &&
+          !targetingAbility &&
+          (!hud.bossBar ||
+            hud.bannerMessage.includes('BOSS') ||
+            hud.bannerMessage.includes('WARNING') ||
+            hud.bannerMessage.includes('REWIND')) && (() => {
+            const isBossAlert =
+              hud.bannerMessage.includes('BOSS') ||
+              hud.bannerMessage.includes('WARNING') ||
+              hud.bannerMessage.includes('BLOOD ECLIPSE') ||
+              hud.bannerMessage.includes('REWIND');
+            return (
+              <div
+                key={hud.bannerMessage}
+                className={`px-4 py-1.5 rounded border text-xs font-bold tracking-wide shadow-xl flex items-center gap-2 ${
+                  isBossAlert
+                    ? 'animate-boss-warning bg-rose-950/95 border-rose-400 text-rose-100 uppercase'
+                    : 'animate-wave-banner bg-[#0D1521]/95 border-amber-500/60 text-amber-300'
+                }`}
+              >
+                {isBossAlert && <AlertTriangle className="w-3.5 h-3.5 text-rose-300 shrink-0" />}
+                <span>{hud.bannerMessage}</span>
+              </div>
+            );
+          })()}
       </div>
 
       {/* TOP-RIGHT COMPACT AUDIO MINI-WIDGET */}
@@ -931,7 +1097,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
       {/* LEFT-SIDE INSPECTOR PANEL */}
       {selectedTower && selectedDef && selectedStats && (
-        <aside className="absolute top-24 sm:top-20 left-2 sm:left-3 bottom-32 sm:bottom-28 max-h-[calc(100vh-14rem)] w-[340px] max-w-[92vw] z-20 bg-[#0D1521] border border-slate-700 rounded-md p-3 flex flex-col justify-between overflow-y-auto shadow-2xl">
+        <aside
+          className="absolute top-24 sm:top-20 left-2 sm:left-3 bottom-32 sm:bottom-28 max-h-[calc(100vh-14rem)] w-[340px] max-w-[92vw] z-20 bg-[#0D1521] border border-slate-700 rounded-md p-3 flex flex-col justify-between overflow-y-auto overscroll-contain shadow-2xl"
+          style={{ touchAction: 'pan-y' }}
+          onWheel={(e) => e.stopPropagation()}
+        >
           <div className="space-y-2.5">
             {/* Header */}
             <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-800">
@@ -941,11 +1111,18 @@ export const MatchView: React.FC<MatchViewProps> = ({
                   <div className="font-display text-lg font-bold text-slate-100 truncate leading-tight">
                     {selectedDef.name}
                   </div>
-                  <div className="text-[11px] font-mono text-amber-400">
-                    {selectedDef.isSinglePath
-                      ? `Level ${selectedTower.topLevel}/5`
-                      : `Path ${selectedTower.topLevel}-${selectedTower.bottomLevel}`}
-                    {selectedTower.terrainPlacedOn === 'Cliff' && ' · Cliff +15% RNG'}
+                  <div className="text-[11px] font-mono text-amber-400 flex flex-wrap items-center gap-1.5">
+                    <span>
+                      {selectedDef.isSinglePath
+                        ? `Level ${selectedTower.topLevel}/5`
+                        : `Path ${selectedTower.topLevel}-${selectedTower.bottomLevel}`}
+                      {selectedTower.terrainPlacedOn === 'Cliff' && ' · Cliff +15% RNG'}
+                    </span>
+                    {selectedStats.noHeal && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-950 border border-rose-500/70 text-rose-300 text-[9px] font-bold">
+                        NO HEAL
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1091,20 +1268,49 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
             {/* Stats Strip */}
             <div className="grid grid-cols-3 gap-1.5 px-2.5 py-1.5 rounded bg-[#0A1019] border border-slate-800 text-[10px] font-mono tabular-nums">
-              <div>
-                <span className="text-slate-500">DMG </span>
-                <span className="text-slate-200">{selectedStats.damage}</span>
-              </div>
-              <div>
-                <span className="text-slate-500">RNG </span>
-                <span className="text-slate-200">{selectedStats.range}</span>
-              </div>
-              <div>
-                <span className="text-slate-500">CD </span>
-                <span className="text-slate-200">
-                  {selectedStats.fireRate > 0 ? `${(1 / selectedStats.fireRate).toFixed(2)}s` : '-'}
-                </span>
-              </div>
+              {selectedStats.canTowerAttack === false ? (
+                <>
+                  <div>
+                    <span className="text-slate-500">ROLE </span>
+                    <span className="text-sky-300">{selectedDef.role.toUpperCase()}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">RNG </span>
+                    <span className="text-slate-200">
+                      {selectedStats.mapWideRange || selectedStats.range >= 999
+                        ? 'MAP-WIDE'
+                        : selectedStats.range}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">MODE </span>
+                    <span className="text-emerald-300">
+                      {selectedSlotStates.length > 0 ? `${selectedSlotStates.length} SLOT` : 'PASSIVE'}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <span className="text-slate-500">DMG </span>
+                    <span className="text-slate-200">{selectedStats.damage}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">RNG </span>
+                    <span className="text-slate-200">
+                      {selectedStats.mapWideRange || selectedStats.range >= 999
+                        ? 'MAP-WIDE'
+                        : selectedStats.range}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">CD </span>
+                    <span className="text-slate-200">
+                      {selectedStats.fireRate > 0 ? `${(1 / selectedStats.fireRate).toFixed(2)}s` : '-'}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Hangar 5-0 VTOL Mode Toggle */}
@@ -1126,31 +1332,35 @@ export const MatchView: React.FC<MatchViewProps> = ({
               </button>
             )}
 
-            {/* Spawner Live Interval Telemetry */}
-            {selectedStats.spawnsUnit && (
-              <div className="p-2 rounded bg-[#0A1019] border border-slate-800 text-[11px] space-y-0.5 tabular-nums">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-400">Deploys</span>
-                  <span className="font-semibold text-sky-300">
-                    {selectedStats.spawnsUnit.unitName} ({selectedStats.spawnsUnit.hp.toLocaleString()} HP)
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-400">Spawn Interval</span>
-                  <span className="font-mono text-emerald-400">
-                    {selectedStats.spawnCooldownReductionPct &&
-                    selectedStats.spawnCooldownReductionPct > 0 &&
-                    selectedStats.baseSpawnInterval ? (
-                      <>
-                        {selectedStats.baseSpawnInterval.toFixed(1)}s {'->'}{' '}
-                        {selectedStats.spawnsUnit.spawnInterval.toFixed(1)}s (-
-                        {Math.round(selectedStats.spawnCooldownReductionPct * 100)}%)
-                      </>
-                    ) : (
-                      `${selectedStats.spawnsUnit.spawnInterval.toFixed(1)}s`
-                    )}
-                  </span>
-                </div>
+            {/* Multi-Slot Spawner Live Interval Telemetry */}
+            {selectedSlotStates.length > 0 && (
+              <div className="p-2 rounded bg-[#0A1019] border border-slate-800 text-[11px] space-y-1.5 tabular-nums">
+                {selectedSlotStates.map((slot) => (
+                  <div
+                    key={slot.slot}
+                    className="flex items-center justify-between gap-2 border-b last:border-b-0 border-slate-800/70 pb-1 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sky-300 truncate flex items-center gap-1">
+                        <span>{slot.unitName}</span>
+                        {slot.countPerSpawn && slot.countPerSpawn > 1 && (
+                          <span className="text-[10px] font-mono text-amber-300">×{slot.countPerSpawn}</span>
+                        )}
+                        {slot.isTrain && (
+                          <span className="px-1 rounded bg-amber-500/20 text-amber-300 text-[9px] font-mono">
+                            TRAIN
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400">
+                        Active {slot.active}/{slot.maxActive} · Every {slot.interval.toFixed(0)}s
+                      </div>
+                    </div>
+                    <span className="font-mono text-xs font-bold text-emerald-400 shrink-0">
+                      {slot.remaining.toFixed(1)}s
+                    </span>
+                  </div>
+                ))}
               </div>
             )}
 
@@ -1427,8 +1637,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
       {/* Settings & Audio Modal */}
       {showPauseModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-lg bg-[#0D1521] border border-slate-700 p-5 space-y-5 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          onWheel={(e) => e.stopPropagation()}
+        >
+          <div className="w-full max-w-2xl max-h-[88dvh] overflow-y-auto overscroll-contain rounded-lg bg-[#0D1521] border border-slate-700 p-5 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h2 className="font-display text-2xl font-bold text-slate-100">
                 Tactical Audio & Graphics Settings
@@ -1531,32 +1744,84 @@ export const MatchView: React.FC<MatchViewProps> = ({
               );
             })()}
 
-            <div className="grid grid-cols-2 gap-3 p-3.5 rounded bg-[#0B111A] border border-slate-800 text-xs tabular-nums">
-              <div>
-                <div className="text-slate-400">Wave Reached</div>
-                <div className="font-mono text-base font-semibold text-slate-100">{hud.wave}</div>
-              </div>
-              <div>
-                <div className="text-slate-400">Total Damage</div>
-                <div className="font-mono text-base font-semibold text-amber-400">
-                  {hud.totalDamageDealt.toLocaleString()}
+            {hud.phase === 'VICTORY' && activeEvent && (() => {
+              const st = hud.secretTracker;
+              const unlockedSecretId =
+                activeEvent.id === 'event_santas_plea' &&
+                st &&
+                !st.hadBaseDamage &&
+                st.towerDeaths === 0 &&
+                !st.usedNonFrostTower &&
+                !st.usedHealerTower
+                  ? 'polar_express'
+                  : activeEvent.id === 'event_summer_break' &&
+                      (eventDifficulty === 'nightmare' ||
+                        (st && !st.hadBaseDamage && st.navalAliveCount >= 1))
+                    ? 'flying_dutchman'
+                    : null;
+              const secretDef = unlockedSecretId ? getTowerById(unlockedSecretId) : undefined;
+              if (!secretDef) return null;
+              return (
+                <div className="p-3 rounded-lg bg-rose-950/55 border border-rose-400/70 flex items-center gap-3">
+                  <TowerIcon tower={secretDef} size={36} className="shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-rose-300 flex items-center gap-1">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Secret Tower Challenge Completed!
+                    </div>
+                    <div className="text-sm font-bold text-slate-100">{secretDef.name}</div>
+                    <div className="text-[11px] text-rose-200">
+                      Secret prototype unlocked in your Armory!
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <div className="text-slate-400">Hostiles Neutralized</div>
-                <div className="font-mono text-base font-semibold text-slate-100">
-                  {hud.totalKills.toLocaleString()}
+              );
+            })()}
+
+            {(() => {
+              const r = computeMatchRewards(hud);
+              const totalMo = r.moCoresEarned + r.firstTimeMoBonus;
+              return (
+                <div className="grid grid-cols-2 gap-3 p-3.5 rounded bg-[#0B111A] border border-slate-800 text-xs tabular-nums">
+                  <div>
+                    <div className="text-slate-400">Wave Reached</div>
+                    <div className="font-mono text-base font-semibold text-slate-100">{hud.wave}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Total Damage</div>
+                    <div className="font-mono text-base font-semibold text-amber-400">
+                      {hud.totalDamageDealt.toLocaleString()}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Hostiles Neutralized</div>
+                    <div className="font-mono text-base font-semibold text-slate-100">
+                      {hud.totalKills.toLocaleString()}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Rewards Earned</div>
+                    <div className="font-mono text-xs font-semibold space-y-0.5">
+                      <div className="text-amber-400">
+                        +{r.goldEarned.toLocaleString()} Gold · +{r.crystalsEarned} Crystals
+                      </div>
+                      {r.customTokensEarned > 0 && (
+                        <div className="text-cyan-300">+{r.customTokensEarned} Custom Tokens</div>
+                      )}
+                      {r.eventCoinsEarned > 0 && (
+                        <div className="text-purple-300">+{r.eventCoinsEarned} Event Coins</div>
+                      )}
+                      {totalMo > 0 && (
+                        <div className="text-orange-300">
+                          +{totalMo} MO Cores
+                          {r.firstTimeMoBonus > 0 ? ' (incl. +3 First Clear)' : ''}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <div className="text-slate-400">Rewards Earned</div>
-                <div className="font-mono text-sm font-semibold text-sky-400">
-                  {hud.phase === 'VICTORY'
-                    ? `${eventGoldReward.toLocaleString()} Gold · ${eventCrystalReward} Crystals`
-                    : 'Partial Salvage'}
-                </div>
-              </div>
-            </div>
+              );
+            })()}
 
             <div className="flex items-center justify-end gap-3">
               <button

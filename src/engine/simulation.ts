@@ -5,6 +5,7 @@ import {
   DamageType,
   TargetMode,
   TowerDefinition,
+  UnitSpawnConfig,
 } from '../data/towerSchema';
 import { getTowerById } from '../data/towers';
 import { ENEMY_ARCHETYPES, GAME_MODES, generateWave } from '../data/gamemodes';
@@ -55,6 +56,12 @@ interface PendingSpawn {
   pathIndex: number;
 }
 
+// Boss pacing: bosses walk slowly, and only surge while using a special ability.
+const BOSS_BASE_SPEED_MULT = 0.7; // bosses walk at 70% of their listed speed
+const BOSS_SURGE_MULT = 1.6; // speed while an ability is active
+const BOSS_SURGE_DURATION = 2.5; // seconds of surge after firing a special attack
+const BOSS_SURGE_RAMP = 0.8; // final seconds of the surge ease back to slow
+
 // Enemy ids already reported as missing, so each one logs a single warning.
 const warnedMissingArchetypes = new Set<string>();
 
@@ -101,8 +108,24 @@ export class GameSimulation {
   private coalSledTimer = 14;
   private snapshotTimer = 0;
 
+  // Secret unlock challenge tracking
+  public hadBaseDamage = false;
+  public towerDeaths = 0;
+  public usedNonFrostTower = false;
+  public usedHealerTower = false;
+
   private waveElapsed = 0;
   private pendingSpawns: PendingSpawn[] = [];
+  private pendingBarrages: {
+    ownerTowerUid: string;
+    x: number;
+    y: number;
+    radius: number;
+    shellsLeft: number;
+    timer: number;
+    interval: number;
+    damage: number;
+  }[] = [];
   private currentWaveDef: WaveDefinition | null = null;
   private betweenWaveTimer = 5.0;
   private simTime = 0;
@@ -210,6 +233,34 @@ export class GameSimulation {
     this.wave += 1;
     this.phase = 'WAVE_ACTIVE';
     this.waveElapsed = 0;
+    // Oil Derrick: each wave leaves a slowing oil spill on the road nearest the rig.
+    for (const rig of this.towers) {
+      if (rig.defId !== 'oil_derrick' || rig.rebuildTimer > 0) continue;
+      this.hazardZones = this.hazardZones.filter((hz) => !(hz.ownerTowerUid === rig.uid && hz.kind === 'oil_spill'));
+      let best: { x: number; y: number } | null = null;
+      let bestD = Infinity;
+      for (const path of this.map.paths) {
+        for (const pt of path) {
+          const d = Math.hypot(pt.x - rig.x, pt.y - rig.y);
+          if (d < bestD) { bestD = d; best = pt; }
+        }
+      }
+      if (best) {
+        this.hazardZones.push({
+          uid: nextUid('hz'),
+          kind: 'oil_spill',
+          x: best.x,
+          y: best.y,
+          radius: 70,
+          life: 25,
+          maxLife: 25,
+          damagePerSec: 0,
+          slowPct: 0.35,
+          resistanceStripPct: 0,
+          ownerTowerUid: rig.uid,
+        });
+      }
+    }
 
     if (this.eventId) {
       this.currentWaveDef = generateEventWave(
@@ -243,8 +294,8 @@ export class GameSimulation {
       this.setBanner(this.currentWaveDef.bossAnnouncement, 5.0);
       soundEngine.playBossSiren();
     } else {
-      this.setBanner(`Wave ${this.wave} Inbound`, 2.2);
-      soundEngine.playPlace();
+      this.setBanner(`Wave ${this.wave} Inbound`, 2.4);
+      soundEngine.playWaveStart();
     }
   }
 
@@ -332,6 +383,11 @@ export class GameSimulation {
 
     this.cash -= def.placementCost;
     const stats = computeTowerStats(def, 0, 0);
+    const slotTimers: Record<string, number> = {};
+    for (const cfg of stats.spawnSlots) {
+      const slotKey = cfg.slot ?? 'primary';
+      slotTimers[slotKey] = cfg.initialDelay ?? Math.min(3.5, cfg.spawnInterval * 0.25);
+    }
     const tower: PlacedTower = {
       uid: nextUid('twr'),
       defId,
@@ -347,7 +403,9 @@ export class GameSimulation {
       targetMode: 'First',
       angle: 0,
       fireCooldown: 0,
-      spawnTimer: stats.spawnsUnit ? 2.5 : 0,
+      spawnTimer: stats.spawnsUnit ? (slotTimers[stats.spawnsUnit.slot ?? 'primary'] ?? 2.5) : 0,
+      slotTimers,
+      pendingUnitSpawns: [],
       mineTimer: stats.mineConfig ? 1.5 : 0,
       stunTimer: 0,
       burnTimer: 0,
@@ -393,6 +451,17 @@ export class GameSimulation {
     };
 
     this.towers.push(tower);
+    if (!def.isFrostThemed) {
+      this.usedNonFrostTower = true;
+    }
+    if (
+      def.isHealer ||
+      (stats.buffAura?.healPerSec ?? 0) > 0 ||
+      (stats.spawnsUnit?.repairPerSec ?? 0) > 0 ||
+      stats.spawnSlots.some((s) => (s.repairPerSec ?? 0) > 0)
+    ) {
+      this.usedHealerTower = true;
+    }
     soundEngine.playPlace();
     this.effects.push({
       uid: nextUid('fx'),
@@ -442,8 +511,29 @@ export class GameSimulation {
     const newStats = computeTowerStats(def, tower.topLevel, tower.bottomLevel);
     tower.maxHp = newStats.maxHp;
     tower.hp = Math.min(tower.maxHp, tower.hp + Math.max(0, newStats.maxHp - prevMaxHp) + 40);
+    if (!newStats.canTowerAttack) {
+      tower.beamTargetId = null;
+      tower.beamRampTime = 0;
+    }
+    if (!tower.slotTimers) tower.slotTimers = {};
+    for (const cfg of newStats.spawnSlots) {
+      const slotKey = cfg.slot ?? 'primary';
+      if (tower.slotTimers[slotKey] === undefined) {
+        tower.slotTimers[slotKey] = cfg.initialDelay ?? Math.min(3.5, cfg.spawnInterval * 0.35);
+      } else {
+        tower.slotTimers[slotKey] = Math.min(tower.slotTimers[slotKey], cfg.spawnInterval);
+      }
+    }
     if (newStats.spawnsUnit) {
-      tower.spawnTimer = Math.min(tower.spawnTimer, newStats.spawnsUnit.spawnInterval);
+      tower.spawnTimer = tower.slotTimers[newStats.spawnsUnit.slot ?? 'primary'] ?? Math.min(tower.spawnTimer, newStats.spawnsUnit.spawnInterval);
+    }
+    if (
+      def.isHealer ||
+      (newStats.buffAura?.healPerSec ?? 0) > 0 ||
+      (newStats.spawnsUnit?.repairPerSec ?? 0) > 0 ||
+      newStats.spawnSlots.some((s) => (s.repairPerSec ?? 0) > 0)
+    ) {
+      this.usedHealerTower = true;
     }
 
     soundEngine.playUpgrade();
@@ -510,9 +600,8 @@ export class GameSimulation {
   }
 
   public getWarmthZones(): WarmthZoneSnapshot[] {
-    if (this.realm !== 'frostpunk') return [];
     const zones: WarmthZoneSnapshot[] = [];
-    if (this.map.generatorPos) {
+    if (this.realm === 'frostpunk' && this.map.generatorPos) {
       zones.push({
         x: this.map.generatorPos.x,
         y: this.map.generatorPos.y,
@@ -578,6 +667,7 @@ export class GameSimulation {
     // Explosion risk (25% baseline, lowered by Coal Sleds in Great Whiteout down to 10%)
     const exploded = Math.random() < this.overdriveRiskPct;
     if (exploded) {
+      this.hadBaseDamage = true;
       const cap75 = Math.round(this.maxBaseHp * 0.75);
       this.baseHp =
         this.baseHp > cap75
@@ -675,18 +765,7 @@ export class GameSimulation {
       (cliffMult + (stats.noFriendlyBuffs ? 0 : tower.activeBuffs.rangePct + (tower.activeBuffs.encoreTimer > 0 ? 0.15 : 0))) *
       eclipseMult;
     const dmgMult = 1 + (stats.noFriendlyBuffs ? 0 : tower.activeBuffs.damagePct + (tower.activeBuffs.rageTimer > 0 ? 0.5 : 0));
-    let rateMult =
-      1 +
-      (stats.noFriendlyBuffs
-        ? 0
-        : tower.activeBuffs.fireRatePct +
-          (tower.activeBuffs.rageTimer > 0 ? 0.25 : 0) +
-          (tower.activeBuffs.encoreTimer > 0 ? 0.45 : 0) +
-          (tower.activeBuffs.ctaTimer > 0 ? 0.55 : 0));
-
-    if (this.overdriveActiveTimer > 0) {
-      rateMult += 0.25;
-    }
+    let rateMult = 1 + (stats.noFriendlyBuffs ? 0 : this.fireRateBuffBonus(tower));
     if (tower.barrageLockdownTimer && tower.barrageLockdownTimer > 0) {
       rateMult *= 2.0;
     }
@@ -711,21 +790,52 @@ export class GameSimulation {
     stats.damage = Math.round(stats.damage * dmgMult);
     stats.fireRate = Number((stats.fireRate * rateMult).toFixed(2));
 
-    if (stats.spawnsUnit) {
-      let spawnInterval = stats.spawnsUnit.spawnInterval;
-      if (tower.lowMoraleTimer > 0) {
-        spawnInterval *= 1.25;
-      }
-      if (tower.engineerBoostTimer > 0) {
-        spawnInterval *= 0.25;
-      }
-      stats.spawnsUnit = {
-        ...stats.spawnsUnit,
-        spawnInterval: Number(spawnInterval.toFixed(2)),
-      };
+    if (stats.spawnSlots.length > 0) {
+      stats.spawnSlots = stats.spawnSlots.map((slotCfg) => {
+        let spawnInterval = slotCfg.spawnInterval;
+        if (tower.lowMoraleTimer > 0) spawnInterval *= 1.25;
+        if (tower.engineerBoostTimer > 0) spawnInterval *= 0.25;
+        return {
+          ...slotCfg,
+          spawnInterval: Number(spawnInterval.toFixed(2)),
+        };
+      });
+      stats.spawnsUnit = stats.spawnSlots[0];
     }
 
     return stats;
+  }
+
+  public getTowerSlotStates(tower: PlacedTower): {
+    slot: string;
+    unitName: string;
+    remaining: number;
+    interval: number;
+    active: number;
+    maxActive: number;
+    isTrain?: boolean;
+    countPerSpawn?: number;
+  }[] {
+    const stats = this.getEffectiveTowerStats(tower);
+    return stats.spawnSlots.map((cfg) => {
+      const slotKey = cfg.slot ?? 'primary';
+      const active = this.units.filter(
+        (u) =>
+          u.ownerTowerUid === tower.uid &&
+          (u.slotName ?? 'primary') === slotKey &&
+          (!u.lifeTimer || u.lifeTimer <= 0)
+      ).length;
+      return {
+        slot: slotKey,
+        unitName: cfg.unitName,
+        remaining: Math.max(0, tower.slotTimers?.[slotKey] ?? tower.spawnTimer ?? 0),
+        interval: cfg.spawnInterval,
+        active,
+        maxActive: cfg.maxActiveUnits,
+        isTrain: cfg.isTrain,
+        countPerSpawn: cfg.countPerSpawn,
+      };
+    });
   }
 
   public triggerAbility(
@@ -822,10 +932,13 @@ export class GameSimulation {
       case 'uber_shield': {
         for (const t of this.towers) {
           if (Math.hypot(t.x - source.x, t.y - source.y) <= rad) {
+            const tDef = getTowerById(t.defId);
             t.activeBuffs.uberTimer = Math.max(t.activeBuffs.uberTimer, ability.duration);
             t.stunTimer = 0;
             t.burnTimer = 0;
-            t.hp = Math.min(t.maxHp, t.hp + Math.round(t.maxHp * 0.4));
+            if (!tDef?.baseStats.noHeal) {
+              t.hp = Math.min(t.maxHp, t.hp + Math.round(t.maxHp * 0.4));
+            }
           }
         }
         this.spawnRing(source.x, source.y, rad, '#34D399');
@@ -835,9 +948,12 @@ export class GameSimulation {
       case 'hotdog_heal': {
         for (const t of this.towers) {
           if (Math.hypot(t.x - source.x, t.y - source.y) <= rad) {
-            t.hp = Math.min(t.maxHp, t.hp + ability.power);
+            const tDef = getTowerById(t.defId);
             t.stunTimer = 0;
-            this.addFloatingText(t.x, t.y - 16, `+${ability.power} HP`, '#10B981');
+            if (!tDef?.baseStats.noHeal) {
+              t.hp = Math.min(t.maxHp, t.hp + ability.power);
+              this.addFloatingText(t.x, t.y - 16, `+${ability.power} HP`, '#10B981');
+            }
           }
         }
         this.spawnRing(source.x, source.y, rad, '#F59E0B');
@@ -860,6 +976,32 @@ export class GameSimulation {
           source.activeBuffs.ctaTimer = Math.max(source.activeBuffs.ctaTimer, ability.duration);
         }
         this.spawnRing(source.x, source.y, 65, '#FACC15');
+        break;
+      }
+      case 'taunt_pulse': {
+        const tauntRadius = 260;
+        let taunted = 0;
+        for (const e of this.enemies) {
+          const d = Math.hypot(e.x - source.x, e.y - source.y);
+          if (d > tauntRadius) continue;
+          // Bosses and ranged enemies (attack range above melee) are drawn to the Scarecrow.
+          if (!e.traits.includes('Boss') && e.attackRange <= 100) continue;
+          e.tauntTowerUid = source.uid;
+          e.tauntTimer = ability.duration;
+          taunted += 1;
+        }
+        this.spawnRing(source.x, source.y, tauntRadius, '#F59E0B');
+        this.addFloatingText(source.x, source.y - 22, `TAUNTED ${taunted}`, '#F59E0B');
+        break;
+      }
+      case 'crow_murder': {
+        const crowRadius = 220;
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - source.x, e.y - source.y) > crowRadius) continue;
+          e.revealedTimer = Math.max(e.revealedTimer, ability.duration);
+        }
+        this.spawnRing(source.x, source.y, crowRadius, '#A3A3A3');
+        this.addFloatingText(source.x, source.y - 22, 'CROWS STRIP STEALTH', '#D4D4D4');
         break;
       }
       case 'spotter_reveal': {
@@ -980,7 +1122,10 @@ export class GameSimulation {
           this.cash += 1500;
           this.addFloatingText(source.x, source.y - 24, 'STONKS +$1500', '#FACC15');
         } else if (roll < 0.67) {
-          for (const t of this.towers) t.hp = t.maxHp;
+          for (const t of this.towers) {
+            const tDef = getTowerById(t.defId);
+            if (!tDef?.baseStats.noHeal) t.hp = t.maxHp;
+          }
           this.addFloatingText(source.x, source.y - 24, 'FULL TEAM HEAL!', '#10B981');
         } else {
           for (const e of this.enemies) {
@@ -996,8 +1141,11 @@ export class GameSimulation {
       case 'boiler_overpressure': {
         for (const t of this.towers) {
           if (Math.hypot(t.x - source.x, t.y - source.y) <= rad) {
+            const tDef = getTowerById(t.defId);
             t.chillLevel = 0;
-            t.hp = Math.min(t.maxHp, t.hp + Math.round(t.maxHp * 0.35));
+            if (!tDef?.baseStats.noHeal) {
+              t.hp = Math.min(t.maxHp, t.hp + Math.round(t.maxHp * 0.35));
+            }
             t.shield = Math.max(t.shield, t.maxShield || 400);
             t.activeBuffs.encoreTimer = Math.max(t.activeBuffs.encoreTimer, ability.duration);
           }
@@ -1152,6 +1300,8 @@ export class GameSimulation {
           ignoreResistances: true,
           stunDuration: 0,
           isFlying: true,
+          unitLayer: 'air',
+          flightAltitude: 9.0,
           unitRole: 'vtol',
           patrolTargetX: tx,
           patrolTargetY: ty,
@@ -1196,6 +1346,8 @@ export class GameSimulation {
           ignoreResistances: true,
           stunDuration: 0,
           isFlying: true,
+          unitLayer: 'air',
+          flightAltitude: 8.5,
           isDropship: true,
           unitRole: 'dropship',
           hoverX: trackPt.x,
@@ -1235,22 +1387,6 @@ export class GameSimulation {
               color: '#60A5FA',
               size: 18,
             },
-            {
-              unitName: 'Field Repair Drone',
-              count: 1,
-              hp: 4500,
-              speed: 85,
-              damage: 120,
-              fireRate: 2.0,
-              range: 165,
-              damageType: 'Laser',
-              stealthDetection: true,
-              airTargeting: true,
-              isFlying: true,
-              repairPerSec: 180,
-              color: '#34D399',
-              size: 14,
-            },
           ],
           lastShotTime: -10,
           pathIndex: trackPt.pathIndex,
@@ -1285,6 +1421,8 @@ export class GameSimulation {
           ignoreResistances: true,
           stunDuration: 0,
           isFlying: true,
+          unitLayer: 'air',
+          flightAltitude: 8.8,
           isDropship: true,
           unitRole: 'dropship',
           hoverX: trackPt.x,
@@ -1329,11 +1467,14 @@ export class GameSimulation {
         const cy = ty;
         for (const t of this.towers) {
           if (Math.hypot(t.x - cx, t.y - cy) <= rad) {
+            const tDef = getTowerById(t.defId);
             t.radiationTimer = 0;
             t.burnTimer = 0;
             t.stunTimer = 0;
             t.dreadCurseTimer = 0;
-            t.hp = Math.min(t.maxHp, t.hp + Math.round(t.maxHp * 0.45));
+            if (!tDef?.baseStats.noHeal) {
+              t.hp = Math.min(t.maxHp, t.hp + Math.round(t.maxHp * 0.45));
+            }
           }
         }
         for (const e of this.enemies) {
@@ -1441,11 +1582,14 @@ export class GameSimulation {
       case 'temporal_rewind': {
         for (const t of this.towers) {
           if (t.rebuildTimer <= 0 && Math.hypot(t.x - tx, t.y - ty) <= rad) {
-            const pastHp = t.hpHistory && t.hpHistory.length > 0 ? t.hpHistory[0] : t.maxHp;
-            const restored = Math.max(t.hp, pastHp);
-            if (restored > t.hp) {
-              t.hp = Math.min(t.maxHp, restored);
-              this.addFloatingText(t.x, t.y - 16, 'HP REWOUND!', '#22D3EE');
+            const tDef = getTowerById(t.defId);
+            if (!tDef?.baseStats.noHeal) {
+              const pastHp = t.hpHistory && t.hpHistory.length > 0 ? t.hpHistory[0] : t.maxHp;
+              const restored = Math.max(t.hp, pastHp);
+              if (restored > t.hp) {
+                t.hp = Math.min(t.maxHp, restored);
+                this.addFloatingText(t.x, t.y - 16, 'HP REWOUND!', '#22D3EE');
+              }
             }
             t.stunTimer = 0;
             t.timeBubbleTimer = 0;
@@ -1477,6 +1621,343 @@ export class GameSimulation {
         });
         this.addFloatingText(tx, ty - 24, 'TEMPORAL REWIND!', '#FACC15');
         soundEngine.playAbility();
+        break;
+      }
+      case 'drone_swarm': {
+        const swarmCount = Math.max(1, ability.power || 24);
+        const enemiesCopy = [...this.enemies];
+        for (let k = 0; k < swarmCount; k++) {
+          const fanAngle = (k / swarmCount) * Math.PI * 2;
+          const assignedTarget = enemiesCopy.length > 0 ? enemiesCopy[k % enemiesCopy.length] : undefined;
+          this.units.push({
+            uid: nextUid('drone'),
+            ownerTowerUid: source.uid,
+            slotName: 'drone_swarm',
+            name: 'Kamikaze Interceptor Drone',
+            x: source.x + Math.cos(fanAngle) * 16,
+            y: source.y + Math.sin(fanAngle) * 16,
+            hp: 450,
+            maxHp: 450,
+            speed: 230,
+            damage: source.topLevel >= 5 ? 950 : 520,
+            fireRate: 0,
+            fireCooldown: 0,
+            range: 28,
+            splashRadius: 56,
+            damageType: 'Explosive',
+            stealthDetection: true,
+            airTargeting: true,
+            ignoreResistances: true,
+            stunDuration: 0.35,
+            isFlying: true,
+            unitLayer: 'air',
+            flightAltitude: 6.5,
+            isKamikazeDrone: true,
+            targetEnemyUid: assignedTarget?.uid,
+            lifeTimer: 16,
+            lastShotTime: -10,
+            pathIndex: 0,
+            waypointIndex: 0,
+            color: '#F59E0B',
+            size: 11,
+            angle: fanAngle,
+          });
+        }
+        this.spawnRing(source.x, source.y, 130, '#F59E0B');
+        this.addFloatingText(source.x, source.y - 26, `SWARM DEPLOYED (${swarmCount})!`, '#F59E0B');
+        break;
+      }
+      case 'warship_barrage': {
+        const totalShells = Math.max(1, ability.power || 22);
+        const dur = ability.duration || 6.0;
+        this.pendingBarrages.push({
+          ownerTowerUid: source.uid,
+          x: tx,
+          y: ty,
+          radius: rad || 180,
+          shellsLeft: totalShells,
+          timer: 0,
+          interval: dur / totalShells,
+          damage: source.bottomLevel >= 5 ? 3600 : 2400,
+        });
+        this.spawnRing(tx, ty, rad || 180, '#F59E0B');
+        this.addFloatingText(tx, ty - 28, 'WARSHIP BARRAGE INBOUND!', '#F59E0B');
+        soundEngine.playBossTelegraphWarning();
+        break;
+      }
+      case 'prison_break': {
+        const stats = this.getEffectiveTowerStats(source);
+        const slots = stats.spawnSlots.length > 0 ? stats.spawnSlots : stats.spawnsUnit ? [stats.spawnsUnit] : [];
+        let spawned = 0;
+        for (const s of slots) {
+          this.spawnAlliedUnit(source, s);
+          spawned++;
+        }
+        if (slots.length > 0) {
+          this.spawnAlliedUnit(source, slots[slots.length - 1]);
+          spawned++;
+        }
+        source.activeBuffs.ctaTimer = Math.max(source.activeBuffs.ctaTimer, ability.duration || 10);
+        this.spawnRing(source.x, source.y, rad || 180, '#F59E0B');
+        this.addFloatingText(source.x, source.y - 26, `PRISON BREAK! (${spawned} SQUADS)`, '#F97316');
+        soundEngine.playAlert();
+        break;
+      }
+      case 'shd_hive_surge': {
+        for (const t of this.towers) {
+          if (Math.hypot(t.x - source.x, t.y - source.y) <= rad) {
+            const tDef = getTowerById(t.defId);
+            t.stunTimer = 0;
+            t.burnTimer = 0;
+            t.radiationTimer = 0;
+            t.shield = Math.max(t.shield, 900);
+            if (!tDef?.baseStats.noHeal) {
+              t.hp = Math.min(t.maxHp, t.hp + ability.power);
+            }
+          }
+        }
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - source.x, e.y - source.y) <= rad) {
+            this.damageEnemy(e, ability.power * 0.75, 'Laser', true, source);
+            e.resistanceStripPct = Math.max(e.resistanceStripPct, 0.4);
+          }
+        }
+        this.spawnRing(source.x, source.y, rad, '#22C55E');
+        this.addFloatingText(source.x, source.y - 24, 'SHD HIVE SURGE!', '#4ADE80');
+        break;
+      }
+      case 'broadside_damned': {
+        const totalShells = 14;
+        this.pendingBarrages.push({
+          ownerTowerUid: source.uid,
+          x: tx,
+          y: ty,
+          radius: rad || 200,
+          shellsLeft: totalShells,
+          timer: 0,
+          interval: 0.25,
+          damage: ability.power || 2200,
+        });
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'broadside',
+          x: tx,
+          y: ty,
+          radius: rad || 200,
+          color: '#2DD4BF',
+          life: 0.75,
+          maxLife: 0.75,
+        });
+        this.addFloatingText(tx, ty - 28, 'BROADSIDE OF THE DAMNED!', '#2DD4BF');
+        soundEngine.playExplosion();
+        break;
+      }
+      case 'all_hands_deck': {
+        const stats = this.getEffectiveTowerStats(source);
+        const ghostSlot = stats.spawnSlots[stats.spawnSlots.length - 1] ?? stats.spawnsUnit;
+        if (ghostSlot) {
+          for (let k = 0; k < 2; k++) {
+            this.spawnAlliedUnit(source, ghostSlot);
+          }
+        }
+        source.activeBuffs.ctaTimer = Math.max(source.activeBuffs.ctaTimer, ability.duration || 12);
+        this.spawnRing(source.x, source.y, 140, '#2DD4BF');
+        this.addFloatingText(source.x, source.y - 26, 'ALL HANDS ON DECK!', '#5EEAD4');
+        break;
+      }
+      case 'apex_nuke': {
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - tx, e.y - ty) <= rad + e.radius) {
+            this.damageEnemy(e, ability.power || 9500, 'Golden', true, source);
+            e.poisonDps = Math.max(e.poisonDps, 420);
+            e.poisonTimer = Math.max(e.poisonTimer, 8.0);
+            e.resistanceStripPct = Math.max(e.resistanceStripPct, 0.5);
+          }
+        }
+        this.hazardZones.push({
+          uid: nextUid('hz'),
+          kind: 'debuff_zone',
+          x: tx,
+          y: ty,
+          radius: rad || 175,
+          life: ability.duration || 10,
+          maxLife: ability.duration || 10,
+          damagePerSec: 360,
+          slowPct: 0.35,
+          resistanceStripPct: 0.45,
+          ownerTowerUid: source.uid,
+        });
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'nuclear_blast',
+          x: tx,
+          y: ty,
+          radius: rad || 175,
+          color: '#84CC16',
+          life: 1.0,
+          maxLife: 1.0,
+        });
+        this.addFloatingText(tx, ty - 28, 'APEX TACTICAL NUKE!', '#A3E635');
+        soundEngine.playExplosion();
+        break;
+      }
+      case 'mirror_prisms': {
+        source.activeBuffs.ctaTimer = Math.max(source.activeBuffs.ctaTimer, ability.duration || 8);
+        const topTargets = [...this.enemies].sort((a, b) => b.hp - a.hp).slice(0, 5);
+        for (const target of topTargets) {
+          this.damageEnemy(target, ability.power || 2800, 'Golden', true, source);
+          this.effects.push({
+            uid: nextUid('fx'),
+            type: 'prism_beam',
+            x: source.x,
+            y: source.y,
+            x2: target.x,
+            y2: target.y,
+            radius: 12,
+            color: '#22D3EE',
+            life: 0.45,
+            maxLife: 0.45,
+          });
+        }
+        this.spawnRing(source.x, source.y, 160, '#22D3EE');
+        this.addFloatingText(source.x, source.y - 26, 'PRISM REFRACTION MATRIX!', '#22D3EE');
+        soundEngine.playLaser();
+        break;
+      }
+      case 'valkyrie_overdrive': {
+        source.activeBuffs.ctaTimer = Math.max(source.activeBuffs.ctaTimer, ability.duration || 10);
+        source.activeBuffs.rageTimer = Math.max(source.activeBuffs.rageTimer, ability.duration || 10);
+        const targets = [...this.enemies].sort((a, b) => b.hp - a.hp).slice(0, 6);
+        for (const e of targets) {
+          this.damageEnemy(e, ability.power || 3400, 'Golden', true, source);
+          this.effects.push({
+            uid: nextUid('fx'),
+            type: 'explosion',
+            x: e.x,
+            y: e.y,
+            radius: 75,
+            color: '#F59E0B',
+            life: 0.4,
+            maxLife: 0.4,
+          });
+        }
+        this.spawnRing(source.x, source.y, 180, '#FACC15');
+        this.addFloatingText(source.x, source.y - 26, 'VALKYRIE OVERDRIVE!', '#FACC15');
+        soundEngine.playExplosion();
+        break;
+      }
+      case 'aegis_orbital_lance': {
+        const target = this.pickGlobalPriorityEnemy();
+        const lx = targetX ?? target?.x ?? tx;
+        const ly = targetY ?? target?.y ?? ty;
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - lx, e.y - ly) <= (rad || 115) + e.radius) {
+            this.damageEnemy(e, ability.power || 14000, 'Golden', true, source);
+            e.resistanceStripPct = Math.max(e.resistanceStripPct, 0.55);
+          }
+        }
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'rail_lance',
+          x: source.x,
+          y: source.y,
+          x2: lx,
+          y2: ly,
+          radius: 16,
+          color: '#38BDF8',
+          life: 0.55,
+          maxLife: 0.55,
+        });
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'shockwave',
+          x: lx,
+          y: ly,
+          radius: rad || 115,
+          color: '#38BDF8',
+          life: 0.5,
+          maxLife: 0.5,
+        });
+        this.addFloatingText(lx, ly - 30, 'AEGIS ORBITAL LANCE!', '#38BDF8');
+        soundEngine.playExplosion();
+        break;
+      }
+      case 'festive_chime': {
+        for (const t of this.towers) {
+          if (Math.hypot(t.x - source.x, t.y - source.y) <= rad) {
+            t.chillLevel = Math.max(0, t.chillLevel - 45);
+            t.activeBuffs.ctaTimer = Math.max(t.activeBuffs.ctaTimer, ability.duration || 8);
+          }
+        }
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - source.x, e.y - source.y) <= rad) {
+            e.slowPct = Math.max(e.slowPct, 0.45);
+            e.slowTimer = Math.max(e.slowTimer, 4.5);
+            this.damageEnemy(e, ability.power || 420, 'Ice', false, source);
+          }
+        }
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'frost_bell',
+          x: source.x,
+          y: source.y,
+          radius: rad,
+          color: '#BAE6FD',
+          life: 0.6,
+          maxLife: 0.6,
+        });
+        this.addFloatingText(source.x, source.y - 24, 'FESTIVE FROST CHIME!', '#BAE6FD');
+        break;
+      }
+      case 'lifeguard_rescue': {
+        for (const t of this.towers) {
+          if (Math.hypot(t.x - source.x, t.y - source.y) <= rad) {
+            const tDef = getTowerById(t.defId);
+            t.stunTimer = 0;
+            t.burnTimer = 0;
+            t.radiationTimer = 0;
+            t.shield = Math.max(t.shield, 1200);
+            if (!tDef?.baseStats.noHeal) {
+              t.hp = Math.min(t.maxHp, t.hp + (ability.power || 900));
+            }
+          }
+        }
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - source.x, e.y - source.y) <= rad) {
+            e.slowPct = Math.max(e.slowPct, 0.45);
+            e.slowTimer = Math.max(e.slowTimer, 3.5);
+          }
+        }
+        this.spawnRing(source.x, source.y, rad, '#38BDF8');
+        this.addFloatingText(source.x, source.y - 24, 'LIFEGUARD RESCUE WAVE!', '#38BDF8');
+        break;
+      }
+      case 'polar_blizzard_charge': {
+        const stats = this.getEffectiveTowerStats(source);
+        const trainSlot = stats.spawnsUnit ?? stats.spawnSlots[0];
+        if (trainSlot) {
+          this.spawnAlliedUnit(source, trainSlot);
+        }
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - source.x, e.y - source.y) <= rad) {
+            if (!e.traits.includes('FreezeImmune')) {
+              e.freezeTimer = Math.max(e.freezeTimer, 3.0);
+            }
+            this.damageEnemy(e, ability.power || 1800, 'Ice', true, source);
+          }
+        }
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'frost_bell',
+          x: source.x,
+          y: source.y,
+          radius: rad,
+          color: '#7DD3FC',
+          life: 0.65,
+          maxLife: 0.65,
+        });
+        this.addFloatingText(source.x, source.y - 28, 'POLAR EXPRESS FULL STEAM!', '#7DD3FC');
+        soundEngine.playTrainWhistle();
         break;
       }
     }
@@ -1686,7 +2167,8 @@ export class GameSimulation {
             const tDef = getTowerById(t.defId);
             const tStats = tDef ? computeTowerStats(tDef, t.topLevel, t.bottomLevel) : null;
             const resist = tStats?.debuffResistPct ?? 0;
-            this.applyDamageToTower(t, bt.damage);
+            const navalMult = t.terrainPlacedOn === 'Naval' && bt.navalDamageMult ? bt.navalDamageMult : 1;
+            this.applyDamageToTower(t, bt.damage * navalMult);
             if (bt.stunDuration && bt.stunDuration > 0) {
               t.stunTimer = Math.max(t.stunTimer, bt.stunDuration * (1 - resist));
             }
@@ -1865,6 +2347,51 @@ export class GameSimulation {
       }
     }
 
+    // 8b. Pending Warship Naval Barrages (22 shells over 6s)
+    for (let i = this.pendingBarrages.length - 1; i >= 0; i--) {
+      const brg = this.pendingBarrages[i];
+      brg.timer -= dt;
+      while (brg.timer <= 0 && brg.shellsLeft > 0) {
+        brg.shellsLeft -= 1;
+        brg.timer += brg.interval;
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.sqrt(Math.random()) * brg.radius * 0.78;
+        const sx = Math.max(24, Math.min(ARENA_WIDTH - 24, brg.x + Math.cos(a) * r));
+        const sy = Math.max(24, Math.min(ARENA_HEIGHT - 24, brg.y + Math.sin(a) * r));
+        const owner = this.towers.find((t) => t.uid === brg.ownerTowerUid);
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - sx, e.y - sy) <= 88 + e.radius) {
+            this.damageEnemy(e, brg.damage, 'Explosive', true, owner);
+          }
+        }
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'naval_shell',
+          x: sx,
+          y: sy,
+          zHeight: 20,
+          radius: 78,
+          color: '#F59E0B',
+          life: 0.45,
+          maxLife: 0.45,
+        });
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'explosion',
+          x: sx,
+          y: sy,
+          radius: 76,
+          color: '#FB923C',
+          life: 0.36,
+          maxLife: 0.36,
+        });
+        soundEngine.playExplosion();
+      }
+      if (brg.shellsLeft <= 0) {
+        this.pendingBarrages.splice(i, 1);
+      }
+    }
+
     // 9. Update Visual FX & Floating Text
     for (let i = this.effects.length - 1; i >= 0; i--) {
       this.effects[i].life -= dt;
@@ -1888,10 +2415,19 @@ export class GameSimulation {
         t.cashGenerated += stats.incomePerWave;
         this.addFloatingText(t.x, t.y - 20, `+$${stats.incomePerWave}`, '#4ADE80');
       }
+      if (stats.waveInterestPct > 0) {
+        // Wave interest on banked cash, capped at $2,000 per farm per wave.
+        const interest = Math.min(2000, Math.round(this.cash * stats.waveInterestPct));
+        if (interest > 0) {
+          farmIncome += interest;
+          t.cashGenerated += interest;
+          this.addFloatingText(t.x, t.y - 36, `+$${interest} interest`, '#FDE047');
+        }
+      }
     }
     const totalPayout = waveBonus + farmIncome;
     this.cash += totalPayout;
-    soundEngine.playCash();
+    soundEngine.playWaveCleared();
 
     if (this.mode.totalWaves > 0 && this.wave >= this.mode.totalWaves) {
       this.phase = 'VICTORY';
@@ -1901,7 +2437,7 @@ export class GameSimulation {
 
     this.phase = 'PREPARING';
     this.betweenWaveTimer = 5.0;
-    this.setBanner(`Wave ${this.wave} Cleared · +$${totalPayout.toLocaleString()}`, 3.0);
+    this.setBanner(`Wave ${this.wave} Cleared · +$${totalPayout.toLocaleString()}`, 3.2);
   }
 
   private spawnEnemy(archetypeId: string, pathIndex: number, overridePos?: { x: number; y: number; waypointIndex: number; distanceTraveled: number }) {
@@ -1927,7 +2463,8 @@ export class GameSimulation {
     const waveScale = 1 + Math.max(0, this.wave - 1) * 0.035;
 
     const scaledHp = Math.round(arch.hp * this.mode.hpMultiplier * waveScale * endlessMult);
-    const scaledSpeed = arch.speed * this.mode.speedMultiplier;
+    const bossPace = arch.traits.includes('Boss') ? BOSS_BASE_SPEED_MULT : 1;
+    const scaledSpeed = arch.speed * this.mode.speedMultiplier * bossPace;
 
     this.enemies.push({
       uid: nextUid('enm'),
@@ -1967,7 +2504,13 @@ export class GameSimulation {
       resistanceStripPct: 0,
       revealedTimer: 0,
       hitFlashTimer: 0,
+      navalDamageMult: arch.navalDamageMult,
+      isWaterborne: arch.isWaterborne,
     });
+
+    if (arch.traits.includes('Boss')) {
+      soundEngine.playBossSiren();
+    }
   }
 
   private updateSupportAuras(dt: number) {
@@ -1989,10 +2532,14 @@ export class GameSimulation {
       if (t.activeBuffs.encoreTimer > 0) t.activeBuffs.encoreTimer = Math.max(0, t.activeBuffs.encoreTimer - dt);
       if (t.activeBuffs.ctaTimer > 0) t.activeBuffs.ctaTimer = Math.max(0, t.activeBuffs.ctaTimer - dt);
 
-      t.isWarm =
-        this.realm === 'frostpunk' &&
-        (this.overdriveActiveTimer > 0 ||
-          warmthZones.some((z) => Math.hypot(t.x - z.x, t.y - z.y) <= z.radius));
+      const nearWarmth =
+        this.overdriveActiveTimer > 0 ||
+        warmthZones.some((z) => Math.hypot(t.x - z.x, t.y - z.y) <= z.radius);
+      t.isWarm = nearWarmth;
+      // Frostpunk Warmth towers in Standard TDX grant Cryo/Freeze resistance!
+      if (this.realm === 'standard' && nearWarmth && t.chillLevel > 0) {
+        t.chillLevel = Math.max(0, t.chillLevel - 45 * dt);
+      }
     }
 
     for (const src of this.towers) {
@@ -2023,7 +2570,7 @@ export class GameSimulation {
           if (aura.moraleClearRate) {
             ally.activeBuffs.moraleClearRate = Math.max(ally.activeBuffs.moraleClearRate ?? 0, aura.moraleClearRate);
           }
-          if (aura.healPerSec && ally.hp < ally.maxHp) {
+          if (aura.healPerSec && ally.hp < ally.maxHp && !allyDef.baseStats.noHeal) {
             ally.hp = Math.min(ally.maxHp, ally.hp + aura.healPerSec * dt);
           }
           if (aura.cleanseDebuffs || src.defId === 'medic' || src.defId === 'combat_medic' || src.defId === 'shield_tower') {
@@ -2170,8 +2717,11 @@ export class GameSimulation {
         continue;
       }
 
-      // Air Patrol subtle hover/orbit
-      if (def.terrainType === 'Air') {
+      // Aviator flies a figure-8, or pursues an enemy in range with out-in-out passes.
+      if (def.id === 'aviator') {
+        this.flyAviator(t, dt);
+      } else if (def.terrainType === 'Air') {
+        // Air Patrol subtle hover/orbit
         const orbitRadius = def.id === 'aviator' ? 42 : def.id === 'scout_balloon' ? 5 : 12;
         const speed = def.id === 'aviator' ? 1.6 : def.id === 'scout_balloon' ? 0.45 : 0.9;
         t.patrolAngle += speed * dt;
@@ -2204,15 +2754,29 @@ export class GameSimulation {
         }
       }
 
-      // Mountaineer Rifler Bottom Path Periodic Stealth Signal Flare
-      if (stats.flareRevealRadius > 0 && this.phase === 'WAVE_ACTIVE') {
+      // Mountaineer & Tactical Radar Stealth Reveal Pulse
+      if (stats.flareRevealRadius > 0 && (this.phase === 'WAVE_ACTIVE' || t.defId === 'tactical_radar')) {
         t.flareTimer += dt;
-        if (t.flareTimer >= 4.5) {
+        const revealCycle = t.defId === 'tactical_radar' ? 2.2 : 4.5;
+        if (t.flareTimer >= revealCycle) {
           t.flareTimer = 0;
+          const revRad = Math.max(stats.flareRevealRadius, stats.range);
           for (const e of this.enemies) {
-            if (Math.hypot(e.x - t.x, e.y - t.y) <= stats.flareRevealRadius) {
-              e.revealedTimer = Math.max(e.revealedTimer, 4.0);
+            if (Math.hypot(e.x - t.x, e.y - t.y) <= revRad) {
+              e.revealedTimer = Math.max(e.revealedTimer, 4.5);
             }
+          }
+          if (t.defId === 'tactical_radar') {
+            this.effects.push({
+              uid: nextUid('fx'),
+              type: 'stealth_pulse',
+              x: t.x,
+              y: t.y,
+              radius: revRad,
+              color: '#10B981',
+              life: 0.75,
+              maxLife: 0.75,
+            });
           }
         }
       }
@@ -2227,20 +2791,67 @@ export class GameSimulation {
         }
       }
 
-      // Spawner logic (Soul Harbinger accelerates & spends Souls on spawns!)
-      if (stats.spawnsUnit && this.phase === 'WAVE_ACTIVE') {
-        const soulBoost =
-          stats.isSoulHarvester && (t.souls ?? 0) >= 2 ? 1.75 : 1.0;
-        t.spawnTimer -= dt * soulBoost;
-        const activeOwned = this.units.filter(
-          (u) => u.ownerTowerUid === t.uid && (!u.lifeTimer || u.lifeTimer <= 0)
-        ).length;
-        if (t.spawnTimer <= 0 && activeOwned < stats.spawnsUnit.maxActiveUnits) {
-          if (stats.isSoulHarvester && (t.souls ?? 0) >= 2) {
-            t.souls = (t.souls ?? 0) - 2;
+      // Independent Multi-Slot Spawner Logic + Staggered Wave Spawns
+      if (!t.slotTimers) t.slotTimers = {};
+      if (!t.pendingUnitSpawns) t.pendingUnitSpawns = [];
+
+      if (this.phase === 'WAVE_ACTIVE') {
+        for (let si = t.pendingUnitSpawns.length - 1; si >= 0; si--) {
+          const ps = t.pendingUnitSpawns[si];
+          ps.delay -= dt;
+          if (ps.delay <= 0) {
+            t.pendingUnitSpawns.splice(si, 1);
+            const activeOwned = this.units.filter(
+              (u) =>
+                u.ownerTowerUid === t.uid &&
+                (u.slotName ?? 'primary') === ps.slot &&
+                (!u.lifeTimer || u.lifeTimer <= 0)
+            ).length;
+            if (activeOwned < ps.cfg.maxActiveUnits) {
+              this.spawnAlliedUnit(t, ps.cfg);
+            }
           }
-          this.spawnAlliedUnit(t, stats.spawnsUnit);
-          t.spawnTimer = stats.spawnsUnit.spawnInterval;
+        }
+
+        if (stats.spawnSlots.length > 0) {
+          const soulBoost =
+            stats.isSoulHarvester && (t.souls ?? 0) >= 2 ? 1.75 : 1.0;
+
+          for (const slotCfg of stats.spawnSlots) {
+            const slotKey = slotCfg.slot ?? 'primary';
+            if (t.slotTimers[slotKey] === undefined) {
+              t.slotTimers[slotKey] = slotCfg.initialDelay ?? Math.min(3.5, slotCfg.spawnInterval * 0.25);
+            }
+            t.slotTimers[slotKey] -= dt * soulBoost;
+            const activeOwned = this.units.filter(
+              (u) =>
+                u.ownerTowerUid === t.uid &&
+                (u.slotName ?? 'primary') === slotKey &&
+                (!u.lifeTimer || u.lifeTimer <= 0)
+            ).length;
+            if (t.slotTimers[slotKey] <= 0) {
+              if (activeOwned < slotCfg.maxActiveUnits) {
+                if (stats.isSoulHarvester && (t.souls ?? 0) >= 2) {
+                  t.souls = (t.souls ?? 0) - 2;
+                }
+                this.spawnAlliedUnit(t, slotCfg);
+                const burstCount = Math.max(1, slotCfg.countPerSpawn ?? 1);
+                const stagger = slotCfg.staggerDelay ?? 0.3;
+                for (let b = 1; b < burstCount; b++) {
+                  t.pendingUnitSpawns.push({
+                    slot: slotKey,
+                    cfg: slotCfg,
+                    delay: b * stagger,
+                    countLeft: 1,
+                  });
+                }
+                t.slotTimers[slotKey] = slotCfg.spawnInterval;
+              } else {
+                t.slotTimers[slotKey] = 0.5;
+              }
+            }
+          }
+          t.spawnTimer = t.slotTimers[stats.spawnSlots[0].slot ?? 'primary'] ?? 0;
         }
       }
 
@@ -2270,8 +2881,8 @@ export class GameSimulation {
         }
       }
 
-      // Combat targeting & firing
-      if (stats.damage <= 0 || stats.fireRate <= 0) continue;
+      // Combat targeting & firing (pure spawners / Tactical Radar have canTowerAttack: false)
+      if (!stats.canTowerAttack || stats.damage <= 0 || stats.fireRate <= 0) continue;
 
       const target = this.pickTargetForTower(t, stats);
       if (!target) {
@@ -2304,6 +2915,24 @@ export class GameSimulation {
           const tickDmg = Math.round(stats.damage * mult * soulBonus);
           this.damageEnemy(target, tickDmg, stats.damageType, stats.ignoreResistances, t);
           this.applyOnHitDebuffs(target, stats);
+          // Phaser overheat burst: a fully ramped beam that kills its target detonates.
+          const beamBase = getTowerById(t.defId)?.baseStats;
+          if (target.hp <= 0 && beamBase?.deathBurstRadius && t.beamRampTime >= 3.2) {
+            const burstRad = beamBase.deathBurstRadius;
+            for (const other of this.enemies) {
+              if (other.uid !== target.uid && Math.hypot(other.x - target.x, other.y - target.y) <= burstRad) {
+                this.damageEnemy(other, Math.round(tickDmg * (beamBase.deathBurstMult ?? 2)), stats.damageType, stats.ignoreResistances, t);
+                this.applyOnHitDebuffs(other, stats);
+              }
+            }
+            this.effects.push({
+              uid: nextUid('fx'), type: 'shockwave', x: target.x, y: target.y, radius: burstRad,
+              color: '#F97316', life: 0.35, maxLife: 0.35,
+            });
+            this.addFloatingText(target.x, target.y - 18, 'OVERHEAT BURST', '#FB923C');
+            t.beamTargetId = null;
+            t.beamRampTime = 0;
+          }
           // Chain siphon (Soul Harbinger 3-0+)
           if (stats.pierceCount > 1) {
             let chains = 0;
@@ -2366,7 +2995,10 @@ export class GameSimulation {
           shotDmg = Math.round(shotDmg * stats.flyerDamageMult);
         }
 
-        if (stats.isMelee) {
+        const linePierce = getTowerById(t.defId)?.baseStats.linePierce ?? 0;
+        if (linePierce > 0) {
+          this.fireRailLine(t, target, shotDmg, stats, linePierce);
+        } else if (stats.isMelee) {
           this.damageEnemy(target, shotDmg, stats.damageType, stats.ignoreResistances, t);
           this.applyOnHitDebuffs(target, stats);
           if (stats.splashRadius > 0) {
@@ -2412,6 +3044,7 @@ export class GameSimulation {
         } else if (stats.isLightningArc) {
           this.damageEnemy(target, shotDmg, stats.damageType, stats.ignoreResistances, t);
           this.applyOnHitDebuffs(target, stats);
+          const hitUids = new Set<string>([target.uid]);
           if (stats.splashRadius > 0) {
             for (const other of this.enemies) {
               if (
@@ -2441,6 +3074,45 @@ export class GameSimulation {
             life: 0.19,
             maxLife: 0.19,
           });
+          // Chain Lightning Arcs across up to pierceCount targets (e.g. Wardenclyffe Spire 12-target lightning)
+          let prevChain = target;
+          const maxChains = Math.max(0, (stats.pierceCount ?? 1) - 1);
+          for (let c = 0; c < maxChains; c++) {
+            let nextChain: ActiveEnemy | null = null;
+            let bestDist = 175;
+            for (const candidate of this.enemies) {
+              if (hitUids.has(candidate.uid)) continue;
+              if (candidate.traits.includes('Flying') && !stats.airTargeting) continue;
+              const d = Math.hypot(candidate.x - prevChain.x, candidate.y - prevChain.y);
+              if (d <= bestDist) {
+                bestDist = d;
+                nextChain = candidate;
+              }
+            }
+            if (!nextChain) break;
+            hitUids.add(nextChain.uid);
+            this.damageEnemy(
+              nextChain,
+              Math.round(shotDmg * 0.65),
+              stats.damageType,
+              stats.ignoreResistances,
+              t
+            );
+            this.applyOnHitDebuffs(nextChain, stats);
+            this.effects.push({
+              uid: nextUid('fx'),
+              type: 'lightning',
+              x: prevChain.x,
+              y: prevChain.y,
+              x2: nextChain.x,
+              y2: nextChain.y,
+              radius: 20,
+              color: stats.damageType === 'Golden' ? '#FACC15' : '#38BDF8',
+              life: 0.19,
+              maxLife: 0.19,
+            });
+            prevChain = nextChain;
+          }
           soundEngine.playTeslaZap();
         } else {
           const burst = Math.max(1, stats.burstCount);
@@ -2504,6 +3176,7 @@ export class GameSimulation {
                 pausesEnemyRegen: stats.pausesEnemyRegen,
                 parabolicSlagDuration: stats.parabolicSlagDuration,
                 shrapnelZoneDuration: stats.shrapnelZoneDuration,
+                radiationCloudDuration: stats.radiationCloudDuration,
               });
               if (stats.fireRate >= 8) {
                 soundEngine.playMinigun();
@@ -2528,14 +3201,111 @@ export class GameSimulation {
     }
   }
 
+  /** Artillery: place the manual reticle (must be inside range). Returns false if out of range. */
+  public setArtilleryZone(towerUid: string, x: number, y: number): boolean {
+    const t = this.towers.find((tt) => tt.uid === towerUid);
+    if (!t || t.defId !== 'artillery') return false;
+    const range = computeTowerStats(getTowerById(t.defId)!, t.topLevel, t.bottomLevel).range;
+    if (Math.hypot(x - t.x, y - t.y) > range) return false;
+    t.artilleryZone = { x, y };
+    return true;
+  }
+
+  /** Artillery: switch between manual and the auto modes (auto needs the 5-2 or 2-5 crosspath). */
+  public setArtilleryMode(towerUid: string, mode: 'manual' | 'first' | 'strongest' | 'dense'): boolean {
+    const t = this.towers.find((tt) => tt.uid === towerUid);
+    if (!t || t.defId !== 'artillery') return false;
+    if (mode !== 'manual' && !this.artilleryAutoUnlocked(t)) return false;
+    t.artilleryMode = mode;
+    return true;
+  }
+
+  private artilleryAutoUnlocked(t: PlacedTower): boolean {
+    return (t.topLevel === 5 && t.bottomLevel === 2) || (t.topLevel === 2 && t.bottomLevel === 5);
+  }
+
+  private pickArtilleryTarget(tower: PlacedTower, stats: ComputedTowerStats): ActiveEnemy | null {
+    const mode = this.artilleryAutoUnlocked(tower) ? tower.artilleryMode ?? 'manual' : 'manual';
+    const inRange = (e: ActiveEnemy) =>
+      Math.hypot(e.x - tower.x, e.y - tower.y) <= stats.range &&
+      !(e.traits.includes('Stealth') && !stats.stealthDetection && e.revealedTimer <= 0) &&
+      !(e.traits.includes('Flying') && !stats.airTargeting);
+    if (mode === 'manual') {
+      const z = tower.artilleryZone;
+      if (!z) return null; // hold fire until a reticle is set
+      let best: ActiveEnemy | null = null;
+      let bestD = 70;
+      for (const e of this.enemies) {
+        if (!inRange(e)) continue;
+        const d = Math.hypot(e.x - z.x, e.y - z.y);
+        if (d <= bestD) { bestD = d; best = e; }
+      }
+      return best;
+    }
+    const candidates = this.enemies.filter(inRange);
+    if (candidates.length === 0) return null;
+    if (mode === 'strongest') return candidates.reduce((a, b) => (b.hp > a.hp ? b : a));
+    if (mode === 'dense') {
+      return candidates.reduce((a, b) => {
+        const da = candidates.filter((o) => Math.hypot(o.x - a.x, o.y - a.y) <= 90).length;
+        const db = candidates.filter((o) => Math.hypot(o.x - b.x, o.y - b.y) <= 90).length;
+        return db > da ? b : a;
+      });
+    }
+    // 'first': the enemy furthest along its route
+    return candidates.reduce((a, b) => (b.distanceTraveled > a.distanceTraveled ? b : a));
+  }
+
+  /** Aviator movement: figure-8 patrol, or an out-in-out pursuit of the nearest enemy in range. */
+  private flyAviator(t: PlacedTower, dt: number) {
+    const range = computeTowerStats(getTowerById(t.defId)!, t.topLevel, t.bottomLevel).range;
+    const current = t.pursuitTargetUid ? this.enemies.find((e) => e.uid === t.pursuitTargetUid) : undefined;
+    let target: ActiveEnemy | undefined =
+      current && current.hp > 0 && Math.hypot(current.x - t.x, current.y - t.y) <= range * 1.2 ? current : undefined;
+    if (!target) {
+      let bestD = range;
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        const d = Math.hypot(e.x - t.x, e.y - t.y);
+        if (d <= bestD) { bestD = d; target = e; }
+      }
+    }
+    if (target) {
+      t.pursuitTargetUid = target.uid;
+      t.pursuitClock = (t.pursuitClock ?? 0) + dt;
+      const ph = t.pursuitClock * 1.4; // one out-in-out cycle every ~4.5s
+      const dx = t.x - target.x;
+      const dy = t.y - target.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const ux = dx / d;
+      const uy = dy / d;
+      const radial = 110 + 70 * Math.sin(ph); // 40px (in) to 180px (out)
+      const lateral = 45 * Math.sin(ph * 2); // S-curve across the target
+      const px = target.x + ux * radial - uy * lateral;
+      const py = target.y + uy * radial + ux * lateral;
+      const ease = Math.min(1, dt * 3);
+      t.x += (px - t.x) * ease;
+      t.y += (py - t.y) * ease;
+    } else {
+      t.pursuitTargetUid = null;
+      t.pursuitClock = 0;
+      t.patrolAngle += 1.6 * dt;
+      const th = t.patrolAngle;
+      t.x = t.orbitCenterX + 70 * Math.sin(th);
+      t.y = t.orbitCenterY + 40 * Math.sin(th) * Math.cos(th);
+    }
+  }
+
   private pickTargetForTower(tower: PlacedTower, stats: ComputedTowerStats): ActiveEnemy | null {
+    if (tower.defId === 'artillery') return this.pickArtilleryTarget(tower, stats);
+    const globalRange = Boolean(stats.mapWideRange || stats.range >= 999);
     if (tower.targetMode === 'Random') {
       const candidates: ActiveEnemy[] = [];
       for (const e of this.enemies) {
         if (e.traits.includes('Stealth') && !stats.stealthDetection && e.revealedTimer <= 0) continue;
         if (e.traits.includes('Flying') && !stats.airTargeting) continue;
         const d = Math.hypot(e.x - tower.x, e.y - tower.y);
-        if (d <= stats.range + e.radius) candidates.push(e);
+        if (globalRange || d <= stats.range + e.radius) candidates.push(e);
       }
       if (candidates.length === 0) return null;
       return candidates[Math.floor(Math.random() * candidates.length)];
@@ -2546,7 +3316,7 @@ export class GameSimulation {
       if (e.traits.includes('Stealth') && !stats.stealthDetection && e.revealedTimer <= 0) continue;
       if (e.traits.includes('Flying') && !stats.airTargeting) continue;
       const d = Math.hypot(e.x - tower.x, e.y - tower.y);
-      if (d > stats.range + e.radius) continue;
+      if (!globalRange && d > stats.range + e.radius) continue;
 
       if (!best) {
         best = e;
@@ -2573,52 +3343,15 @@ export class GameSimulation {
     return best;
   }
 
-  private spawnAlliedUnit(owner: PlacedTower, cfg: NonNullable<ComputedTowerStats['spawnsUnit']>) {
+  private spawnAlliedUnit(owner: PlacedTower, cfg: UnitSpawnConfig) {
     const pIdx = Math.floor(Math.random() * this.map.paths.length);
     const path = this.map.paths[pIdx];
     const exitPt = path[path.length - 1];
     const isMech = Boolean(cfg.isMech || /mech/i.test(cfg.unitName));
+    const slotName = cfg.slot ?? 'primary';
+    const unitLayer = cfg.unitLayer ?? (cfg.isFlying || cfg.isDropship ? 'air' : 'ground');
     if (cfg.isTrain) {
       soundEngine.playTrainWhistle();
-    }
-
-    // Hangar Base (0-0 / Top Path): Also deploy 2x Runway Security Riflemen alongside first fighter sortie
-    if (owner.defId === 'hangar' && !cfg.isDropship && owner.bottomLevel === 0) {
-      const activeGuards = this.units.filter(
-        (u) => u.ownerTowerUid === owner.uid && u.unitRole === 'trooper'
-      ).length;
-      if (activeGuards < 4) {
-        for (let r = 0; r < 2; r++) {
-          this.units.push({
-            uid: nextUid('unit'),
-            ownerTowerUid: owner.uid,
-            name: 'Runway Security Rifleman',
-            x: exitPt.x + (r === 0 ? -8 : 8),
-            y: exitPt.y,
-            hp: 420,
-            maxHp: 420,
-            speed: 48,
-            damage: 45,
-            fireRate: 2.5,
-            fireCooldown: 0,
-            range: 145,
-            splashRadius: 0,
-            damageType: 'Bullet',
-            stealthDetection: false,
-            airTargeting: true,
-            ignoreResistances: false,
-            stunDuration: 0,
-            isFlying: false,
-            unitRole: 'trooper',
-            lastShotTime: -10,
-            pathIndex: pIdx,
-            waypointIndex: path.length - 2,
-            color: '#64748B',
-            size: 12,
-            angle: Math.PI,
-          });
-        }
-      }
     }
 
     // Hangar Bottom Path 0-2+: Periodic Orbital Drop Pod crashing onto enemy packs alongside Dropship runs
@@ -2639,6 +3372,7 @@ export class GameSimulation {
       this.units.push({
         uid: nextUid('unit'),
         ownerTowerUid: owner.uid,
+        slotName,
         name: cfg.unitName,
         x: owner.x,
         y: owner.y,
@@ -2656,6 +3390,8 @@ export class GameSimulation {
         ignoreResistances: Boolean(cfg.ignoreResistances),
         stunDuration: cfg.stunDuration ?? 0,
         isFlying: true,
+        unitLayer: 'air',
+        flightAltitude: cfg.flightAltitude ?? 8.5,
         isDropship: true,
         unitRole: 'dropship',
         hoverX: dest.x,
@@ -2674,14 +3410,22 @@ export class GameSimulation {
       return;
     }
 
-    // Hangar Airplanes (Fighters / Bombers / AWACS) launch directly from the Hangar airfield
-    const spawnAtAirfield = owner.defId === 'hangar' && Boolean(cfg.isFlying);
+    // Hangar, T.O.C., Valkyrie Airplanes / AC-130 / VTOLs / Gunships launch directly from owner base in airborne layer
+    const spawnAtBaseAir = Boolean(
+      (cfg.isFlying || unitLayer === 'air') &&
+        (owner.defId === 'hangar' ||
+          owner.defId === 'valkyrie_super_gunship' ||
+          cfg.unitRole === 'ac130' ||
+          cfg.unitRole === 'vtol' ||
+          cfg.unitRole === 'gunship')
+    );
     this.units.push({
       uid: nextUid('unit'),
       ownerTowerUid: owner.uid,
+      slotName,
       name: cfg.unitName,
-      x: spawnAtAirfield ? owner.x : exitPt.x,
-      y: spawnAtAirfield ? owner.y : exitPt.y,
+      x: spawnAtBaseAir ? owner.x : exitPt.x,
+      y: spawnAtBaseAir ? owner.y : exitPt.y,
       hp: cfg.hp,
       maxHp: cfg.hp,
       speed: cfg.speed,
@@ -2695,7 +3439,11 @@ export class GameSimulation {
       airTargeting: Boolean(cfg.airTargeting),
       ignoreResistances: Boolean(cfg.ignoreResistances),
       stunDuration: cfg.stunDuration ?? 0,
-      isFlying: Boolean(cfg.isFlying),
+      isFlying: Boolean(cfg.isFlying || unitLayer === 'air'),
+      unitLayer,
+      flightAltitude: cfg.flightAltitude,
+      orbitRadius: cfg.orbitRadius,
+      isKamikazeDrone: Boolean(cfg.isKamikazeDrone),
       isTrain: Boolean(cfg.isTrain),
       isMech,
       isAutomaton: Boolean(cfg.isAutomaton),
@@ -2775,10 +3523,11 @@ export class GameSimulation {
         }
       }
 
-      // Field Repair Drone / Steam Engineers repair nearby damaged towers & units
+      // Field Repair Drone / Steam Engineers repair nearby damaged towers (skipping noHeal towers)
       if (u.repairPerSec && u.repairPerSec > 0) {
         for (const t of this.towers) {
-          if (t.rebuildTimer <= 0 && t.hp < t.maxHp && Math.hypot(t.x - u.x, t.y - u.y) <= 145) {
+          const tDef = getTowerById(t.defId);
+          if (t.rebuildTimer <= 0 && !tDef?.baseStats.noHeal && t.hp < t.maxHp && Math.hypot(t.x - u.x, t.y - u.y) <= 145) {
             t.hp = Math.min(t.maxHp, t.hp + u.repairPerSec * dt);
           }
         }
@@ -2886,18 +3635,89 @@ export class GameSimulation {
           u.y += (dy / dist) * (u.speed * 1.25) * dt;
           u.angle = Math.atan2(dy, dx);
         }
-      } else if (u.isFlying && u.unitRole && ['fighter', 'bomber', 'awacs', 'vtol'].includes(u.unitRole)) {
-        // === HANGAR AIRPLANE & VTOL ORBIT / HUNT BEHAVIOR ===
+      } else if (u.isKamikazeDrone) {
+        // === HOMING AIRBORNE KAMIKAZE DRONE ===
+        let target = u.targetEnemyUid
+          ? this.enemies.find((e) => e.uid === u.targetEnemyUid)
+          : undefined;
+        if (!target && this.enemies.length > 0) {
+          let bestDist = Infinity;
+          for (const e of this.enemies) {
+            const d = Math.hypot(e.x - u.x, e.y - u.y);
+            if (d < bestDist) {
+              bestDist = d;
+              target = e;
+            }
+          }
+          if (target) u.targetEnemyUid = target.uid;
+        }
+        if (target) {
+          const dx = target.x - u.x;
+          const dy = target.y - u.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= Math.max(22, target.radius + 14)) {
+            const blastRad = u.splashRadius || 52;
+            for (const e of this.enemies) {
+              if (Math.hypot(e.x - target.x, e.y - target.y) <= blastRad + e.radius) {
+                this.damageEnemy(e, u.damage, u.damageType, u.ignoreResistances, owner);
+                if (u.stunDuration > 0 && !e.traits.includes('StunImmune')) {
+                  e.stunTimer = Math.max(e.stunTimer, u.stunDuration);
+                }
+              }
+            }
+            this.effects.push({
+              uid: nextUid('fx'),
+              type: 'explosion',
+              x: target.x,
+              y: target.y,
+              radius: blastRad,
+              color: '#F59E0B',
+              life: 0.35,
+              maxLife: 0.35,
+            });
+            soundEngine.playExplosion();
+            this.units.splice(i, 1);
+            continue;
+          }
+          const step = Math.min(dist, u.speed * 1.25 * dt);
+          u.x += (dx / dist) * step;
+          u.y += (dy / dist) * step;
+          u.angle = Math.atan2(dy, dx);
+        } else {
+          u.patrolAngle = (u.patrolAngle ?? 0) + 2.4 * dt;
+          const ox = ARENA_WIDTH * 0.5 + Math.cos(u.patrolAngle) * 140;
+          const oy = ARENA_HEIGHT * 0.5 + Math.sin(u.patrolAngle) * 140;
+          const dx = ox - u.x;
+          const dy = oy - u.y;
+          const d = Math.hypot(dx, dy) || 1;
+          u.x += (dx / d) * Math.min(d, u.speed * dt);
+          u.y += (dy / d) * Math.min(d, u.speed * dt);
+          u.angle = Math.atan2(dy, dx);
+        }
+        continue;
+      } else if (
+        (u.isFlying || u.unitLayer === 'air') &&
+        u.unitRole &&
+        ['fighter', 'bomber', 'awacs', 'vtol', 'ac130', 'gunship'].includes(u.unitRole)
+      ) {
+        // === AIRBORNE AIRPLANE / AC-130 / VTOL ORBIT & HUNT BEHAVIOR ===
         const hasPatrol =
           u.unitRole === 'vtol'
             ? !u.huntBoss && u.patrolTargetX !== undefined && u.patrolTargetY !== undefined
-            : owner?.patrolTargetTimer && owner.patrolTargetTimer > 0 && owner.patrolTargetX !== undefined;
+            : u.unitRole === 'ac130'
+              ? false
+              : owner?.patrolTargetTimer && owner.patrolTargetTimer > 0 && owner.patrolTargetX !== undefined;
 
         let orbitCx = ARENA_WIDTH * 0.5;
         let orbitCy = ARENA_HEIGHT * 0.5;
         let orbitRad = 95;
 
-        if (u.unitRole === 'vtol') {
+        if (u.unitRole === 'ac130') {
+          // Map-wide orbit: circles the whole arena, never tightly around the tower or ground units.
+          orbitCx = ARENA_WIDTH * 0.5;
+          orbitCy = ARENA_HEIGHT * 0.5;
+          orbitRad = Math.min(ARENA_WIDTH, ARENA_HEIGHT) * 0.5;
+        } else if (u.unitRole === 'vtol') {
           if (u.huntBoss) {
             const bossOrStrongest = this.pickGlobalPriorityEnemy();
             if (bossOrStrongest) {
@@ -3046,9 +3866,12 @@ export class GameSimulation {
         }
       }
 
+      // Airborne units never collide with ground zombies (immunity from ground melee ramming)
+      if (u.unitLayer === 'air' || u.isFlying) continue;
+
       // Ramming collision with ground enemies
       for (const e of this.enemies) {
-        if (!u.isFlying && e.traits.includes('Flying')) continue;
+        if (e.traits.includes('Flying')) continue;
         if (Math.hypot(e.x - u.x, e.y - u.y) <= u.size + e.radius) {
           const dmgToEnemy = Math.min(u.hp, e.hp);
           const ramDamage = Math.max(u.damage, Math.round(dmgToEnemy * 0.85));
@@ -3089,6 +3912,11 @@ export class GameSimulation {
         e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
       }
       if (e.revealedTimer > 0) e.revealedTimer = Math.max(0, e.revealedTimer - dt);
+      if (e.markTimer && e.markTimer > 0) e.markTimer = Math.max(0, e.markTimer - dt);
+      if (e.tauntTimer && e.tauntTimer > 0) {
+        e.tauntTimer = Math.max(0, e.tauntTimer - dt);
+        if (e.tauntTimer === 0) e.tauntTowerUid = undefined;
+      }
       if (e.antiHealTimer && e.antiHealTimer > 0) e.antiHealTimer = Math.max(0, e.antiHealTimer - dt);
       if (e.regenPausedTimer && e.regenPausedTimer > 0) e.regenPausedTimer = Math.max(0, e.regenPausedTimer - dt);
       if (e.soulShackleTimer && e.soulShackleTimer > 0) e.soulShackleTimer = Math.max(0, e.soulShackleTimer - dt);
@@ -3159,7 +3987,7 @@ export class GameSimulation {
               damage: this.eventDifficulty === 'nightmare' ? 580 : 380,
             };
             this.setBanner('WARNING: GENERAL FALLOUT TARGETING MINI-NUKE (4s)!', 4.0);
-            soundEngine.playAlert();
+            soundEngine.playBossTelegraphWarning();
           }
         }
       } else if (e.archetypeId === 'boss_hollow_warden') {
@@ -3233,6 +4061,60 @@ export class GameSimulation {
             this.addFloatingText(victim.x, victim.y - 24, 'TIME-BUBBLE!', '#22D3EE');
           }
         }
+      } else if (e.archetypeId === 'boss_joe_ferro') {
+        e.teleportCooldown = (e.teleportCooldown ?? 10) - dt;
+        if (e.teleportCooldown <= 0) {
+          e.teleportCooldown = 13;
+          this.spawnEnemy('cleaner_pyro', e.pathIndex, {
+            x: e.x,
+            y: e.y,
+            waypointIndex: e.waypointIndex,
+            distanceTraveled: e.distanceTraveled,
+          });
+          this.addFloatingText(e.x, e.y - 28, 'CLEANER REINFORCEMENTS!', '#F97316');
+        }
+      } else if (e.archetypeId === 'boss_razorback_proto') {
+        e.teleportCooldown = (e.teleportCooldown ?? 11) - dt;
+        if (e.teleportCooldown <= 0) {
+          e.teleportCooldown = 14;
+          this.spawnEnemy('black_tusk_robot', e.pathIndex, {
+            x: e.x,
+            y: e.y,
+            waypointIndex: e.waypointIndex,
+            distanceTraveled: e.distanceTraveled,
+          });
+          this.addFloatingText(e.x, e.y - 28, 'WARHOUND DEPLOYED!', '#EF4444');
+        }
+      } else if (e.archetypeId === 'boss_plague_krampus') {
+        e.teleportCooldown = (e.teleportCooldown ?? 10) - dt;
+        if (e.teleportCooldown <= 0) {
+          e.teleportCooldown = 13;
+          this.spawnEnemy('plague_elf', e.pathIndex, {
+            x: e.x,
+            y: e.y,
+            waypointIndex: e.waypointIndex,
+            distanceTraveled: e.distanceTraveled,
+          });
+          this.spawnEnemy('toxic_reindeer', e.pathIndex, {
+            x: e.x,
+            y: e.y,
+            waypointIndex: e.waypointIndex,
+            distanceTraveled: e.distanceTraveled,
+          });
+          this.addFloatingText(e.x, e.y - 28, 'KRAMPUS SUMMON!', '#84CC16');
+        }
+      } else if (e.archetypeId === 'boss_shark_titan' || e.archetypeId === 'boss_kraken_king') {
+        e.teleportCooldown = (e.teleportCooldown ?? 10) - dt;
+        if (e.teleportCooldown <= 0) {
+          e.teleportCooldown = 13;
+          this.spawnEnemy('fish_person_raider', e.pathIndex, {
+            x: e.x,
+            y: e.y,
+            waypointIndex: e.waypointIndex,
+            distanceTraveled: e.distanceTraveled,
+          });
+          this.addFloatingText(e.x, e.y - 28, 'TIDAL AMBUSH!', '#2DD4BF');
+        }
       }
 
       // Burn & Poison DoT
@@ -3258,7 +4140,13 @@ export class GameSimulation {
             else if (hz.kind === 'time_slow') timeFieldMult = Math.min(timeFieldMult, 0.62);
           }
         }
-        const effectiveSpeed = e.speed * (1 - Math.min(0.75, e.slowPct)) * timeFieldMult;
+        let surgeMult = 1;
+        if (e.surgeTimer && e.surgeTimer > 0) {
+          e.surgeTimer = Math.max(0, e.surgeTimer - dt);
+          const ramp = Math.min(1, e.surgeTimer / BOSS_SURGE_RAMP);
+          surgeMult = 1 + (BOSS_SURGE_MULT - 1) * ramp;
+        }
+        const effectiveSpeed = e.speed * (1 - Math.min(0.75, e.slowPct)) * timeFieldMult * surgeMult;
         const path = this.map.paths[e.pathIndex];
         if (e.waypointIndex < path.length) {
           const wp = path[e.waypointIndex];
@@ -3278,6 +4166,7 @@ export class GameSimulation {
           }
         } else {
           // Leaked!
+          if (e.baseDamage > 0) this.hadBaseDamage = true;
           this.baseHp = Math.max(0, this.baseHp - e.baseDamage);
           this.enemies.splice(i, 1);
           soundEngine.playAlert();
@@ -3298,6 +4187,9 @@ export class GameSimulation {
           const targetTower = this.pickTowerForEnemyAttack(e);
           if (targetTower) {
             e.attackTimer = e.attackCooldown;
+            if (e.traits.includes('Boss') && (e.attackType === 'aoe' || e.attackType === 'stun')) {
+              e.surgeTimer = BOSS_SURGE_DURATION;
+            }
             if (e.traits.includes('Boss')) {
               const telegraphDur = e.maxHp >= 45000 ? 3.0 : 2.5;
               if (this.bossTelegraphs.length < 8) {
@@ -3312,11 +4204,12 @@ export class GameSimulation {
                   stunDuration: e.attackStun,
                   burnDps: e.attackBurnDps,
                   inflictChill: this.realm === 'frostpunk' ? 32 : 0,
+                  navalDamageMult: e.navalDamageMult,
                   color: e.accentColor || '#F43F5E',
                   label: e.name,
                 });
                 this.addFloatingText(e.x, e.y - 26, 'BOSS STRIKE INCOMING!', '#FB7185');
-                soundEngine.playAlert();
+                soundEngine.playBossTelegraphWarning();
               }
             } else {
               if (e.attackType === 'aoe' || e.attackType === 'stun') {
@@ -3365,6 +4258,7 @@ export class GameSimulation {
                 enemyAttackStun: e.attackStun,
                 enemyAttackBurnDps: e.attackBurnDps,
                 inflictChill: this.realm === 'frostpunk' ? 18 : 0,
+                navalDamageMult: e.navalDamageMult,
               });
             }
           } else {
@@ -3376,6 +4270,17 @@ export class GameSimulation {
   }
 
   private pickTowerForEnemyAttack(enemy: ActiveEnemy): PlacedTower | null {
+    if (enemy.tauntTimer && enemy.tauntTimer > 0 && enemy.tauntTowerUid) {
+      const taunter = this.towers.find((tt) => tt.uid === enemy.tauntTowerUid);
+      if (
+        taunter &&
+        taunter.rebuildTimer <= 0 &&
+        taunter.isCloakedTimer <= 0 &&
+        Math.hypot(taunter.x - enemy.x, taunter.y - enemy.y) <= enemy.attackRange
+      ) {
+        return taunter;
+      }
+    }
     let best: PlacedTower | null = null;
     let bestScore = -Infinity;
     for (const t of this.towers) {
@@ -3497,6 +4402,39 @@ export class GameSimulation {
         ownerTowerUid: owner?.uid ?? 'env',
       });
     }
+    if (p.radiationCloudDuration && p.radiationCloudDuration > 0) {
+      this.hazardZones.push({
+        uid: nextUid('rad_hz'),
+        kind: 'debuff_zone',
+        x: p.targetX,
+        y: p.targetY,
+        radius: Math.max(85, p.splashRadius || 105),
+        life: p.radiationCloudDuration,
+        maxLife: p.radiationCloudDuration,
+        damagePerSec: Math.max(240, p.poisonDps ?? 280),
+        slowPct: 0.3,
+        resistanceStripPct: Math.max(0.35, p.resistanceStripPct ?? 0),
+        ownerTowerUid: owner?.uid ?? 'env',
+      });
+    }
+    // MLRS cluster bomblets: sub-munitions land on a ring around the impact, spreading damage along the road.
+    const bomblets = owner ? getTowerById(owner.defId)?.baseStats.clusterBomblets ?? 0 : 0;
+    if (bomblets > 0 && p.splashRadius > 0) {
+      for (let i = 0; i < bomblets; i++) {
+        const ang = (i / bomblets) * Math.PI * 2;
+        const bx = p.targetX + Math.cos(ang) * 95;
+        const by = p.targetY + Math.sin(ang) * 95;
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - bx, e.y - by) <= 40 + e.radius) {
+            this.damageEnemy(e, Math.round(p.damage * 0.4), p.damageType, p.ignoreResistances, owner);
+          }
+        }
+        this.effects.push({
+          uid: nextUid('fx'), type: 'explosion', x: bx, y: by, radius: 40,
+          color: p.color, life: 0.2, maxLife: 0.2,
+        });
+      }
+    }
     if (p.splashRadius > 0) {
       for (const e of this.enemies) {
         if (Math.hypot(e.x - p.targetX, e.y - p.targetY) <= p.splashRadius + e.radius) {
@@ -3534,7 +4472,11 @@ export class GameSimulation {
           this.addFloatingText(t.x, t.y - 16, 'BLOCKED', '#34D399');
           continue;
         }
-        this.applyDamageToTower(t, p.damage);
+        const navalMult = t.terrainPlacedOn === 'Naval' && p.navalDamageMult ? p.navalDamageMult : 1;
+        this.applyDamageToTower(t, p.damage * navalMult);
+        if (navalMult > 1) {
+          this.addFloatingText(t.x, t.y - 22, 'NAVAL AMBUSH 2.5x!', '#2DD4BF');
+        }
         if (p.enemyAttackStun && p.enemyAttackStun > 0) {
           t.stunTimer = Math.max(t.stunTimer, p.enemyAttackStun);
         }
@@ -3566,8 +4508,29 @@ export class GameSimulation {
     });
   }
 
+  /**
+   * Total fire-rate buff for one tower. Guardrails:
+   * - Buffs are grouped into categories (Command, Morale, Tech, Music/Aura); a tower
+   *   takes only its strongest source per category, so duplicate sources don't stack.
+   * - Diminishing returns above +50%: each extra point counts half.
+   * - Hard cap at +85% total fire rate per tower.
+   */
+  private fireRateBuffBonus(t: PlacedTower): number {
+    const command = t.activeBuffs.ctaTimer > 0 ? 0.55 : 0;
+    const morale = Math.max(
+      t.activeBuffs.rageTimer > 0 ? 0.25 : 0,
+      t.activeBuffs.encoreTimer > 0 ? 0.45 : 0
+    );
+    const tech = this.overdriveActiveTimer > 0 ? 0.25 : 0;
+    const music = t.activeBuffs.fireRatePct;
+    const raw = command + morale + tech + music;
+    const diminished = raw > 0.5 ? 0.5 + (raw - 0.5) * 0.5 : raw;
+    return Math.min(0.85, diminished);
+  }
+
   private applyDamageToTower(t: PlacedTower, amount: number) {
-    let rem = amount;
+    const dr = getTowerById(t.defId)?.baseStats.damageReductionPct ?? 0;
+    let rem = amount * (1 - dr);
     if (t.shield > 0) {
       const absorbed = Math.min(t.shield, rem);
       t.shield -= absorbed;
@@ -3579,6 +4542,7 @@ export class GameSimulation {
   }
 
   private handleTowerDowned(t: PlacedTower, index: number) {
+    this.towerDeaths += 1;
     const def = getTowerById(t.defId)!;
     const stats = computeTowerStats(def, t.topLevel, t.bottomLevel);
     this.effects.push({
@@ -3606,7 +4570,7 @@ export class GameSimulation {
     if (stats.autoRebuildTime > 0) {
       t.rebuildTimer = stats.autoRebuildTime;
       t.hp = 0;
-      this.addFloatingText(t.x, t.y - 18, `REBUILDING (${stats.autoRebuildTime}s)`, '#38BDF8');
+      this.addFloatingText(t.x, t.y - 18, `REBUILDING: ${stats.autoRebuildTime}s`, '#38BDF8');
     } else {
       this.towers.splice(index, 1);
       this.units = this.units.filter((u) => u.ownerTowerUid !== t.uid);
@@ -3701,6 +4665,40 @@ export class GameSimulation {
     }
   }
 
+  /** Railgunner: one shot strikes every enemy along the firing line, up to maxHits, nearest first. */
+  private fireRailLine(
+    t: PlacedTower,
+    target: ActiveEnemy,
+    dmg: number,
+    stats: ReturnType<typeof computeTowerStats>,
+    maxHits: number
+  ) {
+    const dx = target.x - t.x;
+    const dy = target.y - t.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const reach = stats.range + 40;
+    const hits = this.enemies
+      .map((e) => {
+        const rx = e.x - t.x;
+        const ry = e.y - t.y;
+        return { e, along: rx * ux + ry * uy, perp: Math.abs(rx * uy - ry * ux) };
+      })
+      .filter((h) => h.along >= 0 && h.along <= reach && h.perp <= 18 && h.e.hp > 0)
+      .sort((a, b) => a.along - b.along)
+      .slice(0, maxHits);
+    for (const h of hits) {
+      this.damageEnemy(h.e, dmg, stats.damageType, stats.ignoreResistances, t);
+      this.applyOnHitDebuffs(h.e, stats);
+    }
+    this.effects.push({
+      uid: nextUid('fx'), type: 'grapple', x: t.x, y: t.y, x2: t.x + ux * reach, y2: t.y + uy * reach,
+      radius: 2, color: '#7DD3FC', life: 0.18, maxLife: 0.18,
+    });
+    soundEngine.playShoot(false);
+  }
+
   private damageEnemy(
     e: ActiveEnemy,
     rawDmg: number,
@@ -3711,6 +4709,10 @@ export class GameSimulation {
     bountyPerKill = 0
   ) {
     if (e.hp <= 0) return;
+    if (owner && getTowerById(owner.defId)?.baseStats.spotterMark) {
+      e.markTimer = Math.max(e.markTimer ?? 0, 6);
+    }
+    if ((e.markTimer ?? 0) > 0) rawDmg = Math.round(rawDmg * 1.1);
 
     if (dmgType === 'Fire' || dmgType === 'Laser') {
       e.antiHealTimer = Math.max(e.antiHealTimer ?? 0, 2.5);
@@ -3722,7 +4724,36 @@ export class GameSimulation {
       mult = baseRes + (1.0 - baseRes) * e.resistanceStripPct;
     }
 
-    const finalDmg = Math.max(1, rawDmg * mult);
+    let finalDmg = Math.max(1, rawDmg * mult);
+
+    // Aegis Titan-Breaker Boss Execute below threshold (e.g. 50% HP)
+    if (owner && e.traits.includes('Boss')) {
+      const ownerDef = getTowerById(owner.defId);
+      if (ownerDef) {
+        const ownerStats = computeTowerStats(ownerDef, owner.topLevel, owner.bottomLevel);
+        if (
+          ownerStats.executeThreshold > 0 &&
+          (e.hp - finalDmg) / e.maxHp <= ownerStats.executeThreshold
+        ) {
+          finalDmg = e.hp + 9999;
+          this.effects.push({
+            uid: nextUid('fx'),
+            type: 'rail_lance',
+            x: owner.x,
+            y: owner.y,
+            x2: e.x,
+            y2: e.y,
+            radius: 14,
+            color: '#38BDF8',
+            life: 0.45,
+            maxLife: 0.45,
+          });
+          this.addFloatingText(e.x, e.y - 36, 'TITAN EXECUTED!', '#38BDF8');
+          soundEngine.playExplosion();
+        }
+      }
+    }
+
     const actualDealt = Math.min(e.hp, finalDmg);
     e.hp -= finalDmg;
     e.hitFlashTimer = 0.14;
@@ -3891,6 +4922,15 @@ export class GameSimulation {
       radiationCloudCount: this.hazardZones.filter((h) => h.kind === 'radiation_cloud').length,
       nuclearTarget: this.nuclearTarget ? { ...this.nuclearTarget } : null,
       bossTelegraphs: this.bossTelegraphs.map((bt) => ({ ...bt })),
+      secretTracker: {
+        hadBaseDamage: this.hadBaseDamage,
+        towerDeaths: this.towerDeaths,
+        usedNonFrostTower: this.usedNonFrostTower,
+        usedHealerTower: this.usedHealerTower,
+        navalAliveCount: this.towers.filter(
+          (t) => t.terrainPlacedOn === 'Naval' && t.rebuildTimer <= 0
+        ).length,
+      },
       bossBar: activeBoss
         ? {
             name: activeBoss.name,

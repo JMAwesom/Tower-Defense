@@ -9,6 +9,8 @@ class TacticalSoundEngine3D {
   private lastWhistleTime = 0;
   private lastSteamTime = 0;
   private lastHammerTime = 0;
+  private lastBossSirenTime = 0;
+  private lastTelegraphTime = 0;
 
   private syncEffectiveVolume() {
     this.volume = this.enabled ? Math.max(0, Math.min(1, this.masterVolume * this.sfxVolume)) : 0;
@@ -260,11 +262,52 @@ class TacticalSoundEngine3D {
     this.playTone(280, 780, 0.2, 'triangle', 0.095);
   }
 
-  public playBossSiren() {
+  public playWaveStart() {
     const ctx = this.ensureContext();
     if (!ctx) return;
-    this.playTone(210, 460, 0.32, 'sawtooth', 0.09);
-    setTimeout(() => this.playTone(460, 210, 0.35, 'sawtooth', 0.09), 340);
+    // Low tactical brass thump + crisp ascending horn chord
+    this.playTone(130, 82, 0.22, 'triangle', 0.08);
+    this.playTone(329.6, 440, 0.14, 'triangle', 0.055);
+    setTimeout(() => this.playTone(440, 587.3, 0.18, 'sine', 0.06), 75);
+  }
+
+  public playWaveCleared() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.playTone(523.25, 587.3, 0.12, 'sine', 0.055);
+    setTimeout(() => this.playTone(659.25, 783.99, 0.18, 'triangle', 0.06), 85);
+  }
+
+  public playCountdownTick(isFinal = false) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (isFinal) {
+      this.playTone(987.77, 880, 0.1, 'sine', 0.038);
+    } else {
+      this.playTone(659.25, 622.25, 0.07, 'sine', 0.026);
+    }
+  }
+
+  public playBossTelegraphWarning() {
+    const now = performance.now();
+    if (now - this.lastTelegraphTime < 450) return;
+    this.lastTelegraphTime = now;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.playTone(740, 1180, 0.09, 'sawtooth', 0.05);
+    setTimeout(() => this.playTone(880, 1480, 0.11, 'triangle', 0.055), 95);
+  }
+
+  public playBossSiren() {
+    const now = performance.now();
+    if (now - this.lastBossSirenTime < 1800) return;
+    this.lastBossSirenTime = now;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    // Deep sub-bass impact drop + dual-stage tactical klaxon sweep
+    this.playTone(98, 32, 0.55, 'triangle', 0.14);
+    this.playTone(215, 470, 0.32, 'sawtooth', 0.085);
+    setTimeout(() => this.playTone(470, 195, 0.42, 'sawtooth', 0.085), 310);
   }
 
   public playAlert() {

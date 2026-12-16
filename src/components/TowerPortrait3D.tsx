@@ -16,14 +16,15 @@ interface TowerPortrait3DProps {
   tower: TowerDefinition;
   preview: PortraitPreview;
   height?: number;
+  researchPhase?: 0 | 1 | 2 | 3;
 }
 
 /**
- * Slowly rotating 3D portrait of a tower for the Armory inspector.
+ * Slowly rotating 3D portrait of a tower for the Armory inspector and Magnum Opus Research Lab.
  * Reuses the in-game tower builder so the portrait matches the battlefield model.
- * Rebuilds when the tower or preview changes and tears down its WebGL context on unmount.
+ * Rebuilds when the tower, preview, or research phase changes and tears down its WebGL context on unmount.
  */
-export function TowerPortrait3D({ tower, preview, height = 260 }: TowerPortrait3DProps) {
+export function TowerPortrait3D({ tower, preview, height = 260, researchPhase }: TowerPortrait3DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -47,6 +48,47 @@ export function TowerPortrait3D({ tower, preview, height = 260 }: TowerPortrait3
 
     const [topLevel, bottomLevel] = PREVIEW_LEVELS[preview];
     const model = buildTowerMesh3D(tower, topLevel, bottomLevel);
+
+    const ownedOverride: Array<THREE.BufferGeometry | THREE.Material> = [];
+    if (researchPhase !== undefined && researchPhase < 3) {
+      const overrideMat =
+        researchPhase <= 1
+          ? new THREE.MeshStandardMaterial({
+              color: researchPhase === 0 ? '#06B6D4' : '#F59E0B',
+              emissive: researchPhase === 0 ? '#0891B2' : '#D97706',
+              emissiveIntensity: 1.4,
+              wireframe: true,
+              transparent: true,
+              opacity: 0.72,
+            })
+          : new THREE.MeshStandardMaterial({
+              color: '#94A3B8',
+              emissive: '#0EA5E9',
+              emissiveIntensity: 0.2,
+              metalness: 0.85,
+              roughness: 0.35,
+            });
+      ownedOverride.push(overrideMat);
+      model.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.material = overrideMat;
+        }
+      });
+
+      // Holographic rotating scan ring around blueprint
+      const holoGeo = new THREE.TorusGeometry(2.6, 0.05, 6, 36);
+      const holoMat = new THREE.MeshBasicMaterial({
+        color: researchPhase === 0 ? '#22D3EE' : '#FACC15',
+        transparent: true,
+        opacity: 0.65,
+      });
+      ownedOverride.push(holoGeo, holoMat);
+      const holoRing = new THREE.Mesh(holoGeo, holoMat);
+      holoRing.rotation.x = Math.PI / 2;
+      holoRing.position.y = 0.25;
+      model.add(holoRing);
+    }
+
     scene.add(model);
 
     // Frame the model: centre it on its footprint and pull the camera back by its size.
@@ -74,10 +116,11 @@ export function TowerPortrait3D({ tower, preview, height = 260 }: TowerPortrait3
     return () => {
       cancelAnimationFrame(frameId);
       scene.remove(model);
+      ownedOverride.forEach((r) => r.dispose());
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [tower, preview, height]);
+  }, [tower, preview, height, researchPhase]);
 
   return <div ref={containerRef} className="w-full" style={{ height }} aria-label={`${tower.name} 3D portrait`} />;
 }

@@ -7,7 +7,7 @@ export interface Vec2 {
 
 export interface TerrainZone {
   id: string;
-  type: 'Naval' | 'Cliff';
+  type: 'Naval' | 'Cliff' | 'DecorativeWater';
   shape: 'rect' | 'circle' | 'polygon';
   x?: number;
   y?: number;
@@ -16,6 +16,7 @@ export interface TerrainZone {
   r?: number;
   points?: Vec2[];
   label?: string;
+  waterStyle?: 'ice' | 'thermal' | 'ocean' | 'river';
 }
 
 export type GameRealm = 'standard' | 'frostpunk';
@@ -26,7 +27,11 @@ export type EventId =
   | 'event_hollowed'
   | 'event_great_whiteout'
   | 'event_paradox_protocol'
-  | 'event_armageddon';
+  | 'event_armageddon'
+  | 'event_division_part1'
+  | 'event_division_part2'
+  | 'event_santas_plea'
+  | 'event_summer_break';
 
 export type EventDifficulty = 'normal' | 'nightmare';
 
@@ -43,12 +48,14 @@ export interface EventDefinition {
   bossName: string;
   rewardTowerId: string;
   bonusRewardTowerIds?: string[]; // additional towers unlocked on victory
+  secretRewardTowerId?: string;
+  secretUnlockHint?: string;
   description: string;
   mechanicBullets: string[];
   accentColor: string;
   badgeColor: string;
-  normalRewards: { gold: number; crystals: number };
-  nightmareRewards: { gold: number; crystals: number };
+  normalRewards: { gold: number; crystals: number; eventCoins?: number; moCores?: number };
+  nightmareRewards: { gold: number; crystals: number; eventCoins?: number; moCores?: number };
 }
 
 export interface MapDefinition {
@@ -101,6 +108,8 @@ export interface EnemyArchetype {
   regenPerSec?: number;
   spawnsOnDeathId?: string;
   spawnsOnDeathCount?: number;
+  navalDamageMult?: number;
+  isWaterborne?: boolean;
   description: string;
 }
 
@@ -163,6 +172,13 @@ export interface PlacedTower {
   angle: number;
   fireCooldown: number;
   spawnTimer: number;
+  slotTimers?: Record<string, number>;
+  pendingUnitSpawns?: {
+    slot: string;
+    cfg: import('../data/towerSchema').UnitSpawnConfig;
+    delay: number;
+    countLeft: number;
+  }[];
   mineTimer: number;
   stunTimer: number;
   burnTimer: number;
@@ -200,6 +216,10 @@ export interface PlacedTower {
   };
   beamTargetId: string | null;
   beamRampTime: number;
+  artilleryZone?: { x: number; y: number } | null; // Artillery manual reticle; holds fire until set
+  artilleryMode?: 'manual' | 'first' | 'strongest' | 'dense'; // auto modes unlock at 5-2 / 2-5
+  pursuitTargetUid?: string | null; // Aviator: enemy currently being pursued
+  pursuitClock?: number; // Aviator: time spent in the current pursuit
   selectedWeaponModeIndex: number;
   reloadShotCounter: number;
   abilityCooldowns: Record<string, number>;
@@ -245,6 +265,7 @@ export interface ActiveEnemy {
   attackRange: number;
   attackCooldown: number;
   attackTimer: number;
+  surgeTimer?: number; // boss ability burst remaining (seconds)
   attackSplash: number;
   attackStun: number;
   attackBurnDps: number;
@@ -259,6 +280,9 @@ export interface ActiveEnemy {
   poisonTimer: number;
   resistanceStripPct: number;
   revealedTimer: number;
+  tauntTimer?: number; // Scarecrow taunt: enemy prioritises tauntTowerUid while > 0
+  tauntTowerUid?: string;
+  markTimer?: number; // Sniper Spotter Mark: takes +10% damage while > 0
   hitFlashTimer?: number;
   antiHealTimer?: number;
   attackSlowPct?: number;
@@ -271,6 +295,8 @@ export interface ActiveEnemy {
   teleportCooldown?: number;
   paratrooperDropCooldown?: number;
   isShadowEcho?: boolean;
+  navalDamageMult?: number;
+  isWaterborne?: boolean;
 }
 
 export interface AlliedUnit {
@@ -293,6 +319,12 @@ export interface AlliedUnit {
   ignoreResistances: boolean;
   stunDuration: number;
   isFlying: boolean;
+  slotName?: string;
+  unitLayer?: 'ground' | 'air';
+  flightAltitude?: number;
+  orbitRadius?: number;
+  isKamikazeDrone?: boolean;
+  targetEnemyUid?: string;
   isTrain?: boolean;
   isMech?: boolean;
   isDropship?: boolean;
@@ -385,6 +417,8 @@ export interface Projectile {
   pausesEnemyRegen?: boolean;
   parabolicSlagDuration?: number;
   shrapnelZoneDuration?: number;
+  radiationCloudDuration?: number;
+  navalDamageMult?: number;
 }
 
 export interface VisualEffect {
@@ -405,11 +439,18 @@ export interface VisualEffect {
     | 'nuclear_blast'
     | 'soul_nova'
     | 'temporal_rewind'
-    | 'solar_flare';
+    | 'solar_flare'
+    | 'naval_shell'
+    | 'stealth_pulse'
+    | 'prism_beam'
+    | 'rail_lance'
+    | 'broadside'
+    | 'frost_bell';
   x: number;
   y: number;
   x2?: number;
   y2?: number;
+  zHeight?: number;
   radius: number;
   color: string;
   life: number;
@@ -418,7 +459,7 @@ export interface VisualEffect {
 
 export interface HazardZone {
   uid: string;
-  kind: 'patrol_circle' | 'debuff_zone' | 'slag_puddle' | 'shrapnel_zone' | 'radiation_cloud' | 'time_haste' | 'time_slow';
+  kind: 'patrol_circle' | 'debuff_zone' | 'slag_puddle' | 'shrapnel_zone' | 'radiation_cloud' | 'time_haste' | 'time_slow' | 'oil_spill';
   x: number;
   y: number;
   vx?: number;
@@ -462,6 +503,7 @@ export interface BossTelegraphWarning {
   stunDuration?: number;
   burnDps?: number;
   inflictChill?: number;
+  navalDamageMult?: number;
   color: string;
   label?: string;
 }
@@ -481,10 +523,17 @@ export type GraphicsQuality = 'high' | 'balanced' | 'mobile';
 export interface PlayerProgress {
   gold: number;
   crystals: number;
+  customTokens: number;
+  eventCoins: number;
+  moCores: number;
+  moResearch?: Record<string, number>; // 0..3 Blueprint phases per Magnum Opus tower
   unlockedTowerIds: string[];
   loadout: string[]; // 6 tower IDs (Standard GDA)
   frostpunkLoadout: string[]; // 6 tower IDs (Frostpunk)
   completedEvents?: Record<string, { normal?: boolean; nightmare?: boolean }>;
+  frostpunkCleared?: boolean;
+  frostpunkChapter1Won?: boolean;
+  secretUnlockedIds?: string[];
   sandboxMode: boolean;
   victories: number;
   bestEndlessWave: number;
@@ -497,6 +546,14 @@ export interface WarmthZoneSnapshot {
   y: number;
   radius: number;
   isGenerator?: boolean;
+}
+
+export interface MatchSecretTracker {
+  hadBaseDamage: boolean;
+  towerDeaths: number;
+  usedNonFrostTower: boolean;
+  usedHealerTower: boolean;
+  navalAliveCount: number;
 }
 
 export interface MatchHUDState {
@@ -537,6 +594,7 @@ export interface MatchHUDState {
   radiationCloudCount?: number;
   nuclearTarget?: NuclearTargetWarning | null;
   bossTelegraphs?: BossTelegraphWarning[];
+  secretTracker?: MatchSecretTracker;
   bossBar: { name: string; hp: number; maxHp: number; shield?: number; maxShield?: number; channelText?: string } | null;
   bannerMessage: string | null;
   placedCounts: Record<string, number>;
