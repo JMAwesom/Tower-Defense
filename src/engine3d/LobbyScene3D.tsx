@@ -353,7 +353,69 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
       searchlights.push({ pivot, head, phase });
     }
 
-    // --- 6 FOREGROUND LOADOUT SHOWCASE PEDESTALS ---
+    // --- WALKING GUARDS (patrolling inside the courtyard) ---
+    const makeLobbyUnit = (uid: string, name: string, extra: Partial<Parameters<typeof buildUnitMesh3D>[0]>) =>
+      buildUnitMesh3D({
+        uid,
+        ownerTowerUid: 'lobby',
+        name,
+        x: 0,
+        y: 0,
+        hp: 100,
+        maxHp: 100,
+        speed: 40,
+        damage: 0,
+        fireRate: 1,
+        fireCooldown: 0,
+        range: 60,
+        splashRadius: 0,
+        damageType: 'Bullet',
+        stealthDetection: false,
+        airTargeting: false,
+        ignoreResistances: false,
+        stunDuration: 0,
+        isFlying: false,
+        pathIndex: 0,
+        waypointIndex: 0,
+        color: '#334155',
+        size: 14,
+        angle: 0,
+        ...extra,
+      });
+    const guards = [0, 1, 2].map((i) => {
+      const group = makeLobbyUnit(`lobby_guard_${i}`, 'GDA Guard', {});
+      group.scale.setScalar(0.9);
+      stdGroup.add(group);
+      return {
+        group,
+        radius: 9 + i * 1.5,
+        phase: (i / 3) * Math.PI * 2 + 0.7,
+        speed: (i % 2 === 0 ? 1 : -1) * 0.14,
+      };
+    });
+
+    // --- DROPSHIP TAKE-OFF from a landing pad, with blinking runway beacons ---
+    const padMat = getStdMat('#1E293B', { roughness: 0.9 });
+    const pad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.4, 3.4, 0.1, 32)), padMat);
+    pad.position.set(-14, 0.06, 6);
+    stdGroup.add(pad);
+    const beaconMats = [0, 1, 2, 3].map(() => getStdMat('#EF4444', { emissive: '#DC2626', emissiveIntensity: 1 }));
+    [[-3.2, -3.2], [3.2, -3.2], [-3.2, 3.2], [3.2, 3.2]].forEach(([bx, bz], i) => {
+      const beacon = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.22, 8, 6)), beaconMats[i]);
+      beacon.position.set(-14 + bx, 0.4, 6 + bz);
+      stdGroup.add(beacon);
+    });
+    const takeoffShip = makeLobbyUnit('lobby_takeoff', 'GDA Dropship', {
+      isFlying: true,
+      isDropship: true,
+      size: 20,
+      airTargeting: true,
+    });
+    takeoffShip.scale.setScalar(1.1);
+    takeoffShip.visible = false;
+    stdGroup.add(takeoffShip);
+
+
     const padGroup = new THREE.Group();
     scene.add(padGroup);
     const padHitMeshes: THREE.Mesh[] = [];
@@ -582,6 +644,35 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
         if (r1) r1.rotation.x = -stride;
         if (l2) l2.rotation.x = -stride;
       }
+
+      // Walking guards: loop inside the courtyard with a leg stride and a slight bob.
+      for (const g of guards) {
+        const a = g.phase + elapsed * g.speed;
+        g.group.position.set(Math.cos(a) * g.radius, 0.1 + Math.abs(Math.sin(elapsed * 8 + g.phase)) * 0.05, Math.sin(a) * g.radius);
+        g.group.rotation.y = a + (g.speed > 0 ? Math.PI / 2 : -Math.PI / 2);
+        const stride = Math.sin(elapsed * 6 + g.phase) * 0.5;
+        const l1 = g.group.userData.legL1 as THREE.Object3D | undefined;
+        const r1 = g.group.userData.legR1 as THREE.Object3D | undefined;
+        if (l1) l1.rotation.x = stride;
+        if (r1) r1.rotation.x = -stride;
+      }
+
+      // Dropship: climbs off the pad, banks away, then is hidden until the next cycle (28s).
+      const cycle = (elapsed % 28) / 28;
+      if (cycle < 0.45) {
+        const k = cycle / 0.45;
+        takeoffShip.visible = true;
+        takeoffShip.position.set(-14 + k * 14, 0.6 + Math.pow(k, 1.6) * 9, 6 - k * 16);
+        takeoffShip.rotation.y = Math.atan2(16, 14);
+        takeoffShip.rotation.z = 0.12;
+      } else {
+        takeoffShip.visible = false;
+      }
+
+      // Runway beacons blink out of step with each other.
+      beaconMats.forEach((m, i) => {
+        m.emissiveIntensity = 0.2 + 1.6 * (0.5 + 0.5 * Math.sin(elapsed * 6 + i * 1.6));
+      });
 
       for (const p of jeepPatrols) {
         const a = p.phase + elapsed * p.speed;
