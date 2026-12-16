@@ -1363,8 +1363,14 @@ export function buildUnitMesh3D(unit: AlliedUnit): THREE.Group {
   }
 
   // 6) Articulated Allied Infantry (Workers, Loyal Guards, WW1 Soldiers, Trench Runners, Exosuits)
-  const legL = addPart(root, boxGeo(0.45 * s, 0.85 * s, 0.38 * s), darkMat, 0, 0.42 * s, -0.25 * s);
-  const legR = addPart(root, boxGeo(0.45 * s, 0.85 * s, 0.38 * s), darkMat, 0, 0.42 * s, 0.25 * s);
+  // Legs use a lightened tint of the unit colour so they read against the battlefield.
+  const legTint = new THREE.Color(unit.color).lerp(new THREE.Color('#0F172A'), 0.5);
+  const legMat = getStdMat(`#${legTint.getHexString()}`, { metalness: 0.4, roughness: 0.6 });
+  const legL = addPart(root, boxGeo(0.45 * s, 0.85 * s, 0.38 * s), legMat, 0, 0.42 * s, -0.25 * s);
+  const legR = addPart(root, boxGeo(0.45 * s, 0.85 * s, 0.38 * s), legMat, 0, 0.42 * s, 0.25 * s);
+  // Dark boots, parented to the legs so they swing with the walk cycle.
+  addPart(legL, boxGeo(0.5 * s, 0.2 * s, 0.44 * s), darkMat, 0, -0.42 * s, 0);
+  addPart(legR, boxGeo(0.5 * s, 0.2 * s, 0.44 * s), darkMat, 0, -0.42 * s, 0);
   root.userData.leftLeg = legL;
   root.userData.rightLeg = legR;
 
@@ -1377,6 +1383,9 @@ export function buildUnitMesh3D(unit: AlliedUnit): THREE.Group {
   addPart(torso, boxGeo(0.58 * s, 0.92 * s, 0.95 * s), hullMat, 0, 0.42 * s, 0);
   addPart(torso, boxGeo(0.62 * s, 0.62 * s, 0.62 * s), hullMat, 0, 1.18 * s, 0);
   addPart(torso, boxGeo(0.16 * s, 0.2 * s, 0.5 * s), glowMat, 0.3 * s, 1.2 * s, 0);
+  // Helmet and backpack give infantry a readable silhouette at a glance.
+  addPart(torso, boxGeo(0.7 * s, 0.24 * s, 0.72 * s), steelMat, 0, 1.4 * s, 0);
+  addPart(torso, boxGeo(0.36 * s, 0.7 * s, 0.6 * s), legMat, -0.45 * s, 0.45 * s, 0);
 
   const weaponPivot = new THREE.Group();
   weaponPivot.position.set(0.2 * s, 0.5 * s, 0);
