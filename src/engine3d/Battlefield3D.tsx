@@ -77,6 +77,7 @@ interface TowerEntry {
   lastShotTime: number;
   muzzleTimer: number;
   recoilVal: number;
+  popT: number;
   barrelSpinSpeed: number;
   leapTimer: number;
   pickFlip: number;
@@ -99,6 +100,20 @@ interface EnemyEntry {
   shadow?: THREE.Mesh;
   walkPhase: number;
   isFlashing: boolean;
+  lastAttackTimer: number;
+  lungeTimer: number;
+  dying?: { t: number; dur: number };
+}
+
+const LUNGE_DURATION = 0.22;
+const DEATH_DURATION = 0.55;
+const POP_DURATION = 0.4;
+
+/** Overshooting ease for tower pop-in: grows past full size, then settles. */
+function easeOutBack(p: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
 }
 
 interface EffectEntry {
@@ -327,6 +342,7 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
     const towerEntries = new Map<string, TowerEntry>();
     const unitEntries = new Map<string, UnitEntry>();
     const enemyEntries = new Map<string, EnemyEntry>();
+    const dyingEnemies: EnemyEntry[] = [];
     const mineMeshes = new Map<string, THREE.Mesh>();
     const projMeshes = new Map<string, THREE.Mesh>();
     const beamMeshes = new Map<string, THREE.Mesh>();
@@ -1066,6 +1082,7 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             if (entry.iceShell) dynamicGroup.remove(entry.iceShell);
           }
           const mesh = buildTowerMesh3D(def, t.topLevel, t.bottomLevel);
+          mesh.scale.setScalar(0.01);
           mesh.traverse((c) => {
             c.userData.towerUid = t.uid;
           });
@@ -1090,6 +1107,7 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             leapTimer: 0,
             pickFlip: 1,
             steamPuffTimer: 0,
+            popT: 0,
           };
           towerEntries.set(t.uid, entry);
         }
@@ -1097,6 +1115,11 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         const wx = simToWorldX(t.x);
         const wz = simToWorldZ(t.y);
         const groundY = getGroundY(s.map, t.x, t.y);
+        if (entry.popT < POP_DURATION) {
+          entry.popT += rawDt;
+          const p = Math.min(1, entry.popT / POP_DURATION);
+          entry.mesh.scale.setScalar(Math.max(0.01, easeOutBack(p)));
+        }
         const isAir = def.terrainType === 'Air';
         const windSway =
           def.id === 'scout_balloon'
@@ -1543,7 +1566,14 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             shadow.scale.setScalar(1.5);
             dynamicGroup.add(shadow);
           }
-          entry = { mesh, shadow, walkPhase: Math.random() * 6, isFlashing: false };
+          entry = {
+            mesh,
+            shadow,
+            walkPhase: Math.random() * 6,
+            isFlashing: false,
+            lastAttackTimer: e.attackTimer ?? 0,
+            lungeTimer: 0,
+          };
           enemyEntries.set(e.uid, entry);
         }
 
@@ -1559,6 +1589,13 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
 
         entry.mesh.position.set(ex, ey, ez);
         entry.mesh.rotation.y = -headingAngle;
+
+        // Attack lunge: the cooldown timer jumps up when an attack fires.
+        if (e.attackTimer > entry.lastAttackTimer + 0.01) entry.lungeTimer = LUNGE_DURATION;
+        entry.lastAttackTimer = e.attackTimer;
+        if (entry.lungeTimer > 0) entry.lungeTimer = Math.max(0, entry.lungeTimer - rawDt);
+        const lunge = entry.lungeTimer > 0 ? Math.sin((entry.lungeTimer / LUNGE_DURATION) * Math.PI) : 0;
+        entry.mesh.rotation.x = -lunge * 0.16;
 
         if (entry.shadow) {
           entry.shadow.position.set(ex, Math.max(0.08, groundY + 0.08), ez);
@@ -1595,11 +1632,27 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
       }
       for (const [uid, entry] of enemyEntries) {
         if (!activeEnemyIds.has(uid)) {
-          dynamicGroup.remove(entry.mesh);
-          const bMat = entry.mesh.userData.bodyMat as THREE.MeshStandardMaterial | undefined;
-          if (bMat) bMat.dispose();
+          // Keep the body on screen briefly: it topples and shrinks before it is removed.
           if (entry.shadow) dynamicGroup.remove(entry.shadow);
+          entry.dying = { t: 0, dur: DEATH_DURATION };
+          dyingEnemies.push(entry);
           enemyEntries.delete(uid);
+        }
+      }
+
+      // Update enemies that are dying: topple forward and shrink, then dispose.
+      for (let i = dyingEnemies.length - 1; i >= 0; i--) {
+        const d = dyingEnemies[i];
+        const dy = d.dying!;
+        dy.t += rawDt;
+        const p = Math.min(1, dy.t / dy.dur);
+        d.mesh.rotation.x = -p * 1.1;
+        d.mesh.scale.setScalar(Math.max(0.01, 1 - p * p));
+        if (p >= 1) {
+          dynamicGroup.remove(d.mesh);
+          const bMat = d.mesh.userData.bodyMat as THREE.MeshStandardMaterial | undefined;
+          if (bMat) bMat.dispose();
+          dyingEnemies.splice(i, 1);
         }
       }
 
