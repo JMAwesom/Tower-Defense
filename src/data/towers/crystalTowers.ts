@@ -242,12 +242,13 @@ export const CRYSTAL_TOWERS: TowerDefinition[] = [
       ignoreResistances: true,
       isContinuousBeam: true,
       beamRampMaxMult: 3.0,
+      pierceCount: 2, // Multi-Beam Splitter: 2 beams at start
     },
     topPath: [
       { level: 1, name: 'Focused Lens', cost: 2200, description: '+14 Beam tick DMG & +20 Range', damageAdd: 14, rangeAdd: 20 },
       { level: 2, name: 'Thermal Capacitor', cost: 4800, description: 'Ramps up to 4.5x DMG on sustained lock', damageAdd: 22, beamRampMaxMult: 4.5 },
       { level: 3, name: 'Crystal Array', cost: 11000, description: '+45 Tick DMG & +250 HP', damageAdd: 45, maxHpAdd: 250, beamRampMaxMult: 5.5 },
-      { level: 4, name: 'Hyper-Prism Core', cost: 24000, description: '+85 Tick DMG & 7.0x Boss Melt Ramp', damageAdd: 85, rangeAdd: 30, beamRampMaxMult: 7.0 },
+      { level: 4, name: 'Hyper-Prism Core', cost: 24000, description: '+85 Tick DMG & 7.0x Boss Melt Ramp, splits to 4 beams', damageAdd: 85, rangeAdd: 30, pierceCountAdd: 2, beamRampMaxMult: 7.0 },
       { level: 5, name: 'Solar Singularity', cost: 48000, description: '9.5x Ramp + Golden True Damage + Overcharge', damageAdd: 165, maxHpAdd: 600, damageTypeOverride: 'Golden', beamRampMaxMult: 9.5, grantsAbility: { id: 'refractor_overcharge', name: 'Prism Overdrive', description: 'Doubles beam fire rate & damage for 7s.', cooldown: 28, duration: 7, effectType: 'overcharge', power: 2.0 } },
     ],
     bottomPath: [
