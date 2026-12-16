@@ -136,7 +136,8 @@ interface HazardEntry {
     | 'shrapnel_zone'
     | 'radiation_cloud'
     | 'time_haste'
-    | 'time_slow';
+    | 'time_slow'
+    | 'oil_spill';
 }
 
 interface TinyParticle {
@@ -1770,6 +1771,8 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
               ? '#FACC15'
               : hz.kind === 'time_slow'
               ? '#22D3EE'
+              : hz.kind === 'oil_spill'
+              ? '#64748B'
               : '#A855F7';
           const discColor =
             hz.kind === 'patrol_circle'
@@ -1784,6 +1787,8 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
               ? '#EAB308'
               : hz.kind === 'time_slow'
               ? '#0891B2'
+              : hz.kind === 'oil_spill'
+              ? '#1E293B'
               : '#22C55E';
 
           const outerRing = new THREE.Mesh(

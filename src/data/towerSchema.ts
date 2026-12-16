@@ -279,6 +279,7 @@ export interface TowerBaseStats {
   spotterMark?: boolean; // Sniper: hits mark enemies, who take +10% damage
   deathBurstRadius?: number; // Phaser: overheat burst radius when a ramped beam kills its target
   deathBurstMult?: number; // Phaser: burst damage as a multiple of the beam tick
+  clusterBomblets?: number; // MLRS: sub-munitions scattered around each rocket impact
   antiHealDuration?: number;
   debuffResistPct?: number;
   flyerDamageMult?: number;

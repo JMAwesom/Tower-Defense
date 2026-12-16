@@ -423,7 +423,8 @@ export const EVENT_TOWERS: TowerDefinition[] = [
     placementCost: 3200,
     placementLimit: 4,
     terrainType: 'Land',
-    baseStats: { damage: 85, fireRate: 0.85, range: 340, maxHp: 650, damageType: 'Explosive', splashRadius: 55, burstCount: 2, airTargeting: true },
+    baseStats: {
+      clusterBomblets: 4, damage: 85, fireRate: 0.85, range: 340, maxHp: 650, damageType: 'Explosive', splashRadius: 55, burstCount: 2, airTargeting: true },
     topPath: [
       { level: 1, name: '6-Tube Pod', cost: 1600, description: '+1 Rocket per burst & +40 Damage', burstCountAdd: 1, damageAdd: 40 },
       { level: 2, name: 'Homing Seekers', cost: 3600, description: '+80 Range & Stealth radar', rangeAdd: 80, stealthDetection: true, damageAdd: 65 },
