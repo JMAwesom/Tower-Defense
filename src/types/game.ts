@@ -278,6 +278,7 @@ export interface ActiveEnemy {
   revealedTimer: number;
   tauntTimer?: number; // Scarecrow taunt: enemy prioritises tauntTowerUid while > 0
   tauntTowerUid?: string;
+  markTimer?: number; // Sniper Spotter Mark: takes +10% damage while > 0
   hitFlashTimer?: number;
   antiHealTimer?: number;
   attackSlowPct?: number;

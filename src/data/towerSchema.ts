@@ -275,6 +275,10 @@ export interface TowerBaseStats {
   autoRebuildTime?: number; // seconds (Sentry, XWM Turret)
   tauntPriority?: number; // Scarecrow decoy priority
   damageReductionPct?: number; // fraction of incoming damage ignored (Scarecrow straw armour, 0.4)
+  linePierce?: number; // Railgunner: enemies struck along the firing line per shot
+  spotterMark?: boolean; // Sniper: hits mark enemies, who take +10% damage
+  deathBurstRadius?: number; // Phaser: overheat burst radius when a ramped beam kills its target
+  deathBurstMult?: number; // Phaser: burst damage as a multiple of the beam tick
   antiHealDuration?: number;
   debuffResistPct?: number;
   flyerDamageMult?: number;

@@ -14,7 +14,7 @@ export const CUSTOM_TOWERS: TowerDefinition[] = [
     unlockCurrency: 'Tokens',
     unlockHint: 'Earn Custom Tokens by winning Maps (1–3) or Events (2).',
     placementCost: 2200,
-    placementLimit: 4,
+    placementLimit: 2,
     terrainType: 'Land',
     baseStats: {
       damage: 0,

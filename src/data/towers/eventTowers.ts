@@ -510,6 +510,8 @@ export const EVENT_TOWERS: TowerDefinition[] = [
     terrainType: 'Land',
     isSinglePath: true,
     baseStats: {
+      deathBurstRadius: 120,
+      deathBurstMult: 2.5,
       damage: 26, fireRate: 10.0, range: 170, maxHp: 520, damageType: 'Laser',
       stealthDetection: true, airTargeting: true, ignoreResistances: true, isContinuousBeam: true, beamRampMaxMult: 3.5,
     },
