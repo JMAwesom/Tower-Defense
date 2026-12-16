@@ -1083,11 +1083,14 @@ export function buildTowerMesh3D(
 
     case 'decoy':
     default: {
-      addPart(root, cylGeo(1.1, 1.3, 0.35, 8), darkMetal, 0, 0.18, 0);
-      addPart(root, cylGeo(0.18, 0.22, 2.3, 6), getStdMat('#78350F'), 0, 1.3, 0);
-      addPart(root, boxGeo(0.32, 0.32, 2.1), getStdMat('#78350F'), 0, 1.95, 0);
-      addPart(root, boxGeo(0.75, 0.95, 0.75), accMat, 0, 2.45, 0);
-      root.userData.muzzleLocal = new THREE.Vector3(0, 2.4, 0);
+      // Generic twin-barrel turret on a plinth, used by any silhouette without its own model.
+      addPart(root, cylGeo(1.2, 1.4, 0.35, 8), darkMetal, 0, 0.18, 0);
+      addPart(root, cylGeo(0.8, 0.95, 0.7, 8), priMat, 0, 0.7, 0);
+      addPart(root, boxGeo(1.3, 0.5, 1.2), secMat, 0, 1.45, 0);
+      addPart(root, boxGeo(0.6, 0.4, 0.9), accMat, -0.35, 1.95, 0);
+      addPart(root, cylGeo(0.14, 0.16, 1.9, 6), darkMetal, 0.95, 1.6, -0.35, 0, 0, Math.PI / 2);
+      addPart(root, cylGeo(0.14, 0.16, 1.9, 6), darkMetal, 0.95, 1.6, 0.35, 0, 0, Math.PI / 2);
+      root.userData.muzzleLocal = new THREE.Vector3(1.95, 1.6, 0);
       break;
     }
   }
