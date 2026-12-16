@@ -41,6 +41,7 @@ import {
 import { TowerIcon } from './TowerIcon';
 import { MapPreview } from './MapPreview';
 import { TowerPortrait3D, PortraitPreview } from './TowerPortrait3D';
+import { MapPreview3D, trackLength } from './MapPreview3D';
 import { LobbyScene3D } from '../engine3d/LobbyScene3D';
 import { AudioPanel } from './AudioPanel';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -541,10 +542,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   );
                 })}
               </div>
-            </section>
-
-            {/* Right 5 Cols: Mode & Standard Loadout Summary */}
-            <section className="lg:col-span-5 space-y-6">
+              {/* Difficulty selector lives under the map list */}
               <div className="space-y-3 bg-[#0D1521]/88 p-4 rounded-lg border border-slate-800">
                 <h2 className="font-display text-2xl font-bold tracking-wide text-slate-100">
                   Operation Difficulty
@@ -574,6 +572,61 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                       </button>
                     );
                   })}
+                </div>
+              </div>
+            </section>
+
+            {/* Right 5 Cols: Mode & Standard Loadout Summary */}
+            <section className="lg:col-span-5 space-y-6">
+              {/* Map Profile for the selected theatre */}
+              <div className="space-y-4 bg-[#0D1521]/88 p-4 rounded-lg border border-slate-800">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h2 className="font-display text-2xl font-bold tracking-wide text-slate-100">Map Profile</h2>
+                  <span className="text-xs font-mono text-amber-400">{selectedMap.difficultyLabel}</span>
+                </div>
+
+                <MapPreview3D map={selectedMap} />
+
+                <div>
+                  <h3 className="font-display text-xl font-bold text-slate-100">{selectedMap.name}</h3>
+                  <p className="text-xs text-slate-300 leading-relaxed mt-1">{selectedMap.description}</p>
+                </div>
+
+                <dl className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="p-2.5 rounded bg-[#162030] border border-slate-800">
+                    <dt className="text-slate-400">Track length</dt>
+                    <dd className="font-mono text-slate-100 tabular-nums">{trackLength(selectedMap).toLocaleString()} units</dd>
+                  </div>
+                  <div className="p-2.5 rounded bg-[#162030] border border-slate-800">
+                    <dt className="text-slate-400">Lanes</dt>
+                    <dd className="font-mono text-slate-100 tabular-nums">{selectedMap.paths.length}</dd>
+                  </div>
+                  <div className="p-2.5 rounded bg-[#162030] border border-slate-800">
+                    <dt className="text-slate-400">Wave schedule</dt>
+                    <dd className="font-mono text-slate-100">
+                      {selectedMode.totalWaves > 0 ? `${selectedMode.totalWaves} waves · Bosses W25 & W30` : 'Infinite · Bosses W25+'}
+                    </dd>
+                  </div>
+                  <div className="p-2.5 rounded bg-[#162030] border border-slate-800">
+                    <dt className="text-slate-400">Rewards</dt>
+                    <dd className="font-mono text-slate-100 tabular-nums">
+                      {selectedMode.goldReward} Gold · {selectedMode.crystalReward} Crystals
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                  <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/40 text-sky-300">
+                    {selectedMap.zones.filter((z) => z.type === 'Naval').length} Naval
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-slate-500/15 border border-slate-500/40 text-slate-300">
+                    {selectedMap.zones.filter((z) => z.type === 'Cliff').length} Cliffs
+                  </span>
+                  {selectedMap.hasRailroad && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300">
+                      Railroad Tracks Available
+                    </span>
+                  )}
                 </div>
               </div>
 
