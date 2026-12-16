@@ -233,6 +233,34 @@ export class GameSimulation {
     this.wave += 1;
     this.phase = 'WAVE_ACTIVE';
     this.waveElapsed = 0;
+    // Oil Derrick: each wave leaves a slowing oil spill on the road nearest the rig.
+    for (const rig of this.towers) {
+      if (rig.defId !== 'oil_derrick' || rig.rebuildTimer > 0) continue;
+      this.hazardZones = this.hazardZones.filter((hz) => !(hz.ownerTowerUid === rig.uid && hz.kind === 'oil_spill'));
+      let best: { x: number; y: number } | null = null;
+      let bestD = Infinity;
+      for (const path of this.map.paths) {
+        for (const pt of path) {
+          const d = Math.hypot(pt.x - rig.x, pt.y - rig.y);
+          if (d < bestD) { bestD = d; best = pt; }
+        }
+      }
+      if (best) {
+        this.hazardZones.push({
+          uid: nextUid('hz'),
+          kind: 'oil_spill',
+          x: best.x,
+          y: best.y,
+          radius: 70,
+          life: 25,
+          maxLife: 25,
+          damagePerSec: 0,
+          slowPct: 0.35,
+          resistanceStripPct: 0,
+          ownerTowerUid: rig.uid,
+        });
+      }
+    }
 
     if (this.eventId) {
       this.currentWaveDef = generateEventWave(
@@ -3577,12 +3605,10 @@ export class GameSimulation {
         let orbitRad = 95;
 
         if (u.unitRole === 'ac130') {
-          orbitRad = u.orbitRadius ?? 215;
-          if (this.enemies.length > 0) {
-            const p = this.pickGlobalPriorityEnemy() ?? this.enemies[0];
-            orbitCx = ARENA_WIDTH * 0.5 * 0.55 + p.x * 0.45;
-            orbitCy = ARENA_HEIGHT * 0.5 * 0.55 + p.y * 0.45;
-          }
+          // Map-wide orbit: circles the whole arena, never tightly around the tower or ground units.
+          orbitCx = ARENA_WIDTH * 0.5;
+          orbitCy = ARENA_HEIGHT * 0.5;
+          orbitRad = Math.min(ARENA_WIDTH, ARENA_HEIGHT) * 0.5;
         } else if (u.unitRole === 'vtol') {
           if (u.huntBoss) {
             const bossOrStrongest = this.pickGlobalPriorityEnemy();
@@ -4282,6 +4308,24 @@ export class GameSimulation {
         resistanceStripPct: Math.max(0.35, p.resistanceStripPct ?? 0),
         ownerTowerUid: owner?.uid ?? 'env',
       });
+    }
+    // MLRS cluster bomblets: sub-munitions land on a ring around the impact, spreading damage along the road.
+    const bomblets = owner ? getTowerById(owner.defId)?.baseStats.clusterBomblets ?? 0 : 0;
+    if (bomblets > 0 && p.splashRadius > 0) {
+      for (let i = 0; i < bomblets; i++) {
+        const ang = (i / bomblets) * Math.PI * 2;
+        const bx = p.targetX + Math.cos(ang) * 95;
+        const by = p.targetY + Math.sin(ang) * 95;
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - bx, e.y - by) <= 40 + e.radius) {
+            this.damageEnemy(e, Math.round(p.damage * 0.4), p.damageType, p.ignoreResistances, owner);
+          }
+        }
+        this.effects.push({
+          uid: nextUid('fx'), type: 'explosion', x: bx, y: by, radius: 40,
+          color: p.color, life: 0.2, maxLife: 0.2,
+        });
+      }
     }
     if (p.splashRadius > 0) {
       for (const e of this.enemies) {

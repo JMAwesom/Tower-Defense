@@ -455,7 +455,7 @@ export interface VisualEffect {
 
 export interface HazardZone {
   uid: string;
-  kind: 'patrol_circle' | 'debuff_zone' | 'slag_puddle' | 'shrapnel_zone' | 'radiation_cloud' | 'time_haste' | 'time_slow';
+  kind: 'patrol_circle' | 'debuff_zone' | 'slag_puddle' | 'shrapnel_zone' | 'radiation_cloud' | 'time_haste' | 'time_slow' | 'oil_spill';
   x: number;
   y: number;
   vx?: number;

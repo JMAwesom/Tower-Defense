@@ -194,7 +194,7 @@ export const CUSTOM_TOWERS: TowerDefinition[] = [
             maxActiveUnits: 1,
             isFlying: true,
             unitLayer: 'air',
-            flightAltitude: 13.5,
+            flightAltitude: 14,
             orbitRadius: 215,
             unitRole: 'ac130',
             color: '#FACC15',
