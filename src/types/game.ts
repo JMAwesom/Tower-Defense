@@ -376,6 +376,8 @@ export interface TrackMine {
   damageType: DamageType;
   ignoreResistances: boolean;
   color: string;
+  bonusCash: number;
+  bonusCashMinHits: number;
 }
 
 export interface Projectile {
