@@ -163,6 +163,13 @@ export interface PlacedTower {
   angle: number;
   fireCooldown: number;
   spawnTimer: number;
+  slotTimers?: Record<string, number>;
+  pendingUnitSpawns?: {
+    slot: string;
+    cfg: import('../data/towerSchema').UnitSpawnConfig;
+    delay: number;
+    countLeft: number;
+  }[];
   mineTimer: number;
   stunTimer: number;
   burnTimer: number;
@@ -294,6 +301,12 @@ export interface AlliedUnit {
   ignoreResistances: boolean;
   stunDuration: number;
   isFlying: boolean;
+  slotName?: string;
+  unitLayer?: 'ground' | 'air';
+  flightAltitude?: number;
+  orbitRadius?: number;
+  isKamikazeDrone?: boolean;
+  targetEnemyUid?: string;
   isTrain?: boolean;
   isMech?: boolean;
   isDropship?: boolean;
@@ -406,11 +419,14 @@ export interface VisualEffect {
     | 'nuclear_blast'
     | 'soul_nova'
     | 'temporal_rewind'
-    | 'solar_flare';
+    | 'solar_flare'
+    | 'naval_shell'
+    | 'stealth_pulse';
   x: number;
   y: number;
   x2?: number;
   y2?: number;
+  zHeight?: number;
   radius: number;
   color: string;
   life: number;
@@ -482,10 +498,12 @@ export type GraphicsQuality = 'high' | 'balanced' | 'mobile';
 export interface PlayerProgress {
   gold: number;
   crystals: number;
+  eventCoins: number;
   unlockedTowerIds: string[];
   loadout: string[]; // 6 tower IDs (Standard GDA)
   frostpunkLoadout: string[]; // 6 tower IDs (Frostpunk)
   completedEvents?: Record<string, { normal?: boolean; nightmare?: boolean }>;
+  frostpunkCleared?: boolean;
   sandboxMode: boolean;
   victories: number;
   bestEndlessWave: number;

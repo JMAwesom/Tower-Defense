@@ -129,13 +129,12 @@ export const EVENTS_LIST: EventDefinition[] = [
     totalWaves: 30,
     bossName: 'The Mega-Warboss',
     rewardTowerId: 'imperial_bastion',
-    bonusRewardTowerIds: ['astartes_strike_beacon'],
     description:
       'Scorched Hive Sector trenches under Ork siege. Hold the Vox-Relay spine while Greenskin stompas and fighta-bommas batter the Imperial lines.',
     mechanicBullets: [
       'Ork Boyz and Squigs swarm the trench in early waves; Stompas join from wave 8 and Fighta-Bommas dive in from wave 14.',
       'Cliff bastions give +15% range for towers placed on them; the Acid Sump blocks placement on the Naval basin.',
-      'Wave 25 Sub-Boss Deff Dread & Wave 30 Final Boss Mega-Warboss. Victory unlocks the Imperial Bastion and Astartes Strike Beacon.',
+      'Wave 25 Sub-Boss Deff Dread & Wave 30 Final Boss Mega-Warboss. Victory unlocks the Imperial Bastion and awards Event Coins.',
     ],
     accentColor: '#D4AF37',
     badgeColor: '#B91C1C',

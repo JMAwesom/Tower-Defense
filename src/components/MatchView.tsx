@@ -40,6 +40,7 @@ import { getEventById, getEventMapById } from '../data/eventsData';
 import { GameSimulation } from '../engine/simulation';
 import { Battlefield3D, TargetedAbilityRequest } from '../engine3d/Battlefield3D';
 import { musicManager, MusicManagerSnapshot } from '../audio/musicManager';
+import { soundEngine } from '../engine3d/soundEngine';
 import {
   EventDifficulty,
   EventId,
@@ -66,6 +67,7 @@ interface MatchViewProps {
     wave: number;
     goldEarned: number;
     crystalsEarned: number;
+    eventCoinsEarned?: number;
     eventId?: EventId;
     eventDifficulty?: EventDifficulty;
   }) => void;
@@ -137,10 +139,24 @@ export const MatchView: React.FC<MatchViewProps> = ({
   const selectedTowerUidRef = useRef<string | null>(null);
   selectedTowerUidRef.current = selectedTowerUid;
   const rewardClaimedRef = useRef(false);
+  const lastCountdownSecRef = useRef<number | null>(null);
 
   useEffect(() => {
     return musicManager.subscribe(() => setMusicSnap(musicManager.getSnapshot()));
   }, []);
+
+  // Subtle tactical sonar tick on the final 3 seconds of wave intermission
+  useEffect(() => {
+    if (hud.phase === 'PREPARING' && hud.wave > 0 && hud.intermissionTimer !== null && hud.gameSpeed > 0) {
+      const sec = Math.ceil(hud.intermissionTimer);
+      if (sec >= 1 && sec <= 3 && sec !== lastCountdownSecRef.current) {
+        lastCountdownSecRef.current = sec;
+        soundEngine.playCountdownTick(sec === 1);
+      }
+    } else {
+      lastCountdownSecRef.current = null;
+    }
+  }, [hud.phase, hud.wave, hud.intermissionTimer, hud.gameSpeed]);
 
   // Adaptive music state driver
   useEffect(() => {
@@ -184,11 +200,19 @@ export const MatchView: React.FC<MatchViewProps> = ({
           : isEndless
             ? nextHud.wave * eventCrystalReward
             : Math.round(eventCrystalReward * waveFraction * 0.35);
+        const eventCoinsEarned = activeEvent
+          ? isWin
+            ? eventDifficulty === 'nightmare'
+              ? 450
+              : 250
+            : nextHud.wave * (eventDifficulty === 'nightmare' ? 12 : 8)
+          : 0;
         onMatchEnd({
           victory: isWin,
           wave: nextHud.wave,
           goldEarned,
           crystalsEarned,
+          eventCoinsEarned,
           eventId: activeEvent?.id,
           eventDifficulty,
         });
@@ -321,6 +345,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
     : null;
   const selectedDef = selectedTower ? getTowerById(selectedTower.defId) ?? null : null;
   const selectedStats = selectedTower ? sim.getEffectiveTowerStats(selectedTower) : null;
+  const selectedSlotStates = selectedTower ? sim.getTowerSlotStates(selectedTower) : [];
 
   const renderPathColumn = (tower: PlacedTower, path: 'top' | 'bottom') => {
     const def = getTowerById(tower.defId)!;
@@ -808,7 +833,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
         {/* General Fallout Nuclear Target Warning */}
         {hud.nuclearTarget && (
-          <div className="pointer-events-auto px-4 py-1.5 rounded bg-rose-950/95 border-2 border-rose-400 text-xs font-mono font-bold text-rose-100 flex items-center gap-2 shadow-2xl">
+          <div className="pointer-events-auto animate-boss-warning px-4 py-1.5 rounded bg-rose-950/95 border-2 border-rose-400 text-xs font-mono font-bold text-rose-100 flex items-center gap-2 shadow-2xl">
             <AlertTriangle className="w-4 h-4 text-rose-300" />
             <span>
               MINI-NUKE LOCK ON TOWER CLUSTER — DETONATION IN {hud.nuclearTarget.countdown.toFixed(1)}s
@@ -838,7 +863,10 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
         {/* Boss Health Bar */}
         {hud.bossBar && (
-          <div className="w-[540px] max-w-[92vw] bg-[#120910] border-2 border-rose-500/80 rounded-md px-4 py-2 shadow-2xl">
+          <div
+            key={hud.bossBar.name}
+            className="animate-boss-bar-enter w-[540px] max-w-[92vw] bg-[#120910] border-2 border-rose-500/80 rounded-md px-4 py-2 shadow-2xl"
+          >
             <div className="flex items-center justify-between text-xs font-bold mb-1">
               <span className="text-rose-300 font-display text-base uppercase tracking-wider">
                 {hud.bossBar.name}
@@ -856,7 +884,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
               />
             </div>
             {hud.bossBar.channelText && (
-              <div className="mt-1.5 text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1.5">
+              <div className="mt-1.5 text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1.5 animate-boss-warning">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
                 {hud.bossBar.channelText}
               </div>
@@ -866,7 +894,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
         {/* Boss Strike Telegraph Warning */}
         {!hud.nuclearTarget && (hud.bossTelegraphs?.length ?? 0) > 0 && (
-          <div className="pointer-events-none px-3.5 py-1 rounded bg-rose-950/95 border border-rose-400/90 text-[11px] font-mono font-bold text-rose-100 flex items-center gap-2 shadow-xl animate-pulse">
+          <div className="pointer-events-none animate-boss-warning px-3.5 py-1 rounded bg-rose-950/95 border border-rose-400/90 text-[11px] font-mono font-bold text-rose-100 flex items-center gap-2 shadow-xl">
             <AlertTriangle className="w-3.5 h-3.5 text-rose-300" />
             <span>
               BOSS STRIKE TELEGRAPHED — IMPACT IN {hud.bossTelegraphs![0].countdown.toFixed(1)}s
@@ -876,25 +904,44 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
         {/* Prominent 5s Intermission Countdown Banner */}
         {hud.phase === 'PREPARING' && hud.wave > 0 && hud.intermissionTimer !== null && !targetingAbility && (
-          <div className="px-4 py-1 rounded bg-[#0C1929]/95 border border-sky-400/70 text-xs font-mono font-bold text-sky-200 tracking-wide shadow-lg flex items-center gap-2">
-            <Clock className="w-3.5 h-3.5 text-sky-400" />
+          <div
+            className={`animate-intermission-pulse px-4 py-1 rounded border text-xs font-mono font-bold tracking-wide shadow-lg flex items-center gap-2 transition-colors ${
+              hud.intermissionTimer <= 2.0
+                ? 'bg-[#171B26]/95 border-amber-400/80 text-amber-200'
+                : 'bg-[#0C1929]/95 border-sky-400/70 text-sky-200'
+            }`}
+          >
+            <Clock className={`w-3.5 h-3.5 ${hud.intermissionTimer <= 2.0 ? 'text-amber-400' : 'text-sky-400'}`} />
             <span>NEXT WAVE IN {hud.intermissionTimer.toFixed(1)}s</span>
           </div>
         )}
 
-        {/* Wave / Boss Arrival Banner */}
-        {hud.bannerMessage && !hud.bossBar && !targetingAbility && (
-          <div
-            key={hud.bannerMessage}
-            className={`px-4 py-1.5 rounded border text-xs font-bold tracking-wide shadow-xl transition-all ${
-              hud.bannerMessage.includes('BOSS')
-                ? 'bg-rose-950/95 border-rose-400 text-rose-100 uppercase'
-                : 'bg-[#0D1521]/95 border-amber-500/60 text-amber-300'
-            }`}
-          >
-            {hud.bannerMessage}
-          </div>
-        )}
+        {/* Wave Transition & Boss Arrival Banner */}
+        {hud.bannerMessage &&
+          !targetingAbility &&
+          (!hud.bossBar ||
+            hud.bannerMessage.includes('BOSS') ||
+            hud.bannerMessage.includes('WARNING') ||
+            hud.bannerMessage.includes('REWIND')) && (() => {
+            const isBossAlert =
+              hud.bannerMessage.includes('BOSS') ||
+              hud.bannerMessage.includes('WARNING') ||
+              hud.bannerMessage.includes('BLOOD ECLIPSE') ||
+              hud.bannerMessage.includes('REWIND');
+            return (
+              <div
+                key={hud.bannerMessage}
+                className={`px-4 py-1.5 rounded border text-xs font-bold tracking-wide shadow-xl flex items-center gap-2 ${
+                  isBossAlert
+                    ? 'animate-boss-warning bg-rose-950/95 border-rose-400 text-rose-100 uppercase'
+                    : 'animate-wave-banner bg-[#0D1521]/95 border-amber-500/60 text-amber-300'
+                }`}
+              >
+                {isBossAlert && <AlertTriangle className="w-3.5 h-3.5 text-rose-300 shrink-0" />}
+                <span>{hud.bannerMessage}</span>
+              </div>
+            );
+          })()}
       </div>
 
       {/* TOP-RIGHT COMPACT AUDIO MINI-WIDGET */}
@@ -1091,20 +1138,49 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
             {/* Stats Strip */}
             <div className="grid grid-cols-3 gap-1.5 px-2.5 py-1.5 rounded bg-[#0A1019] border border-slate-800 text-[10px] font-mono tabular-nums">
-              <div>
-                <span className="text-slate-500">DMG </span>
-                <span className="text-slate-200">{selectedStats.damage}</span>
-              </div>
-              <div>
-                <span className="text-slate-500">RNG </span>
-                <span className="text-slate-200">{selectedStats.range}</span>
-              </div>
-              <div>
-                <span className="text-slate-500">CD </span>
-                <span className="text-slate-200">
-                  {selectedStats.fireRate > 0 ? `${(1 / selectedStats.fireRate).toFixed(2)}s` : '-'}
-                </span>
-              </div>
+              {selectedStats.canTowerAttack === false ? (
+                <>
+                  <div>
+                    <span className="text-slate-500">ROLE </span>
+                    <span className="text-sky-300">{selectedDef.role.toUpperCase()}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">RNG </span>
+                    <span className="text-slate-200">
+                      {selectedStats.mapWideRange || selectedStats.range >= 999
+                        ? 'MAP-WIDE'
+                        : selectedStats.range}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">MODE </span>
+                    <span className="text-emerald-300">
+                      {selectedSlotStates.length > 0 ? `${selectedSlotStates.length} SLOT` : 'PASSIVE'}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <span className="text-slate-500">DMG </span>
+                    <span className="text-slate-200">{selectedStats.damage}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">RNG </span>
+                    <span className="text-slate-200">
+                      {selectedStats.mapWideRange || selectedStats.range >= 999
+                        ? 'MAP-WIDE'
+                        : selectedStats.range}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">CD </span>
+                    <span className="text-slate-200">
+                      {selectedStats.fireRate > 0 ? `${(1 / selectedStats.fireRate).toFixed(2)}s` : '-'}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Hangar 5-0 VTOL Mode Toggle */}
@@ -1126,31 +1202,35 @@ export const MatchView: React.FC<MatchViewProps> = ({
               </button>
             )}
 
-            {/* Spawner Live Interval Telemetry */}
-            {selectedStats.spawnsUnit && (
-              <div className="p-2 rounded bg-[#0A1019] border border-slate-800 text-[11px] space-y-0.5 tabular-nums">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-400">Deploys</span>
-                  <span className="font-semibold text-sky-300">
-                    {selectedStats.spawnsUnit.unitName} ({selectedStats.spawnsUnit.hp.toLocaleString()} HP)
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-400">Spawn Interval</span>
-                  <span className="font-mono text-emerald-400">
-                    {selectedStats.spawnCooldownReductionPct &&
-                    selectedStats.spawnCooldownReductionPct > 0 &&
-                    selectedStats.baseSpawnInterval ? (
-                      <>
-                        {selectedStats.baseSpawnInterval.toFixed(1)}s {'->'}{' '}
-                        {selectedStats.spawnsUnit.spawnInterval.toFixed(1)}s (-
-                        {Math.round(selectedStats.spawnCooldownReductionPct * 100)}%)
-                      </>
-                    ) : (
-                      `${selectedStats.spawnsUnit.spawnInterval.toFixed(1)}s`
-                    )}
-                  </span>
-                </div>
+            {/* Multi-Slot Spawner Live Interval Telemetry */}
+            {selectedSlotStates.length > 0 && (
+              <div className="p-2 rounded bg-[#0A1019] border border-slate-800 text-[11px] space-y-1.5 tabular-nums">
+                {selectedSlotStates.map((slot) => (
+                  <div
+                    key={slot.slot}
+                    className="flex items-center justify-between gap-2 border-b last:border-b-0 border-slate-800/70 pb-1 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sky-300 truncate flex items-center gap-1">
+                        <span>{slot.unitName}</span>
+                        {slot.countPerSpawn && slot.countPerSpawn > 1 && (
+                          <span className="text-[10px] font-mono text-amber-300">×{slot.countPerSpawn}</span>
+                        )}
+                        {slot.isTrain && (
+                          <span className="px-1 rounded bg-amber-500/20 text-amber-300 text-[9px] font-mono">
+                            TRAIN
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400">
+                        Active {slot.active}/{slot.maxActive} · Every {slot.interval.toFixed(0)}s
+                      </div>
+                    </div>
+                    <span className="font-mono text-xs font-bold text-emerald-400 shrink-0">
+                      {slot.remaining.toFixed(1)}s
+                    </span>
+                  </div>
+                ))}
               </div>
             )}
 
@@ -1551,9 +1631,22 @@ export const MatchView: React.FC<MatchViewProps> = ({
               <div>
                 <div className="text-slate-400">Rewards Earned</div>
                 <div className="font-mono text-sm font-semibold text-sky-400">
-                  {hud.phase === 'VICTORY'
-                    ? `${eventGoldReward.toLocaleString()} Gold · ${eventCrystalReward} Crystals`
-                    : 'Partial Salvage'}
+                  {hud.phase === 'VICTORY' ? (
+                    <>
+                      {eventGoldReward.toLocaleString()} Gold · {eventCrystalReward} Crystals
+                      {activeEvent && (
+                        <span className="block text-purple-300">
+                          +{eventDifficulty === 'nightmare' ? 450 : 250} Event Coins
+                        </span>
+                      )}
+                    </>
+                  ) : activeEvent ? (
+                    <span className="text-purple-300">
+                      +{hud.wave * (eventDifficulty === 'nightmare' ? 12 : 8)} Event Coins Salvage
+                    </span>
+                  ) : (
+                    'Partial Salvage'
+                  )}
                 </div>
               </div>
             </div>

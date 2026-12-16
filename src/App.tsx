@@ -75,10 +75,12 @@ function createDefaultProgress(): PlayerProgress {
   return {
     gold: 1200,
     crystals: 100,
+    eventCoins: 0,
     unlockedTowerIds: starterUnlocked,
     loadout: ['ranger', 'shotgunner', 'farm', 'sniper', 'patrol_boat', 'tactical_ops_center'],
     frostpunkLoadout: [...DEFAULT_FROSTPUNK_LOADOUT],
     completedEvents: {},
+    frostpunkCleared: false,
     sandboxMode: false,
     victories: 0,
     bestEndlessWave: 0,
@@ -106,11 +108,24 @@ function sanitizeCompletedEvents(
 
 function sanitizeProgress(parsed: Partial<PlayerProgress>): PlayerProgress {
   const def = createDefaultProgress();
+  const completedEvents = sanitizeCompletedEvents(parsed.completedEvents);
+  const frostpunkCleared = Boolean(
+    parsed.frostpunkCleared ||
+      completedEvents.event_great_whiteout?.normal ||
+      completedEvents.event_great_whiteout?.nightmare
+  );
+  const sandboxMode = Boolean(parsed.sandboxMode);
   const validStdLoadout = Array.isArray(parsed.loadout)
     ? parsed.loadout
         .filter((id) => {
           const t = getTowerById(id);
-          return Boolean(t && (t.category !== 'Frostpunk' || t.id === 'dreadnought'));
+          return Boolean(
+            t &&
+              (t.category !== 'Frostpunk' ||
+                t.id === 'dreadnought' ||
+                frostpunkCleared ||
+                sandboxMode)
+          );
         })
         .slice(0, 6)
     : [];
@@ -147,13 +162,18 @@ function sanitizeProgress(parsed: Partial<PlayerProgress>): PlayerProgress {
       typeof parsed.crystals === 'number' && Number.isFinite(parsed.crystals)
         ? Math.max(0, parsed.crystals)
         : def.crystals,
+    eventCoins:
+      typeof parsed.eventCoins === 'number' && Number.isFinite(parsed.eventCoins)
+        ? Math.max(0, parsed.eventCoins)
+        : def.eventCoins,
     unlockedTowerIds: Array.isArray(parsed.unlockedTowerIds)
       ? Array.from(new Set([...def.unlockedTowerIds, ...parsed.unlockedTowerIds]))
       : def.unlockedTowerIds,
     loadout: paddedStd.length === 6 ? paddedStd : def.loadout,
     frostpunkLoadout: paddedFrost.length === 6 ? paddedFrost : def.frostpunkLoadout,
-    completedEvents: sanitizeCompletedEvents(parsed.completedEvents),
-    sandboxMode: Boolean(parsed.sandboxMode),
+    completedEvents,
+    frostpunkCleared,
+    sandboxMode,
     victories: typeof parsed.victories === 'number' ? Math.max(0, parsed.victories) : 0,
     bestEndlessWave:
       typeof parsed.bestEndlessWave === 'number' ? Math.max(0, parsed.bestEndlessWave) : 0,
@@ -255,6 +275,14 @@ export default function App() {
           unlockedTowerIds: [...prev.unlockedTowerIds, tower.id],
         };
       }
+      if (tower.unlockCurrency === 'EventCoins') {
+        if ((prev.eventCoins ?? 0) < tower.unlockCost) return prev;
+        return {
+          ...prev,
+          eventCoins: (prev.eventCoins ?? 0) - tower.unlockCost,
+          unlockedTowerIds: [...prev.unlockedTowerIds, tower.id],
+        };
+      }
       return {
         ...prev,
         unlockedTowerIds: [...prev.unlockedTowerIds, tower.id],
@@ -276,7 +304,15 @@ export default function App() {
         next[slotIndex] = towerId;
         return { ...prev, frostpunkLoadout: next };
       }
-      if (def.category === 'Frostpunk' && def.id !== 'dreadnought') return prev;
+      const canUseFrostInStd = Boolean(
+        prev.sandboxMode ||
+          prev.frostpunkCleared ||
+          prev.completedEvents?.event_great_whiteout?.normal ||
+          prev.completedEvents?.event_great_whiteout?.nightmare
+      );
+      if (def.category === 'Frostpunk' && def.id !== 'dreadnought' && !canUseFrostInStd) {
+        return prev;
+      }
       const next = [...prev.loadout];
       const existingIdx = next.indexOf(towerId);
       if (existingIdx !== -1 && existingIdx !== slotIndex) {
@@ -353,6 +389,7 @@ export default function App() {
       wave: number;
       goldEarned: number;
       crystalsEarned: number;
+      eventCoinsEarned?: number;
       eventId?: EventId;
       eventDifficulty?: EventDifficulty;
     }) => {
@@ -382,12 +419,21 @@ export default function App() {
           !result.eventId &&
           (activeMatchConfig.modeId === 'endless' || activeMatchConfig.modeId === 'frost_endless');
 
+        const unlockedFrostStandard = Boolean(
+          prev.frostpunkCleared ||
+            (result.victory &&
+              (activeMatchConfig.realm === 'frostpunk' ||
+                result.eventId === 'event_great_whiteout'))
+        );
+
         return {
           ...prev,
           gold: prev.gold + result.goldEarned,
           crystals: prev.crystals + result.crystalsEarned,
+          eventCoins: (prev.eventCoins ?? 0) + (result.eventCoinsEarned ?? 0),
           unlockedTowerIds: nextUnlocked,
           completedEvents: nextCompleted,
+          frostpunkCleared: unlockedFrostStandard,
           victories: prev.victories + (result.victory ? 1 : 0),
           bestEndlessWave: isEndlessRun
             ? Math.max(prev.bestEndlessWave, result.wave)
@@ -395,7 +441,7 @@ export default function App() {
         };
       });
     },
-    [activeMatchConfig.modeId]
+    [activeMatchConfig.modeId, activeMatchConfig.realm]
   );
 
   if (screen === 'match') {

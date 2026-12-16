@@ -55,7 +55,9 @@ export type AbilityEffectType =
   | 'barrage_lockdown'
   | 'raise_fallen'
   | 'solar_flare_shell'
-  | 'temporal_rewind';
+  | 'temporal_rewind'
+  | 'drone_swarm'
+  | 'warship_barrage';
 
 export interface AbilityDefinition {
   id: string;
@@ -94,6 +96,7 @@ export interface DropshipPayloadItem {
 }
 
 export interface UnitSpawnConfig {
+  slot?: string; // named slot key ('primary', 'infantry', 'vehicle', 'train', 'air', 'support', 'heavy', 'exosuit', etc.)
   unitName: string;
   hp: number;
   speed: number; // pixels per sec along track
@@ -106,8 +109,15 @@ export interface UnitSpawnConfig {
   airTargeting?: boolean;
   ignoreResistances?: boolean;
   spawnInterval: number; // seconds
+  initialDelay?: number; // optional initial spawn delay on placement
   maxActiveUnits: number;
+  countPerSpawn?: number; // spawns N units per trigger with staggered formation delay
+  staggerDelay?: number; // seconds between staggered formation spawns (default 0.3s)
+  unitLayer?: 'ground' | 'air'; // explicit altitude layer ('air' renders & moves in sky)
+  flightAltitude?: number; // sky height in 3D world units
+  orbitRadius?: number; // orbit circle radius in arena px (e.g. AC-130)
   isFlying?: boolean;
+  isKamikazeDrone?: boolean;
   isTrain?: boolean;
   isMech?: boolean;
   isDropship?: boolean;
@@ -121,12 +131,18 @@ export interface UnitSpawnConfig {
     | 'bomber'
     | 'awacs'
     | 'vtol'
+    | 'ac130'
     | 'dropship'
     | 'trooper'
     | 'rail_guardian'
     | 'riot_shield'
     | 'repair_drone'
-    | 'ironclad';
+    | 'ironclad'
+    | 'kamikaze_drone'
+    | 'train'
+    | 'mech'
+    | 'tank'
+    | 'infantry';
   dropshipPayload?: DropshipPayloadItem[];
   resistanceStripPct?: number;
   warmthRadius?: number;
@@ -187,6 +203,8 @@ export interface TowerBaseStats {
   range: number; // pixels in 1200x720 tactical arena
   maxHp: number;
   damageType: DamageType;
+  canTowerAttack?: boolean; // false for pure spawner/support buildings that do not directly shoot
+  mapWideRange?: boolean; // true for global Orbital/Satellite sniper lock
   splashRadius?: number;
   stealthDetection?: boolean;
   airTargeting?: boolean;
@@ -229,6 +247,7 @@ export interface TowerBaseStats {
   shrapnelZoneDuration?: number;
   buffAura?: BuffAuraConfig;
   spawnsUnit?: UnitSpawnConfig;
+  spawnSlots?: UnitSpawnConfig[];
   mineConfig?: MineConfig;
   weaponModes?: WeaponMode[];
 }
@@ -261,6 +280,8 @@ export interface UpgradeTier {
   bountyPerKillAdd?: number;
   reloadCashAdd?: number;
   damageTypeOverride?: DamageType;
+  canTowerAttackOverride?: boolean;
+  mapWideRange?: boolean;
   stealthDetection?: boolean;
   airTargeting?: boolean;
   ignoreResistances?: boolean;
@@ -280,6 +301,7 @@ export interface UpgradeTier {
   shrapnelZoneDurationAdd?: number;
   buffAuraOverride?: BuffAuraConfig;
   spawnsUnitOverride?: UnitSpawnConfig;
+  spawnSlotUpdates?: UnitSpawnConfig[];
   mineConfigOverride?: MineConfig;
   weaponModesOverride?: WeaponMode[];
   grantsAbility?: AbilityDefinition;
@@ -289,6 +311,7 @@ export type TowerSilhouette =
   | 'soldier'
   | 'heavy'
   | 'sniper'
+  | 'heavy_sniper'
   | 'turret'
   | 'dual_turret'
   | 'launcher'
@@ -322,7 +345,8 @@ export type TowerSilhouette =
   | 'quad_flak_walker'
   | 'soul_harbinger'
   | 'thermal_mortar'
-  | 'chrono_sentinel';
+  | 'chrono_sentinel'
+  | 'tactical_radar';
 
 export interface VisualConfig {
   silhouette: TowerSilhouette;
@@ -340,7 +364,7 @@ export interface TowerDefinition {
   role: TowerRole;
   description: string;
   unlockCost: number;
-  unlockCurrency: 'Gold' | 'Crystals' | 'Event';
+  unlockCurrency: 'Gold' | 'Crystals' | 'Event' | 'EventCoins';
   placementCost: number;
   placementLimit: number; // e.g., 4, 6, 8, 12, 99
   terrainType: TerrainType;
@@ -360,6 +384,8 @@ export interface ComputedTowerStats {
   range: number;
   maxHp: number;
   damageType: DamageType;
+  canTowerAttack: boolean;
+  mapWideRange: boolean;
   splashRadius: number;
   stealthDetection: boolean;
   airTargeting: boolean;
@@ -402,6 +428,8 @@ export interface ComputedTowerStats {
   shrapnelZoneDuration: number;
   buffAura?: BuffAuraConfig;
   spawnsUnit?: UnitSpawnConfig;
+  spawnSlots: UnitSpawnConfig[];
+  spawnSlotBaseIntervals: Record<string, number>;
   baseSpawnInterval?: number;
   spawnCooldownReductionPct?: number;
   mineConfig?: MineConfig;
@@ -426,12 +454,25 @@ export function computeTowerStats(
   bottomLevel: number
 ): ComputedTowerStats {
   const b = def.baseStats;
+  const slotMap = new Map<string, UnitSpawnConfig>();
+  if (b.spawnSlots && b.spawnSlots.length > 0) {
+    for (const s of b.spawnSlots) {
+      const key = s.slot ?? 'primary';
+      slotMap.set(key, { ...s, slot: key });
+    }
+  } else if (b.spawnsUnit) {
+    const key = b.spawnsUnit.slot ?? 'primary';
+    slotMap.set(key, { ...b.spawnsUnit, slot: key });
+  }
+
   const stats: ComputedTowerStats = {
     damage: b.damage,
     fireRate: b.fireRate,
-    range: b.range,
+    range: b.mapWideRange ? Math.max(b.range, 999) : b.range,
     maxHp: b.maxHp,
     damageType: b.damageType,
+    canTowerAttack: b.canTowerAttack !== false,
+    mapWideRange: Boolean(b.mapWideRange),
     splashRadius: b.splashRadius ?? 0,
     stealthDetection: Boolean(b.stealthDetection),
     airTargeting: Boolean(b.airTargeting),
@@ -473,8 +514,10 @@ export function computeTowerStats(
     parabolicSlagDuration: b.parabolicSlagDuration ?? 0,
     shrapnelZoneDuration: b.shrapnelZoneDuration ?? 0,
     buffAura: b.buffAura ? { ...b.buffAura } : undefined,
-    spawnsUnit: b.spawnsUnit ? { ...b.spawnsUnit } : undefined,
-    baseSpawnInterval: b.spawnsUnit ? b.spawnsUnit.spawnInterval : undefined,
+    spawnsUnit: undefined,
+    spawnSlots: [],
+    spawnSlotBaseIntervals: {},
+    baseSpawnInterval: undefined,
     spawnCooldownReductionPct: 0,
     mineConfig: b.mineConfig ? { ...b.mineConfig } : undefined,
     weaponModes: b.weaponModes ? b.weaponModes.map((m) => ({ ...m })) : undefined,
@@ -521,6 +564,11 @@ export function computeTowerStats(
     if (tier.parabolicSlagDurationAdd) stats.parabolicSlagDuration += tier.parabolicSlagDurationAdd;
     if (tier.shrapnelZoneDurationAdd) stats.shrapnelZoneDuration += tier.shrapnelZoneDurationAdd;
     if (tier.damageTypeOverride) stats.damageType = tier.damageTypeOverride;
+    if (tier.canTowerAttackOverride !== undefined) stats.canTowerAttack = tier.canTowerAttackOverride;
+    if (tier.mapWideRange) {
+      stats.mapWideRange = true;
+      stats.range = Math.max(stats.range, 999);
+    }
     if (tier.stealthDetection) stats.stealthDetection = true;
     if (tier.airTargeting) stats.airTargeting = true;
     if (tier.ignoreResistances) stats.ignoreResistances = true;
@@ -531,9 +579,15 @@ export function computeTowerStats(
     if (tier.buffAuraOverride) {
       stats.buffAura = { ...(stats.buffAura ?? {}), ...tier.buffAuraOverride };
     }
+    if (!suppressSpawnOverride && tier.spawnSlotUpdates) {
+      for (const upd of tier.spawnSlotUpdates) {
+        const key = upd.slot ?? 'primary';
+        slotMap.set(key, { ...upd, slot: key });
+      }
+    }
     if (!suppressSpawnOverride && tier.spawnsUnitOverride) {
-      stats.spawnsUnit = { ...tier.spawnsUnitOverride };
-      stats.baseSpawnInterval = tier.spawnsUnitOverride.spawnInterval;
+      const key = tier.spawnsUnitOverride.slot ?? 'primary';
+      slotMap.set(key, { ...tier.spawnsUnitOverride, slot: key });
     }
     if (tier.mineConfigOverride) {
       stats.mineConfig = { ...tier.mineConfigOverride };
@@ -556,17 +610,46 @@ export function computeTowerStats(
     }
   }
 
-  if (tocTopConverted && stats.spawnsUnit) {
-    const baseInterval = stats.baseSpawnInterval ?? stats.spawnsUnit.spawnInterval;
-    let reduction = 0;
+  if (tocTopConverted) {
+    slotMap.delete('exosuit');
+  }
+
+  const baseIntervals: Record<string, number> = {};
+  for (const [key, cfg] of slotMap.entries()) {
+    baseIntervals[key] = cfg.spawnInterval;
+  }
+  stats.spawnSlotBaseIntervals = baseIntervals;
+
+  let reduction = 0;
+  if (tocTopConverted && slotMap.size > 0) {
     if (bottomLevel === 1) reduction = 0.15;
     else if (bottomLevel >= 2) reduction = 0.35;
     stats.spawnCooldownReductionPct = reduction;
-    stats.baseSpawnInterval = baseInterval;
-    stats.spawnsUnit = {
-      ...stats.spawnsUnit,
-      spawnInterval: Number((baseInterval * (1 - reduction)).toFixed(2)),
-    };
+  }
+
+  const slots: UnitSpawnConfig[] = [];
+  for (const [key, cfg] of slotMap.entries()) {
+    const adjustedInterval =
+      reduction > 0 ? Number((cfg.spawnInterval * (1 - reduction)).toFixed(2)) : cfg.spawnInterval;
+    slots.push({
+      ...cfg,
+      slot: key,
+      spawnInterval: adjustedInterval,
+    });
+  }
+
+  stats.spawnSlots = slots;
+  if (slots.length > 0) {
+    stats.spawnsUnit = { ...slots[0] };
+    stats.baseSpawnInterval = baseIntervals[slots[0].slot ?? 'primary'] ?? slots[0].spawnInterval;
+  }
+
+  if (!stats.canTowerAttack) {
+    stats.damage = 0;
+    stats.fireRate = 0;
+  }
+  if (stats.mapWideRange) {
+    stats.range = Math.max(stats.range, 999);
   }
 
   return stats;

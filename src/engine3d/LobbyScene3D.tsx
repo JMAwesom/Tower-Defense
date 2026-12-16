@@ -4,8 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { getTowerById } from '../data/towers';
 import { GameRealm, GraphicsQuality } from '../types/game';
 import { getStdMat } from './coords';
-import { buildTowerMesh3D, buildUnitMesh3D } from './models3d';
-import { buildCoalGeneratorMesh, CoalGeneratorRig } from './terrain3d';
+import { buildTowerMesh3D } from './models3d';
 
 interface LobbyScene3DProps {
   realm: GameRealm;
@@ -20,13 +19,26 @@ type LobbyTabName = 'deploy' | 'events' | 'loadout' | 'armory' | 'audio' | 'sett
 
 // Camera framing for each lobby tab. The camera eases toward these each frame.
 const TAB_FRAMING: Record<LobbyTabName, { pos: THREE.Vector3; look: THREE.Vector3 }> = {
-  deploy: { pos: new THREE.Vector3(0, 7.6, 14.5), look: new THREE.Vector3(0, 1.4, -1.5) },
-  events: { pos: new THREE.Vector3(0, 10.5, 17), look: new THREE.Vector3(0, 1.0, -3) },
-  loadout: { pos: new THREE.Vector3(0, 5.2, 10.5), look: new THREE.Vector3(0, 1.6, -1.5) },
-  armory: { pos: new THREE.Vector3(-1.2, 3.4, 5.5), look: new THREE.Vector3(-0.6, 1.35, -2.0) },
-  audio: { pos: new THREE.Vector3(3.0, 6.5, 13.5), look: new THREE.Vector3(0, 1.5, -2.0) },
-  settings: { pos: new THREE.Vector3(0, 8.6, 12.5), look: new THREE.Vector3(0, 1.4, -2.0) },
+  deploy: { pos: new THREE.Vector3(0, 7.2, 14.2), look: new THREE.Vector3(0, 1.5, -2.2) },
+  events: { pos: new THREE.Vector3(0, 8.6, 15.2), look: new THREE.Vector3(0, 1.4, -3.5) },
+  loadout: { pos: new THREE.Vector3(0, 5.2, 10.6), look: new THREE.Vector3(0, 1.6, -1.6) },
+  armory: { pos: new THREE.Vector3(-1.2, 3.4, 5.6), look: new THREE.Vector3(-0.9, 1.35, -0.4) },
+  audio: { pos: new THREE.Vector3(2.8, 6.2, 13.4), look: new THREE.Vector3(0, 1.5, -2.4) },
+  settings: { pos: new THREE.Vector3(0, 8.2, 12.6), look: new THREE.Vector3(0, 1.4, -2.4) },
 };
+
+// Scratch colors for zero-allocation theme transitions
+const _targetHoloColor = new THREE.Color('#38BDF8');
+const _targetMapColor = new THREE.Color('#38BDF8');
+const _targetLightColor = new THREE.Color('#38BDF8');
+const _curHoloColor = new THREE.Color('#38BDF8');
+const _curMapColor = new THREE.Color('#38BDF8');
+const _curLightColor = new THREE.Color('#38BDF8');
+
+const COLOR_STD_CYAN = new THREE.Color('#38BDF8');
+const COLOR_FROST_AMBER = new THREE.Color('#F59E0B');
+const COLOR_FROST_ICE = new THREE.Color('#7DD3FC');
+const COLOR_EVENT_CRIMSON = new THREE.Color('#F43F5E');
 
 export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
   realm,
@@ -62,10 +74,14 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
     renderer.shadowMap.enabled = graphicsQuality !== 'mobile';
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.08;
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
+    const bunkerBackdrop = new THREE.Color('#070b12');
+    scene.background = bunkerBackdrop;
+    scene.fog = new THREE.FogExp2(0x070b12, 0.032);
+
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
@@ -74,10 +90,10 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
       42,
       (container.clientWidth || 1280) / Math.max(1, container.clientHeight || 720),
       0.2,
-      160
+      140
     );
-    camera.position.set(0, 7.6, 14.5);
-    camera.lookAt(0, 1.4, -1.5);
+    camera.position.set(0, 7.2, 14.2);
+    camera.lookAt(0, 1.5, -2.2);
 
     const localGeos: THREE.BufferGeometry[] = [];
     const localMats: THREE.Material[] = [];
@@ -90,332 +106,345 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
       return m;
     };
 
-    const hemi = new THREE.HemisphereLight('#93c5fd', '#0f172a', 0.85);
+    // --- BUNKER LIGHTING ---
+    const hemi = new THREE.HemisphereLight('#94a3b8', '#05070c', 0.52);
     scene.add(hemi);
-    const dirLight = new THREE.DirectionalLight('#fff1d6', 2.0);
-    dirLight.position.set(14, 22, 12);
+
+    const dirLight = new THREE.DirectionalLight('#dbeafe', 0.95);
+    dirLight.position.set(8, 16, 10);
     dirLight.castShadow = graphicsQuality !== 'mobile';
     dirLight.shadow.mapSize.set(1024, 1024);
     scene.add(dirLight);
 
-    // Environment Groups
-    const stdGroup = new THREE.Group();
-    const frostGroup = new THREE.Group();
-    scene.add(stdGroup);
-    scene.add(frostGroup);
+    // Overhead Command Spotlight focused cleanly on the War Table & flanking Commanders
+    const commandSpot = new THREE.SpotLight('#e2e8f0', 42, 34, Math.PI / 4.2, 0.55, 1.2);
+    commandSpot.position.set(0, 11.5, -3.5);
+    commandSpot.target.position.set(0, 1.1, -5.2);
+    if (graphicsQuality !== 'mobile') {
+      commandSpot.castShadow = true;
+      commandSpot.shadow.mapSize.set(1024, 1024);
+    }
+    scene.add(commandSpot);
+    scene.add(commandSpot.target);
 
-    // --- STANDARD TDX DUSK BRIEFING COURTYARD ---
-    const courtyardFloor = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(28, 30, 0.6, 32)),
-      getStdMat('#16202e', { roughness: 0.88, metalness: 0.15 })
-    );
-    courtyardFloor.position.y = -0.3;
-    courtyardFloor.receiveShadow = true;
-    stdGroup.add(courtyardFloor);
+    // Upward Hologram Table Glow Light (tints dynamically with active realm / events tab)
+    const tableGlowLight = new THREE.PointLight('#38BDF8', 4.6, 12, 1.6);
+    tableGlowLight.position.set(0, 2.0, -5.2);
+    scene.add(tableGlowLight);
 
-    // Helipad marking
-    const helipad = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(4.2, 4.4, 0.08, 28)),
-      getStdMat('#1e293b', { roughness: 0.8, metalness: 0.2 })
-    );
-    helipad.position.set(-5.8, 0.04, -7.2);
-    stdGroup.add(helipad);
-    const heliRing = new THREE.Mesh(
-      trackGeo(new THREE.RingGeometry(3.2, 3.55, 32)),
-      trackMat(new THREE.MeshBasicMaterial({ color: '#F59E0B', side: THREE.DoubleSide }))
-    );
-    heliRing.rotation.x = -Math.PI / 2;
-    heliRing.position.set(-5.8, 0.1, -7.2);
-    stdGroup.add(heliRing);
+    // --- COMMAND BUNKER / WAR ROOM ENVIRONMENT ---
+    const warRoomGroup = new THREE.Group();
+    scene.add(warRoomGroup);
 
-    // Rotating Radar Dish
-    const radarTower = new THREE.Group();
-    radarTower.position.set(6.5, 0, -8.2);
-    const rPylon = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.4, 0.65, 3.8, 8)),
-      getStdMat('#334155', { roughness: 0.55, metalness: 0.55 })
+    // Armored steel deck floor
+    const bunkerFloor = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(28, 30, 0.6, 36)),
+      getStdMat('#0b111c', { roughness: 0.82, metalness: 0.35 })
     );
-    rPylon.position.y = 1.9;
-    radarTower.add(rPylon);
-    const radarDishPivot = new THREE.Group();
-    radarDishPivot.position.y = 4.0;
-    const dish = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(1.6, 0.45, 0.6, 12)),
-      getStdMat('#94a3b8', { roughness: 0.35, metalness: 0.65 })
+    bunkerFloor.position.y = -0.3;
+    bunkerFloor.receiveShadow = true;
+    warRoomGroup.add(bunkerFloor);
+
+    // Octagonal command dais under War Table & Commanders
+    const commandDais = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(6.8, 7.35, 0.24, 8)),
+      getStdMat('#131d2d', { roughness: 0.6, metalness: 0.55 })
     );
-    dish.rotation.x = Math.PI * 0.34;
-    radarDishPivot.add(dish);
-    radarTower.add(radarDishPivot);
-    stdGroup.add(radarTower);
+    commandDais.position.set(0, 0.12, -5.2);
+    commandDais.receiveShadow = true;
+    warRoomGroup.add(commandDais);
 
-    // Glowing Command Hologram Table
-    const holoTable = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(2.0, 2.2, 0.9, 12)),
-      getStdMat('#0f172a', { roughness: 0.5, metalness: 0.5 })
+    // Dynamic accent materials for tabletop & bunker trim
+    const holoGridMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: '#38BDF8',
+        wireframe: true,
+        transparent: true,
+        opacity: 0.32,
+      })
     );
-    holoTable.position.set(0, 0.45, -7.5);
-    stdGroup.add(holoTable);
-    const holoRing = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(1.5, 0.08, 8, 28)),
-      trackMat(new THREE.MeshBasicMaterial({ color: '#38BDF8', transparent: true, opacity: 0.75 }))
+    const holoLineMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#38BDF8',
+        emissive: '#38BDF8',
+        emissiveIntensity: 1.45,
+        transparent: true,
+        opacity: 0.85,
+        roughness: 0.2,
+      })
     );
-    holoRing.rotation.x = Math.PI / 2;
-    holoRing.position.set(0, 1.5, -7.5);
-    stdGroup.add(holoRing);
-
-    // Background GDA Helicopter flyby
-    const flybyHeli = buildUnitMesh3D({
-      uid: 'lobby_flyby',
-      ownerTowerUid: 'lobby',
-      name: 'GDA Dropship',
-      x: 0,
-      y: 0,
-      hp: 100,
-      maxHp: 100,
-      speed: 50,
-      damage: 0,
-      fireRate: 1,
-      fireCooldown: 0,
-      range: 100,
-      splashRadius: 0,
-      damageType: 'Bullet',
-      stealthDetection: false,
-      airTargeting: true,
-      ignoreResistances: false,
-      stunDuration: 0,
-      isFlying: true,
-      isDropship: true,
-      pathIndex: 0,
-      waypointIndex: 0,
-      color: '#334155',
-      size: 20,
-      angle: 0,
-    });
-    flybyHeli.scale.setScalar(1.35);
-    stdGroup.add(flybyHeli);
-
-    // --- FROSTPUNK SNOWY GENERATOR CRATER HUB ---
-    const snowFloor = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(28, 30, 0.6, 32)),
-      getStdMat('#d9e6f4', { roughness: 0.92, metalness: 0.05 })
+    const holoRingMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#38BDF8',
+        emissive: '#38BDF8',
+        emissiveIntensity: 1.65,
+        transparent: true,
+        opacity: 0.82,
+        roughness: 0.18,
+      })
     );
-    snowFloor.position.y = -0.3;
-    snowFloor.receiveShadow = true;
-    frostGroup.add(snowFloor);
 
-    const generatorRig: CoalGeneratorRig = buildCoalGeneratorMesh(0, -8.5, localGeos, localMats);
-    generatorRig.root.scale.setScalar(1.25);
-    frostGroup.add(generatorRig.root);
+    // Recessed bunker bulkhead ribs & wall pillars in deep backdrop
+    const bulkheadMat = getStdMat('#111827', { roughness: 0.72, metalness: 0.62 });
+    const ribMat = getStdMat('#1e293b', { roughness: 0.55, metalness: 0.7 });
+    const wallRadius = 15.5;
+    for (let i = -3; i <= 3; i++) {
+      const ang = i * 0.24;
+      const px = Math.sin(ang) * wallRadius;
+      const pz = -3.0 - Math.cos(ang) * wallRadius * 0.82;
+      const pillar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.15, 9.5, 1.4)), bulkheadMat);
+      pillar.position.set(px, 4.75, pz);
+      pillar.rotation.y = -ang;
+      warRoomGroup.add(pillar);
 
-    // Warm Amber Coal-Tents
-    const tentPositions: [number, number, number][] = [
-      [-6.8, -6.5, 0.4],
-      [6.8, -6.2, -0.5],
-      [-8.5, -10.5, 0.9],
-      [8.4, -10.2, -0.8],
+      const brace = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.45, 7.5, 0.35)), ribMat);
+      brace.position.set(px * 0.96, 4.1, pz + 0.55);
+      brace.rotation.y = -ang;
+      warRoomGroup.add(brace);
+
+      const strip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 4.2, 0.14)), holoRingMat);
+      strip.position.set(px * 0.94, 4.0, pz + 0.75);
+      strip.rotation.y = -ang;
+      warRoomGroup.add(strip);
+    }
+
+    // Overhead steel gantry beam framing the Command War Room
+    const gantry = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(18, 0.7, 1.4)), bulkheadMat);
+    gantry.position.set(0, 9.4, -7.2);
+    warRoomGroup.add(gantry);
+
+    // --- TACTICAL 3D WAR TABLE ---
+    const warTableGroup = new THREE.Group();
+    warTableGroup.position.set(0, 0.24, -5.2);
+    warRoomGroup.add(warTableGroup);
+
+    const gunmetalMat = getStdMat('#1e293b', { roughness: 0.42, metalness: 0.72 });
+    const darkSteelMat = getStdMat('#0f172a', { roughness: 0.55, metalness: 0.68 });
+    const brassTrimMat = getStdMat('#b45309', { roughness: 0.35, metalness: 0.8 });
+
+    // Heavy pedestal + flared base
+    const tablePedestal = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.5, 0.72, 2.0)), darkSteelMat);
+    tablePedestal.position.y = 0.36;
+    tablePedestal.castShadow = true;
+    tablePedestal.receiveShadow = true;
+    warTableGroup.add(tablePedestal);
+
+    // Chamfered armored tabletop rim
+    const tableSlab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.9, 0.26, 3.05)), gunmetalMat);
+    tableSlab.position.y = 0.85;
+    tableSlab.castShadow = true;
+    tableSlab.receiveShadow = true;
+    warTableGroup.add(tableSlab);
+
+    // Corner chamfer bumpers + recessed dark glass map tray
+    const mapTray = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.35, 0.08, 2.52)), darkSteelMat);
+    mapTray.position.y = 0.98;
+    warTableGroup.add(mapTray);
+
+    const rimTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.55, 0.06, 2.72)), holoRingMat);
+    rimTrim.position.y = 0.96;
+    warTableGroup.add(rimTrim);
+
+    // Holographic Map & Route Grid projecting upward from the table
+    const holoMapGroup = new THREE.Group();
+    holoMapGroup.position.set(0, 1.1, 0);
+    warTableGroup.add(holoMapGroup);
+
+    const holoGrid = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.1, 2.3, 14, 8)), holoGridMat);
+    holoGrid.rotation.x = -Math.PI / 2;
+    holoMapGroup.add(holoGrid);
+
+    // Stylized holographic cliff plateaus & strategic structures
+    const plateauConfigs: [number, number, number, number, number, number][] = [
+      [-1.35, 0.18, -0.55, 0.75, 0.36, 0.65],
+      [0.25, 0.22, -0.62, 0.65, 0.44, 0.55],
+      [1.35, 0.16, 0.55, 0.7, 0.32, 0.6],
+      [-0.65, 0.14, 0.62, 0.55, 0.28, 0.5],
     ];
-    for (const [tx, tz, ry] of tentPositions) {
-      const tent = new THREE.Group();
-      tent.position.set(tx, 0, tz);
-      tent.rotation.y = ry;
-      const roof = new THREE.Mesh(
-        trackGeo(new THREE.ConeGeometry(1.5, 1.8, 5)),
-        getStdMat('#78350F', { roughness: 0.85, metalness: 0.08 })
-      );
-      roof.position.y = 0.9;
-      roof.castShadow = true;
-      tent.add(roof);
-      const glow = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.7, 0.65, 0.4)),
-        getStdMat('#F59E0B', { roughness: 0.3, metalness: 0.1, emissive: '#F97316', emissiveIntensity: 1.4 })
-      );
-      glow.position.set(0, 0.35, 0.65);
-      tent.add(glow);
-      frostGroup.add(tent);
+    for (const [hx, hy, hz, w, h, d] of plateauConfigs) {
+      const blk = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, d)), holoLineMat);
+      blk.position.set(hx, hy, hz);
+      holoMapGroup.add(blk);
     }
 
-    // Patrolling 4-Legged Automaton in Background Mist
-    const lobbyAutomaton = buildUnitMesh3D({
-      uid: 'lobby_auto',
-      ownerTowerUid: 'lobby',
-      name: 'Frostpunk Automaton',
-      x: 0,
-      y: 0,
-      hp: 4000,
-      maxHp: 4000,
-      speed: 40,
-      damage: 0,
-      fireRate: 1,
-      fireCooldown: 0,
-      range: 100,
-      splashRadius: 0,
-      damageType: 'Melee',
-      stealthDetection: true,
-      airTargeting: false,
-      ignoreResistances: true,
-      stunDuration: 0,
-      isFlying: false,
-      isAutomaton: true,
-      isFourLegged: true,
-      pathIndex: 0,
-      waypointIndex: 0,
-      color: '#D97706',
-      size: 22,
-      angle: 0,
-    });
-    lobbyAutomaton.scale.setScalar(1.3);
-    frostGroup.add(lobbyAutomaton);
-
-    // Lobby Falling Snow Particles
-    const snowCount = graphicsQuality === 'mobile' ? 140 : 320;
-    const snowPos = new Float32Array(snowCount * 3);
-    for (let i = 0; i < snowCount; i++) {
-      snowPos[i * 3] = (Math.random() - 0.5) * 32;
-      snowPos[i * 3 + 1] = Math.random() * 14;
-      snowPos[i * 3 + 2] = (Math.random() - 0.5) * 28 - 4;
-    }
-    const snowGeo = trackGeo(new THREE.BufferGeometry());
-    const snowAttr = new THREE.BufferAttribute(snowPos, 3);
-    snowGeo.setAttribute('position', snowAttr);
-    const snowMat = trackMat(
-      new THREE.PointsMaterial({ color: '#f8fafc', size: 0.16, transparent: true, opacity: 0.85 })
+    // Glowing holographic tactical lane / route segments across the tabletop
+    const routePts = [
+      new THREE.Vector3(-1.85, 0.12, 0.65),
+      new THREE.Vector3(-0.95, 0.12, 0.05),
+      new THREE.Vector3(-0.25, 0.12, -0.2),
+      new THREE.Vector3(0.75, 0.12, 0.35),
+      new THREE.Vector3(1.75, 0.12, -0.35),
+    ];
+    const routeCurve = new THREE.CatmullRomCurve3(routePts);
+    const routeTube = new THREE.Mesh(
+      trackGeo(new THREE.TubeGeometry(routeCurve, 28, 0.055, 6, false)),
+      holoRingMat
     );
-    const snowPoints = new THREE.Points(snowGeo, snowMat);
-    frostGroup.add(snowPoints);
+    holoMapGroup.add(routeTube);
 
-    // --- PATROL JEEPS (looping the courtyard perimeter) ---
-    const jeepBodyMat = getStdMat('#4D5A2E', { roughness: 0.8, metalness: 0.2 });
-    const jeepGlassMat = getStdMat('#38BDF8', { emissive: '#0EA5E9', emissiveIntensity: 0.6, transparent: true, opacity: 0.7 });
-    const jeepTireMat = getStdMat('#111827', { roughness: 0.95 });
-    const headlampMat = getStdMat('#FEF9C3', { emissive: '#FEF08A', emissiveIntensity: 1.5 });
-    const makeJeep = () => {
-      const g = new THREE.Group();
-      const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 0.5, 0.9)), jeepBodyMat);
-      body.position.y = 0.55;
-      g.add(body);
-      const cabin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.9, 0.45, 0.8)), jeepBodyMat);
-      cabin.position.set(-0.2, 1.0, 0);
-      g.add(cabin);
-      const windshield = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.35, 0.7)), jeepGlassMat);
-      windshield.position.set(0.25, 1.0, 0);
-      g.add(windshield);
-      for (const [wx, wz] of [[0.55, 0.5], [0.55, -0.5], [-0.55, 0.5], [-0.55, -0.5]]) {
-        const wheel = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.2, 10)), jeepTireMat);
-        wheel.rotation.x = Math.PI / 2;
-        wheel.position.set(wx, 0.26, wz);
-        g.add(wheel);
-      }
-      for (const hz of [0.3, -0.3]) {
-        const lamp = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.07, 8, 6)), headlampMat);
-        lamp.position.set(0.82, 0.6, hz);
-        g.add(lamp);
-      }
-      return g;
-    };
-    const jeepPatrols: { group: THREE.Group; radius: number; speed: number; phase: number }[] = [];
-    for (const [radius, speed, phase] of [[21, 0.11, 0], [23.5, -0.08, Math.PI]] as const) {
-      const group = makeJeep();
-      stdGroup.add(group);
-      jeepPatrols.push({ group, radius, speed, phase });
+    // Central rotating tactical hologram objective beacon & scan ring
+    const holoCore = new THREE.Group();
+    holoCore.position.set(0, 0.55, 0);
+    const holoDiamond = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.28, 0)), holoRingMat);
+    const holoScanRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.95, 0.03, 6, 32)), holoRingMat);
+    holoScanRing.rotation.x = Math.PI / 2;
+    holoCore.add(holoDiamond, holoScanRing);
+    holoMapGroup.add(holoCore);
+
+    // --- GROUNDED ARTICULATED 3D COMMANDER (LEFT) & FROSTPUNK CAPTAIN (RIGHT) ---
+    interface CharacterRig {
+      root: THREE.Group;
+      torso: THREE.Group;
+      head: THREE.Group;
+      armL: THREE.Group;
+      armR: THREE.Group;
     }
 
-    // --- SEARCHLIGHTS (sweeping beams at the courtyard perimeter) ---
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: '#FDE68A',
-      transparent: true,
-      opacity: 0.1,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-    });
-    localMats.push(beamMat);
-    const searchlights: { pivot: THREE.Group; head: THREE.Group; phase: number }[] = [];
-    for (const [angle, phase] of [[0.9 * Math.PI, 0], [-0.1 * Math.PI, 2.1]] as const) {
-      const pivot = new THREE.Group();
-      pivot.position.set(Math.cos(angle) * 22, 0, Math.sin(angle) * 22);
-      const mast = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.12, 0.2, 4.2, 6)),
-        getStdMat('#334155', { metalness: 0.5 })
-      );
-      mast.position.y = 2.1;
-      pivot.add(mast);
-      const head = new THREE.Group();
-      head.position.y = 4.3;
-      const lamp = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.35, 10, 8)), headlampMat);
-      head.add(lamp);
-      // Open cone with its apex at the lamp, extending 16 units upward.
-      const beam = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.6, 16, 18, 1, true)), beamMat);
-      beam.position.y = 8;
-      beam.rotation.x = Math.PI;
-      head.add(beam);
-      pivot.add(head);
-      stdGroup.add(pivot);
-      searchlights.push({ pivot, head, phase });
-    }
-
-    // --- WALKING GUARDS (patrolling inside the courtyard) ---
-    const makeLobbyUnit = (uid: string, name: string, extra: Partial<Parameters<typeof buildUnitMesh3D>[0]>) =>
-      buildUnitMesh3D({
-        uid,
-        ownerTowerUid: 'lobby',
-        name,
-        x: 0,
-        y: 0,
-        hp: 100,
-        maxHp: 100,
-        speed: 40,
-        damage: 0,
-        fireRate: 1,
-        fireCooldown: 0,
-        range: 60,
-        splashRadius: 0,
-        damageType: 'Bullet',
-        stealthDetection: false,
-        airTargeting: false,
-        ignoreResistances: false,
-        stunDuration: 0,
-        isFlying: false,
-        pathIndex: 0,
-        waypointIndex: 0,
-        color: '#334155',
-        size: 14,
-        angle: 0,
-        ...extra,
+    const buildCommanderCharacter = (variant: 'gda_commander' | 'frost_captain'): CharacterRig => {
+      const charRoot = new THREE.Group();
+      const isGda = variant === 'gda_commander';
+      const coatMat = getStdMat(isGda ? '#1e3a5f' : '#4a2c18', { roughness: 0.62, metalness: 0.28 });
+      const armorMat = getStdMat(isGda ? '#334155' : '#292524', { roughness: 0.48, metalness: 0.58 });
+      const trimMat = isGda ? getStdMat('#38bdf8', { emissive: '#0ea5e9', emissiveIntensity: 0.9 }) : brassTrimMat;
+      const visorMat = getStdMat(isGda ? '#38bdf8' : '#fbbf24', {
+        emissive: isGda ? '#38bdf8' : '#f59e0b',
+        emissiveIntensity: 1.35,
       });
-    const guards = [0, 1, 2].map((i) => {
-      const group = makeLobbyUnit(`lobby_guard_${i}`, 'GDA Guard', {});
-      group.scale.setScalar(0.9);
-      stdGroup.add(group);
-      return {
-        group,
-        radius: 9 + i * 1.5,
-        phase: (i / 3) * Math.PI * 2 + 0.7,
-        speed: (i % 2 === 0 ? 1 : -1) * 0.14,
-      };
-    });
+      const skinMat = getStdMat('#dcb496', { roughness: 0.72, metalness: 0.05 });
+      const bootMat = getStdMat('#0f172a', { roughness: 0.85, metalness: 0.25 });
+      const furMat = getStdMat('#e2e8f0', { roughness: 0.92, metalness: 0.02 });
 
-    // --- DROPSHIP TAKE-OFF from a landing pad, with blinking runway beacons ---
-    const padMat = getStdMat('#1E293B', { roughness: 0.9 });
-    const pad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.4, 3.4, 0.1, 32)), padMat);
-    pad.position.set(-14, 0.06, 6);
-    stdGroup.add(pad);
-    const beaconMats = [0, 1, 2, 3].map(() => getStdMat('#EF4444', { emissive: '#DC2626', emissiveIntensity: 1 }));
-    [[-3.2, -3.2], [3.2, -3.2], [-3.2, 3.2], [3.2, 3.2]].forEach(([bx, bz], i) => {
-      const beacon = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.22, 8, 6)), beaconMats[i]);
-      beacon.position.set(-14 + bx, 0.4, 6 + bz);
-      stdGroup.add(beacon);
-    });
-    const takeoffShip = makeLobbyUnit('lobby_takeoff', 'GDA Dropship', {
-      isFlying: true,
-      isDropship: true,
-      size: 20,
-      airTargeting: true,
-    });
-    takeoffShip.scale.setScalar(1.1);
-    takeoffShip.visible = false;
-    stdGroup.add(takeoffShip);
+      // Grounded legs + dark armored boots resting squarely on dais y=0
+      for (const lz of [-0.26, 0.26]) {
+        const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.88, 0.36)), armorMat);
+        leg.position.set(0, 0.44, lz);
+        leg.castShadow = true;
+        charRoot.add(leg);
+        const boot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.48, 0.2, 0.4)), bootMat);
+        boot.position.set(0.03, 0.1, lz);
+        boot.castShadow = true;
+        charRoot.add(boot);
+      }
 
+      // Articulated torso pivot
+      const torso = new THREE.Group();
+      torso.position.set(0, 0.88, 0);
+      charRoot.add(torso);
 
+      const chest = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.58, 0.92, 0.92)), coatMat);
+      chest.position.set(0, 0.46, 0);
+      chest.castShadow = true;
+      torso.add(chest);
+
+      // Tactical chest harness / Greatcoat sash
+      const harness = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.64, 0.64, 0.76)), armorMat);
+      harness.position.set(0.02, 0.5, 0);
+      torso.add(harness);
+
+      // Shoulder pads / Fur collar
+      if (isGda) {
+        for (const sz of [-0.62, 0.62]) {
+          const pad = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.54, 0.24, 0.32)), armorMat);
+          pad.position.set(0, 0.82, sz);
+          torso.add(pad);
+        }
+        // Shoulder comms antenna
+        const ant = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.025, 0.035, 0.65, 6)), trimMat);
+        ant.position.set(-0.22, 1.15, -0.58);
+        torso.add(ant);
+      } else {
+        const furCollar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.72, 0.24, 1.04)), furMat);
+        furCollar.position.set(0, 0.86, 0);
+        torso.add(furCollar);
+        for (const sz of [-0.56, 0.56]) {
+          const epaulet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.12, 0.28)), brassTrimMat);
+          epaulet.position.set(0, 0.96, sz);
+          torso.add(epaulet);
+        }
+      }
+
+      // Cape / trenchcoat tail behind torso
+      const cape = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 1.15, 0.88)), coatMat);
+      cape.position.set(-0.34, 0.25, 0);
+      cape.rotation.z = 0.12;
+      torso.add(cape);
+
+      // Head + Cap/Helmet + Visor
+      const head = new THREE.Group();
+      head.position.set(0, 0.95, 0);
+      torso.add(head);
+
+      const skull = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 0.58, 0.56)), skinMat);
+      skull.position.y = 0.29;
+      skull.castShadow = true;
+      head.add(skull);
+
+      const visor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.14, 0.48)), visorMat);
+      visor.position.set(0.26, 0.32, 0);
+      head.add(visor);
+
+      if (isGda) {
+        // Tactical GDA Beret / Commander Headset Cap
+        const beret = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.64, 0.22, 0.64)), armorMat);
+        beret.position.set(-0.02, 0.62, 0);
+        beret.rotation.z = -0.08;
+        head.add(beret);
+        const crest = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.14, 0.14)), trimMat);
+        crest.position.set(0.32, 0.62, 0.12);
+        head.add(crest);
+      } else {
+        // Victorian Frostpunk Officer Peaked Cap with Brass Badge
+        const capCrown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.24, 0.68)), coatMat);
+        capCrown.position.set(-0.02, 0.64, 0);
+        head.add(capCrown);
+        const capPeak = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.08, 0.62)), bootMat);
+        capPeak.position.set(0.28, 0.52, 0);
+        head.add(capPeak);
+        const badge = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.14, 0.16)), brassTrimMat);
+        badge.position.set(0.33, 0.64, 0);
+        head.add(badge);
+      }
+
+      // Left & Right Arms
+      const armL = new THREE.Group();
+      armL.position.set(0, 0.78, -0.62);
+      const meshL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.34, 0.78, 0.32)), coatMat);
+      meshL.position.y = -0.34;
+      meshL.castShadow = true;
+      armL.add(meshL);
+      torso.add(armL);
+
+      const armR = new THREE.Group();
+      armR.position.set(0, 0.78, 0.62);
+      const meshR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.34, 0.78, 0.32)), coatMat);
+      meshR.position.y = -0.34;
+      meshR.castShadow = true;
+      armR.add(meshR);
+      if (!isGda) {
+        // Officer brass-hilted baton / saber in hand
+        const baton = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 0.68, 6)), brassTrimMat);
+        baton.position.set(0.25, -0.68, 0);
+        baton.rotation.z = Math.PI / 2.2;
+        armR.add(baton);
+      }
+      torso.add(armR);
+
+      return { root: charRoot, torso, head, armL, armR };
+    };
+
+    const gdaCommander = buildCommanderCharacter('gda_commander');
+    gdaCommander.root.position.set(-2.95, 0.24, -5.2);
+    gdaCommander.root.rotation.y = 0.08;
+    gdaCommander.root.scale.setScalar(1.22);
+    warRoomGroup.add(gdaCommander.root);
+
+    const frostCaptain = buildCommanderCharacter('frost_captain');
+    frostCaptain.root.position.set(2.95, 0.24, -5.2);
+    frostCaptain.root.rotation.y = Math.PI - 0.08;
+    frostCaptain.root.scale.setScalar(1.22);
+    warRoomGroup.add(frostCaptain.root);
+
+    // --- 6 LOADOUT SHOWCASE PADS ---
     const padGroup = new THREE.Group();
     scene.add(padGroup);
     const padHitMeshes: THREE.Mesh[] = [];
@@ -502,7 +531,6 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
     const framePos = TAB_FRAMING.deploy.pos.clone();
     const frameLook = TAB_FRAMING.deploy.look.clone();
     let elapsed = 0;
-    let currentFogColor = new THREE.Color('#0B111A');
 
     const tick = (now: number) => {
       rafId = requestAnimationFrame(tick);
@@ -511,18 +539,42 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
       elapsed += dt;
 
       const activeRealm = realmRef.current;
-      const isFrost = activeRealm === 'frostpunk';
-      stdGroup.visible = !isFrost;
-      frostGroup.visible = isFrost;
-
-      const targetBg = new THREE.Color(isFrost ? '#111b29' : '#0b111a');
-      currentFogColor.lerp(targetBg, 0.08);
-      scene.background = currentFogColor;
-      scene.fog = new THREE.FogExp2(currentFogColor.getHex(), isFrost ? 0.036 : 0.025);
-
+      const activeTab = tabRef.current;
       const focusId = focusRef.current;
+
       padGroup.visible = !focusId;
       armoryGroup.visible = Boolean(focusId);
+
+      // Smoothly lerp War Table Hologram color accents:
+      // Events tab -> Event Crimson (#F43F5E)
+      // Frostpunk realm -> Warm Amber (#F59E0B) + Ice Blue (#7DD3FC)
+      // Standard realm -> GDA Cyan (#38BDF8)
+      if (activeTab === 'events') {
+        _targetHoloColor.copy(COLOR_EVENT_CRIMSON);
+        _targetMapColor.copy(COLOR_EVENT_CRIMSON);
+        _targetLightColor.copy(COLOR_EVENT_CRIMSON);
+      } else if (activeRealm === 'frostpunk') {
+        _targetHoloColor.copy(COLOR_FROST_AMBER);
+        _targetMapColor.copy(COLOR_FROST_ICE);
+        _targetLightColor.copy(COLOR_FROST_AMBER);
+      } else {
+        _targetHoloColor.copy(COLOR_STD_CYAN);
+        _targetMapColor.copy(COLOR_STD_CYAN);
+        _targetLightColor.copy(COLOR_STD_CYAN);
+      }
+
+      const colorAlpha = 1 - Math.exp(-dt * 4.5);
+      _curHoloColor.lerp(_targetHoloColor, colorAlpha);
+      _curMapColor.lerp(_targetMapColor, colorAlpha);
+      _curLightColor.lerp(_targetLightColor, colorAlpha);
+
+      holoRingMat.color.copy(_curHoloColor);
+      holoRingMat.emissive.copy(_curHoloColor);
+      holoLineMat.color.copy(_curMapColor);
+      holoLineMat.emissive.copy(_curMapColor);
+      holoGridMat.color.copy(_curMapColor);
+      tableGlowLight.color.copy(_curLightColor);
+      tableGlowLight.intensity = 4.4 + Math.sin(elapsed * 3.1) * 0.45;
 
       // Sync 6 Loadout Showcase Towers
       if (!focusId) {
@@ -582,115 +634,32 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
         }
       }
 
-      // Environment Animations
-      if (!isFrost) {
-        radarDishPivot.rotation.y = elapsed * 0.7;
-        holoRing.rotation.z = elapsed * 0.9;
-        holoRing.position.y = 1.45 + Math.sin(elapsed * 2) * 0.1;
+      // Hologram War Table & Commander / Captain dt-driven Animations
+      holoDiamond.rotation.y = elapsed * 1.1;
+      holoDiamond.position.y = Math.sin(elapsed * 2.2) * 0.08;
+      holoScanRing.rotation.z = -elapsed * 0.65;
+      holoMapGroup.position.y = 1.1 + Math.sin(elapsed * 1.6) * 0.03;
 
-        // Periodic Dropship Flyby
-        const flyAngle = elapsed * 0.35;
-        flybyHeli.position.set(Math.cos(flyAngle) * 16, 6.2 + Math.sin(elapsed * 1.4) * 0.3, -9 + Math.sin(flyAngle) * 6);
-        flybyHeli.rotation.y = -flyAngle + Math.PI / 2;
-        const nL = flybyHeli.userData.nacelleL as THREE.Object3D | undefined;
-        const nR = flybyHeli.userData.nacelleR as THREE.Object3D | undefined;
-        if (nL && nR) {
-          nL.rotation.x = 0.25;
-          nR.rotation.x = 0.25;
-        }
-        const rotor = flybyHeli.userData.rotorPivot as THREE.Object3D | undefined;
-        if (rotor) rotor.rotation.y += dt * 16;
-      } else {
-        // Generator Turbines & Embers
-        generatorRig.turbineRings.forEach((tr, idx) => {
-          tr.rotation.y += dt * (idx % 2 === 0 ? 1.8 : -2.4);
-        });
-        generatorRig.pointLight.intensity = 3.2 + Math.sin(elapsed * 6) * 0.5;
-        const eArr = generatorRig.emberPosAttr.array as Float32Array;
-        for (let i = 0; i < eArr.length / 3; i++) {
-          eArr[i * 3 + 1] += dt * (1.2 + (i % 4) * 0.3);
-          if (eArr[i * 3 + 1] > 7.5) {
-            eArr[i * 3] = generatorRig.emberBaseX + (Math.random() - 0.5) * 1.4;
-            eArr[i * 3 + 1] = 1.6;
-            eArr[i * 3 + 2] = generatorRig.emberBaseZ + (Math.random() - 0.5) * 1.4;
-          }
-        }
-        generatorRig.emberPosAttr.needsUpdate = true;
+      // GDA Commander idle breathing & tactical pointing gesture
+      gdaCommander.torso.position.y = 0.88 + Math.sin(elapsed * 1.9) * 0.02;
+      gdaCommander.torso.rotation.z = -0.06 + Math.sin(elapsed * 0.9) * 0.03;
+      gdaCommander.head.rotation.y = Math.sin(elapsed * 0.65) * 0.18;
+      gdaCommander.armR.rotation.z = 0.55 + Math.sin(elapsed * 1.45) * 0.18;
+      gdaCommander.armL.rotation.z = 0.15 + Math.cos(elapsed * 1.1) * 0.06;
 
-        // Snow Fall
-        const sArr = snowAttr.array as Float32Array;
-        for (let i = 0; i < snowCount; i++) {
-          sArr[i * 3 + 1] -= dt * 2.2;
-          sArr[i * 3] -= dt * 0.9;
-          if (sArr[i * 3 + 1] < 0) {
-            sArr[i * 3] = (Math.random() - 0.5) * 32;
-            sArr[i * 3 + 1] = 13.5;
-            sArr[i * 3 + 2] = (Math.random() - 0.5) * 28 - 4;
-          }
-        }
-        snowAttr.needsUpdate = true;
+      // Frostpunk Captain idle stance, cane rest & deliberate map scan
+      frostCaptain.torso.position.y = 0.88 + Math.sin(elapsed * 1.7 + 1.2) * 0.02;
+      frostCaptain.torso.rotation.z = -0.05 + Math.sin(elapsed * 0.8 + 0.9) * 0.025;
+      frostCaptain.head.rotation.y = Math.sin(elapsed * 0.58 + 1.5) * 0.16;
+      frostCaptain.armL.rotation.z = 0.48 + Math.sin(elapsed * 1.3 + 2.0) * 0.16;
+      frostCaptain.armR.rotation.z = 0.12 + Math.sin(elapsed * 0.9) * 0.05;
 
-        // Background Automaton Patrol
-        const autoAng = elapsed * 0.22;
-        lobbyAutomaton.position.set(Math.cos(autoAng) * 11, 0, -9 + Math.sin(autoAng) * 3.5);
-        lobbyAutomaton.rotation.y = -autoAng;
-        const l1 = lobbyAutomaton.userData.legL1 as THREE.Object3D | undefined;
-        const r1 = lobbyAutomaton.userData.legR1 as THREE.Object3D | undefined;
-        const l2 = lobbyAutomaton.userData.legL2 as THREE.Object3D | undefined;
-        const r2 = lobbyAutomaton.userData.legR2 as THREE.Object3D | undefined;
-        const stride = Math.sin(elapsed * 4.2) * 0.45;
-        if (l1) l1.rotation.x = stride;
-        if (r2) r2.rotation.x = stride;
-        if (r1) r1.rotation.x = -stride;
-        if (l2) l2.rotation.x = -stride;
-      }
-
-      // Walking guards: loop inside the courtyard with a leg stride and a slight bob.
-      for (const g of guards) {
-        const a = g.phase + elapsed * g.speed;
-        g.group.position.set(Math.cos(a) * g.radius, 0.1 + Math.abs(Math.sin(elapsed * 8 + g.phase)) * 0.05, Math.sin(a) * g.radius);
-        g.group.rotation.y = a + (g.speed > 0 ? Math.PI / 2 : -Math.PI / 2);
-        const stride = Math.sin(elapsed * 6 + g.phase) * 0.5;
-        const l1 = g.group.userData.legL1 as THREE.Object3D | undefined;
-        const r1 = g.group.userData.legR1 as THREE.Object3D | undefined;
-        if (l1) l1.rotation.x = stride;
-        if (r1) r1.rotation.x = -stride;
-      }
-
-      // Dropship: climbs off the pad, banks away, then is hidden until the next cycle (28s).
-      const cycle = (elapsed % 28) / 28;
-      if (cycle < 0.45) {
-        const k = cycle / 0.45;
-        takeoffShip.visible = true;
-        takeoffShip.position.set(-14 + k * 14, 0.6 + Math.pow(k, 1.6) * 9, 6 - k * 16);
-        takeoffShip.rotation.y = Math.atan2(16, 14);
-        takeoffShip.rotation.z = 0.12;
-      } else {
-        takeoffShip.visible = false;
-      }
-
-      // Runway beacons blink out of step with each other.
-      beaconMats.forEach((m, i) => {
-        m.emissiveIntensity = 0.2 + 1.6 * (0.5 + 0.5 * Math.sin(elapsed * 6 + i * 1.6));
-      });
-
-      for (const p of jeepPatrols) {
-        const a = p.phase + elapsed * p.speed;
-        p.group.position.set(Math.cos(a) * p.radius, 0, Math.sin(a) * p.radius);
-        // Face along the direction of travel around the loop.
-        p.group.rotation.y = a + (p.speed > 0 ? Math.PI / 2 : -Math.PI / 2);
-      }
-      for (const s of searchlights) {
-        s.pivot.rotation.y = Math.sin(elapsed * 0.2 + s.phase) * 0.9;
-        s.head.rotation.z = Math.sin(elapsed * 0.6 + s.phase) * 0.35;
-      }
-
-      // Ease toward the framing for the current tab (or the Armory focus), with a subtle sway.
-      const frame = focusId ? TAB_FRAMING.armory : TAB_FRAMING[tabRef.current] ?? TAB_FRAMING.deploy;
+      // Ease camera toward current tab framing with subtle command sway
+      const frame = focusId ? TAB_FRAMING.armory : TAB_FRAMING[activeTab] ?? TAB_FRAMING.deploy;
       const ease = 1 - Math.exp(-dt * 3);
       framePos.lerp(frame.pos, ease);
       frameLook.lerp(frame.look, ease);
-      camera.position.set(framePos.x + Math.sin(elapsed * 0.25) * 0.6, framePos.y, framePos.z);
+      camera.position.set(framePos.x + Math.sin(elapsed * 0.25) * 0.45, framePos.y, framePos.z);
       camera.lookAt(frameLook);
 
       renderer.render(scene, camera);

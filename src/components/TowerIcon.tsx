@@ -180,6 +180,22 @@ export const TowerIcon: React.FC<TowerIconProps> = ({ tower, size = 36, classNam
           <circle cx="20" cy="20" r="3.5" fill="#FFFFFF" />
         </>
       )}
+      {silhouette === 'tactical_radar' && (
+        <>
+          <path d="M12 31L20 19L28 31" stroke={secondaryColor} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M12 16C14 11 26 11 28 16" stroke={accentColor} strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M15 20C17 17 23 17 25 20" stroke="#34D399" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="20" cy="14" r="2.2" fill={accentColor} />
+        </>
+      )}
+      {silhouette === 'heavy_sniper' && (
+        <>
+          <circle cx="15" cy="21" r="6.5" fill={secondaryColor} />
+          <rect x="17" y="18" width="18" height="4.2" rx="1" fill={accentColor} />
+          <rect x="19" y="14.5" width="7" height="2.4" rx="0.8" fill="#E2E8F0" />
+          <circle cx="33" cy="20" r="2" fill="#F43F5E" />
+        </>
+      )}
 
       {(silhouette === 'soldier' ||
         silhouette === 'heavy' ||

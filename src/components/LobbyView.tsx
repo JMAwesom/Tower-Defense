@@ -109,9 +109,17 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
   const { isInstallable, isInstalled, isIOS, isOnline, swReady, promptInstall } = usePWAInstall();
 
+  const canBringFrostpunkInStandard = Boolean(
+    progress.sandboxMode ||
+      progress.frostpunkCleared ||
+      progress.completedEvents?.event_great_whiteout?.normal ||
+      progress.completedEvents?.event_great_whiteout?.nightmare
+  );
+
   const standardTowersWithRail = useMemo(() => {
-    const railUnit = FROSTPUNK_TOWERS.find((t) => t.id === 'dreadnought');
-    return railUnit ? [...TOWER_LIST, railUnit] : TOWER_LIST;
+    const existingIds = new Set(TOWER_LIST.map((t) => t.id));
+    const frostAdditions = FROSTPUNK_TOWERS.filter((t) => !existingIds.has(t.id));
+    return [...TOWER_LIST, ...frostAdditions];
   }, []);
 
   const isEditingFrostDeck =
@@ -135,15 +143,26 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
     return tower.unlockCost === 0 || progress.unlockedTowerIds.includes(tower.id);
   };
 
+  const isFrostLockedInStandard = (tower: TowerDefinition) =>
+    !isEditingFrostDeck &&
+    tower.category === 'Frostpunk' &&
+    tower.id !== 'dreadnought' &&
+    !canBringFrostpunkInStandard;
+
+  const canAffordUnlock = (tower: TowerDefinition) => {
+    if (tower.unlockCurrency === 'Gold') return progress.gold >= tower.unlockCost;
+    if (tower.unlockCurrency === 'Crystals') return progress.crystals >= tower.unlockCost;
+    if (tower.unlockCurrency === 'EventCoins') return (progress.eventCoins ?? 0) >= tower.unlockCost;
+    return false;
+  };
+
+  const formatCurrencyLabel = (c: TowerDefinition['unlockCurrency']) =>
+    c === 'EventCoins' ? 'Event Coins' : c;
+
   const filteredTowers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return rosterTowers.filter((t) => {
-      if (
-        !isEditingFrostDeck &&
-        categoryFilter !== 'All' &&
-        t.category !== categoryFilter &&
-        !(categoryFilter === 'Custom' && t.id === 'dreadnought')
-      ) {
+      if (!isEditingFrostDeck && categoryFilter !== 'All' && t.category !== categoryFilter) {
         return false;
       }
       if (roleFilter !== 'All' && t.role !== roleFilter) return false;
@@ -167,7 +186,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
   const categories: ('All' | TowerCategory)[] = isEditingFrostDeck
     ? ['All', 'Frostpunk']
-    : ['All', 'Gold', 'Crystal', 'Event', 'Custom'];
+    : ['All', 'Gold', 'Crystal', 'Event', 'Frostpunk', 'Custom'];
   const roles: ('All' | TowerRole)[] = [
     'All',
     'DPS',
@@ -330,6 +349,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             <div className="text-[11px] font-mono text-slate-300 tabular-nums text-right">
               <div className="text-amber-400">{rewards.gold.toLocaleString()} Gold</div>
               <div className="text-sky-400">{rewards.crystals} Crystals</div>
+              <div className="text-purple-300">+{diff === 'nightmare' ? 450 : 250} Event Coins</div>
             </div>
 
             <button
@@ -443,6 +463,13 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             <span className="text-slate-400">Crystals</span>
             <span className="font-mono font-semibold text-sky-400">
               {progress.crystals.toLocaleString()}
+            </span>
+          </div>
+          <span className="text-slate-700" aria-hidden="true">·</span>
+          <div className="flex items-center gap-2">
+            <span className="text-slate-400">Event Coins</span>
+            <span className="font-mono font-semibold text-purple-300">
+              {(progress.eventCoins ?? 0).toLocaleString()}
             </span>
           </div>
           <span className="text-slate-700" aria-hidden="true">·</span>
@@ -1051,7 +1078,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                         <p className="text-xs text-slate-400 line-clamp-2 leading-relaxed">
                           {tower.description}
                         </p>
-                        {(tower.terrainType === 'Railroad' || tower.usableInFrostpunk) && (
+                        {(tower.terrainType === 'Railroad' ||
+                          tower.usableInFrostpunk ||
+                          tower.category === 'Frostpunk') && (
                           <div className="mt-1.5 flex flex-wrap gap-1">
                             {tower.terrainType === 'Railroad' && (
                               <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-mono">
@@ -1063,6 +1092,21 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                                 Standard + Frostpunk
                               </span>
                             )}
+                            {!isEditingFrostDeck &&
+                              tower.category === 'Frostpunk' &&
+                              tower.id !== 'dreadnought' && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono ${
+                                    canBringFrostpunkInStandard
+                                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                      : 'bg-sky-500/15 border-sky-500/40 text-sky-300'
+                                  }`}
+                                >
+                                  {canBringFrostpunkInStandard
+                                    ? 'Frostpunk Unlocked'
+                                    : 'Clear Frostpunk to Deploy'}
+                                </span>
+                              )}
                           </div>
                         )}
                       </div>
@@ -1073,20 +1117,33 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                         </span>
 
                         {unlocked ? (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onEquipTower(activeSlotIndex, tower.id, deckRealm);
-                              setInspectedTowerId(tower.id);
-                            }}
-                            className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                              equippedIdx !== -1
-                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                                : 'bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-200'
-                            }`}
-                          >
-                            {equippedIdx !== -1 ? `Slot ${equippedIdx + 1}` : 'Equip'}
-                          </button>
+                          isFrostLockedInStandard(tower) ? (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveTab('events');
+                              }}
+                              className="px-2.5 py-1 rounded text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1"
+                            >
+                              <Lock className="w-3 h-3" />
+                              Clear Frostpunk
+                            </button>
+                          ) : (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onEquipTower(activeSlotIndex, tower.id, deckRealm);
+                                setInspectedTowerId(tower.id);
+                              }}
+                              className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                equippedIdx !== -1
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                  : 'bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-200'
+                              }`}
+                            >
+                              {equippedIdx !== -1 ? `Slot ${equippedIdx + 1}` : 'Equip'}
+                            </button>
+                          )
                         ) : tower.requiredEventId ? (
                           <button
                             onClick={(e) => {
@@ -1104,9 +1161,16 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                               e.stopPropagation();
                               onUnlockTower(tower);
                             }}
-                            className="px-2.5 py-1 rounded text-xs font-semibold bg-amber-500/15 hover:bg-amber-500 hover:text-slate-950 text-amber-300 border border-amber-500/40 transition-colors cursor-pointer whitespace-nowrap"
+                            disabled={!canAffordUnlock(tower)}
+                            className={`px-2.5 py-1 rounded text-xs font-semibold border transition-colors whitespace-nowrap ${
+                              canAffordUnlock(tower)
+                                ? tower.unlockCurrency === 'EventCoins'
+                                  ? 'bg-purple-500/20 hover:bg-purple-500 hover:text-white text-purple-200 border-purple-400/50 cursor-pointer'
+                                  : 'bg-amber-500/15 hover:bg-amber-500 hover:text-slate-950 text-amber-300 border-amber-500/40 cursor-pointer'
+                                : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
+                            }`}
                           >
-                            {tower.unlockCost} {tower.unlockCurrency}
+                            {tower.unlockCost} {formatCurrencyLabel(tower.unlockCurrency)}
                           </button>
                         )}
                       </div>
@@ -1158,13 +1222,23 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   </div>
 
                   {isTowerUnlocked(inspectedTower) ? (
-                    <button
-                      onClick={() => onEquipTower(activeSlotIndex, inspectedTower.id, deckRealm)}
-                      className="px-3.5 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold cursor-pointer shrink-0 flex items-center gap-1.5"
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                      Equip Slot {activeSlotIndex + 1}
-                    </button>
+                    isFrostLockedInStandard(inspectedTower) ? (
+                      <button
+                        onClick={() => setActiveTab('events')}
+                        className="px-3.5 py-1.5 rounded bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/60 text-sky-200 text-xs font-semibold cursor-pointer shrink-0 flex items-center gap-1.5"
+                      >
+                        <Snowflake className="w-3.5 h-3.5" />
+                        Clear Frostpunk to Deploy
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => onEquipTower(activeSlotIndex, inspectedTower.id, deckRealm)}
+                        className="px-3.5 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold cursor-pointer shrink-0 flex items-center gap-1.5"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        Equip Slot {activeSlotIndex + 1}
+                      </button>
+                    )
                   ) : inspectedTower.requiredEventId ? (
                     <button
                       onClick={() => setActiveTab('events')}
@@ -1176,16 +1250,25 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   ) : (
                     <button
                       onClick={() => onUnlockTower(inspectedTower)}
-                      className="px-3.5 py-1.5 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold cursor-pointer shrink-0 flex items-center gap-1.5"
+                      disabled={!canAffordUnlock(inspectedTower)}
+                      className={`px-3.5 py-1.5 rounded text-xs font-semibold shrink-0 flex items-center gap-1.5 ${
+                        canAffordUnlock(inspectedTower)
+                          ? inspectedTower.unlockCurrency === 'EventCoins'
+                            ? 'bg-purple-500 hover:bg-purple-400 text-white cursor-pointer'
+                            : 'bg-sky-500 hover:bg-sky-400 text-slate-950 cursor-pointer'
+                          : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                      }`}
                     >
                       <Unlock className="w-3.5 h-3.5" />
-                      Unlock ({inspectedTower.unlockCost} {inspectedTower.unlockCurrency})
+                      Unlock ({inspectedTower.unlockCost}{' '}
+                      {formatCurrencyLabel(inspectedTower.unlockCurrency)})
                     </button>
                   )}
                 </div>
 
                 {(inspectedTower.terrainType === 'Railroad' ||
                   inspectedTower.usableInFrostpunk ||
+                  inspectedTower.category === 'Frostpunk' ||
                   inspectedTower.requiredEventId) && (
                   <div className="flex flex-wrap gap-2 text-[11px] font-mono">
                     {inspectedTower.terrainType === 'Railroad' && (
@@ -1198,6 +1281,21 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                         Usable in Standard TDX &amp; Frostpunk
                       </span>
                     )}
+                    {!isEditingFrostDeck &&
+                      inspectedTower.category === 'Frostpunk' &&
+                      inspectedTower.id !== 'dreadnought' && (
+                        <span
+                          className={`px-2 py-0.5 rounded border ${
+                            canBringFrostpunkInStandard
+                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                              : 'bg-sky-500/15 border-sky-500/40 text-sky-300'
+                          }`}
+                        >
+                          {canBringFrostpunkInStandard
+                            ? 'Frostpunk Expedition Unit (Unlocked in Standard)'
+                            : 'Win any Frostpunk Chapter or Great Whiteout to deploy in Standard TDX'}
+                        </span>
+                      )}
                     {inspectedTower.requiredEventId && (
                       <span className="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/40 text-purple-300">
                         Event Reward: {getEventById(inspectedTower.requiredEventId)?.name ?? 'Event'}
@@ -1224,18 +1322,32 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                     <div className="font-mono font-semibold text-slate-200">{inspectedTower.placementLimit}</div>
                   </div>
                   <div>
-                    <div className="text-slate-400">Damage</div>
+                    <div className="text-slate-400">
+                      {inspectedTower.baseStats.canTowerAttack === false ? 'Attack Role' : 'Damage'}
+                    </div>
                     <div className="font-mono font-semibold text-slate-100">
-                      {inspectedTower.baseStats.damage} ({inspectedTower.baseStats.damageType})
+                      {inspectedTower.baseStats.canTowerAttack === false
+                        ? inspectedTower.baseStats.spawnsUnit || inspectedTower.baseStats.spawnSlots?.length
+                          ? 'Pure Spawner'
+                          : inspectedTower.role
+                        : `${inspectedTower.baseStats.damage} (${inspectedTower.baseStats.damageType})`}
                     </div>
                   </div>
                   <div>
                     <div className="text-slate-400">Fire Rate</div>
-                    <div className="font-mono font-semibold text-slate-100">{inspectedTower.baseStats.fireRate}/s</div>
+                    <div className="font-mono font-semibold text-slate-100">
+                      {inspectedTower.baseStats.canTowerAttack === false
+                        ? 'Passive'
+                        : `${inspectedTower.baseStats.fireRate}/s`}
+                    </div>
                   </div>
                   <div>
                     <div className="text-slate-400">Range</div>
-                    <div className="font-mono font-semibold text-slate-100">{inspectedTower.baseStats.range}</div>
+                    <div className="font-mono font-semibold text-slate-100">
+                      {inspectedTower.baseStats.mapWideRange || inspectedTower.baseStats.range >= 999
+                        ? 'Map-Wide'
+                        : inspectedTower.baseStats.range}
+                    </div>
                   </div>
                 </div>
 

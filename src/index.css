@@ -51,3 +51,92 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #3B4E6B;
 }
+
+@keyframes waveBannerInAndPulse {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  56% {
+    opacity: 0.94;
+    transform: translateY(0) scale(1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bossWarningPulse {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+  14% {
+    opacity: 1;
+    transform: translateY(0) scale(1.02);
+  }
+  38% {
+    opacity: 0.92;
+    transform: translateY(0) scale(1);
+  }
+  64% {
+    opacity: 1;
+    transform: translateY(0) scale(1.022);
+  }
+  100% {
+    opacity: 0.94;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes intermissionPulse {
+  0%, 100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.018);
+  }
+}
+
+@keyframes bossBarEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-wave-banner {
+  animation: waveBannerInAndPulse 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-boss-warning {
+  animation: bossWarningPulse 1.45s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-intermission-pulse {
+  animation: intermissionPulse 1.6s ease-in-out infinite;
+}
+
+.animate-boss-bar-enter {
+  animation: bossBarEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-wave-banner,
+  .animate-boss-warning,
+  .animate-intermission-pulse,
+  .animate-boss-bar-enter {
+    animation: none !important;
+  }
+}
