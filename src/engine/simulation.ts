@@ -2875,6 +2875,24 @@ export class GameSimulation {
           const tickDmg = Math.round(stats.damage * mult * soulBonus);
           this.damageEnemy(target, tickDmg, stats.damageType, stats.ignoreResistances, t);
           this.applyOnHitDebuffs(target, stats);
+          // Phaser overheat burst: a fully ramped beam that kills its target detonates.
+          const beamBase = getTowerById(t.defId)?.baseStats;
+          if (target.hp <= 0 && beamBase?.deathBurstRadius && t.beamRampTime >= 3.2) {
+            const burstRad = beamBase.deathBurstRadius;
+            for (const other of this.enemies) {
+              if (other.uid !== target.uid && Math.hypot(other.x - target.x, other.y - target.y) <= burstRad) {
+                this.damageEnemy(other, Math.round(tickDmg * (beamBase.deathBurstMult ?? 2)), stats.damageType, stats.ignoreResistances, t);
+                this.applyOnHitDebuffs(other, stats);
+              }
+            }
+            this.effects.push({
+              uid: nextUid('fx'), type: 'shockwave', x: target.x, y: target.y, radius: burstRad,
+              color: '#F97316', life: 0.35, maxLife: 0.35,
+            });
+            this.addFloatingText(target.x, target.y - 18, 'OVERHEAT BURST', '#FB923C');
+            t.beamTargetId = null;
+            t.beamRampTime = 0;
+          }
           // Chain siphon (Soul Harbinger 3-0+)
           if (stats.pierceCount > 1) {
             let chains = 0;
@@ -2937,7 +2955,10 @@ export class GameSimulation {
           shotDmg = Math.round(shotDmg * stats.flyerDamageMult);
         }
 
-        if (stats.isMelee) {
+        const linePierce = getTowerById(t.defId)?.baseStats.linePierce ?? 0;
+        if (linePierce > 0) {
+          this.fireRailLine(t, target, shotDmg, stats, linePierce);
+        } else if (stats.isMelee) {
           this.damageEnemy(target, shotDmg, stats.damageType, stats.ignoreResistances, t);
           this.applyOnHitDebuffs(target, stats);
           if (stats.splashRadius > 0) {
@@ -3757,6 +3778,7 @@ export class GameSimulation {
         e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
       }
       if (e.revealedTimer > 0) e.revealedTimer = Math.max(0, e.revealedTimer - dt);
+      if (e.markTimer && e.markTimer > 0) e.markTimer = Math.max(0, e.markTimer - dt);
       if (e.tauntTimer && e.tauntTimer > 0) {
         e.tauntTimer = Math.max(0, e.tauntTimer - dt);
         if (e.tauntTimer === 0) e.tauntTowerUid = undefined;
@@ -4491,6 +4513,40 @@ export class GameSimulation {
     }
   }
 
+  /** Railgunner: one shot strikes every enemy along the firing line, up to maxHits, nearest first. */
+  private fireRailLine(
+    t: PlacedTower,
+    target: ActiveEnemy,
+    dmg: number,
+    stats: ReturnType<typeof computeTowerStats>,
+    maxHits: number
+  ) {
+    const dx = target.x - t.x;
+    const dy = target.y - t.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const reach = stats.range + 40;
+    const hits = this.enemies
+      .map((e) => {
+        const rx = e.x - t.x;
+        const ry = e.y - t.y;
+        return { e, along: rx * ux + ry * uy, perp: Math.abs(rx * uy - ry * ux) };
+      })
+      .filter((h) => h.along >= 0 && h.along <= reach && h.perp <= 18 && h.e.hp > 0)
+      .sort((a, b) => a.along - b.along)
+      .slice(0, maxHits);
+    for (const h of hits) {
+      this.damageEnemy(h.e, dmg, stats.damageType, stats.ignoreResistances, t);
+      this.applyOnHitDebuffs(h.e, stats);
+    }
+    this.effects.push({
+      uid: nextUid('fx'), type: 'grapple', x: t.x, y: t.y, x2: t.x + ux * reach, y2: t.y + uy * reach,
+      radius: 2, color: '#7DD3FC', life: 0.18, maxLife: 0.18,
+    });
+    soundEngine.playShoot(false);
+  }
+
   private damageEnemy(
     e: ActiveEnemy,
     rawDmg: number,
@@ -4501,6 +4557,10 @@ export class GameSimulation {
     bountyPerKill = 0
   ) {
     if (e.hp <= 0) return;
+    if (owner && getTowerById(owner.defId)?.baseStats.spotterMark) {
+      e.markTimer = Math.max(e.markTimer ?? 0, 6);
+    }
+    if ((e.markTimer ?? 0) > 0) rawDmg = Math.round(rawDmg * 1.1);
 
     if (dmgType === 'Fire' || dmgType === 'Laser') {
       e.antiHealTimer = Math.max(e.antiHealTimer ?? 0, 2.5);

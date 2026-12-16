@@ -127,7 +127,8 @@ export const GOLD_TOWERS: TowerDefinition[] = [
     placementCost: 650,
     placementLimit: 8,
     terrainType: 'Land',
-    baseStats: { damage: 45, fireRate: 0.55, range: 260, maxHp: 210, damageType: 'Bullet', stealthDetection: true, airTargeting: true },
+    baseStats: {
+      spotterMark: true, damage: 45, fireRate: 0.55, range: 260, maxHp: 210, damageType: 'Bullet', stealthDetection: true, airTargeting: true },
     topPath: [
       { level: 1, name: 'Heavy Caliber', cost: 420, description: '+35 Damage & +30 Range', damageAdd: 35, rangeAdd: 30 },
       { level: 2, name: 'AP Rounds', cost: 1100, description: '+65 Damage & ignores armor', damageAdd: 65, ignoreResistances: true },
@@ -707,7 +708,8 @@ export const GOLD_TOWERS: TowerDefinition[] = [
     placementCost: 2600,
     placementLimit: 6,
     terrainType: 'Land',
-    baseStats: { damage: 220, fireRate: 0.45, range: 265, maxHp: 420, damageType: 'Laser', ignoreResistances: true, stealthDetection: true, airTargeting: true },
+    baseStats: {
+      linePierce: 5, damage: 220, fireRate: 0.45, range: 265, maxHp: 420, damageType: 'Laser', ignoreResistances: true, stealthDetection: true, airTargeting: true },
     topPath: [
       { level: 1, name: 'High-Voltage Rails', cost: 1300, description: '+140 Damage & +35 Range', damageAdd: 140, rangeAdd: 35 },
       { level: 2, name: 'Magnetic Accelerator', cost: 3100, description: '+280 Damage & 0.3s stun', damageAdd: 280, stunDurationAdd: 0.3 },
