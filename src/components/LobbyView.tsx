@@ -18,6 +18,8 @@ import {
   Sparkles,
   TrainFront,
   Shield,
+  Atom,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   FROSTPUNK_TOWERS,
@@ -44,9 +46,11 @@ import { TowerPortrait3D, PortraitPreview } from './TowerPortrait3D';
 import { MapPreview3D, trackLength } from './MapPreview3D';
 import { LobbyScene3D } from '../engine3d/LobbyScene3D';
 import { AudioPanel } from './AudioPanel';
+import { ResearchLab } from './ResearchLab';
+import { isWinEventSatisfied } from '../App';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
-type LobbyTab = 'deploy' | 'events' | 'loadout' | 'armory' | 'audio' | 'settings';
+type LobbyTab = 'deploy' | 'events' | 'loadout' | 'armory' | 'research' | 'audio' | 'settings';
 
 interface LobbyViewProps {
   progress: PlayerProgress;
@@ -58,6 +62,7 @@ interface LobbyViewProps {
   onSetGraphicsQuality: (q: GraphicsQuality) => void;
   onToggleTouchConfirm: () => void;
   onUnlockTower: (tower: TowerDefinition) => void;
+  onResearchPhase: (towerId: string) => void;
   onEquipTower: (slotIndex: number, towerId: string, deckRealm?: GameRealm) => void;
   onExportSave: () => void;
   onImportSave: (file: File) => Promise<boolean>;
@@ -76,6 +81,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   onSetGraphicsQuality,
   onToggleTouchConfirm,
   onUnlockTower,
+  onResearchPhase,
   onEquipTower,
   onExportSave,
   onImportSave,
@@ -103,6 +109,10 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
     event_great_whiteout: 'normal',
     event_paradox_protocol: 'normal',
     event_armageddon: 'normal',
+    event_division_part1: 'normal',
+    event_division_part2: 'normal',
+    event_santas_plea: 'normal',
+    event_summer_break: 'normal',
   });
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
@@ -111,9 +121,8 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
   const canBringFrostpunkInStandard = Boolean(
     progress.sandboxMode ||
-      progress.frostpunkCleared ||
-      progress.completedEvents?.event_great_whiteout?.normal ||
-      progress.completedEvents?.event_great_whiteout?.nightmare
+      progress.frostpunkChapter1Won ||
+      progress.frostpunkCleared
   );
 
   const standardTowersWithRail = useMemo(() => {
@@ -137,27 +146,44 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
   const isTowerUnlocked = (tower: TowerDefinition) => {
     if (progress.sandboxMode) return true;
-    if (tower.requiredEventId || tower.unlockCost < 0) {
-      return progress.unlockedTowerIds.includes(tower.id);
+    if (isEditingFrostDeck && tower.category === 'Frostpunk') return true;
+    if (tower.unlockType === 'research' && (progress.moResearch?.[tower.id] ?? 0) >= 3) {
+      return true;
     }
-    return tower.unlockCost === 0 || progress.unlockedTowerIds.includes(tower.id);
+    if (tower.unlockType === 'secret' && (progress.secretUnlockedIds ?? []).includes(tower.id)) {
+      return true;
+    }
+    return progress.unlockedTowerIds.includes(tower.id);
   };
+
+  const isPurchaseEventLocked = (tower: TowerDefinition) =>
+    !isWinEventSatisfied(progress, tower.requiredWinEventId);
 
   const isFrostLockedInStandard = (tower: TowerDefinition) =>
     !isEditingFrostDeck &&
     tower.category === 'Frostpunk' &&
-    tower.id !== 'dreadnought' &&
     !canBringFrostpunkInStandard;
 
   const canAffordUnlock = (tower: TowerDefinition) => {
+    if (isPurchaseEventLocked(tower)) return false;
+    if (tower.unlockCost < 0 || tower.unlockType === 'research' || tower.unlockType === 'secret') {
+      return false;
+    }
     if (tower.unlockCurrency === 'Gold') return progress.gold >= tower.unlockCost;
     if (tower.unlockCurrency === 'Crystals') return progress.crystals >= tower.unlockCost;
+    if (tower.unlockCurrency === 'Tokens') return (progress.customTokens ?? 0) >= tower.unlockCost;
     if (tower.unlockCurrency === 'EventCoins') return (progress.eventCoins ?? 0) >= tower.unlockCost;
     return false;
   };
 
   const formatCurrencyLabel = (c: TowerDefinition['unlockCurrency']) =>
-    c === 'EventCoins' ? 'Event Coins' : c;
+    c === 'EventCoins'
+      ? 'Event Coins'
+      : c === 'Tokens'
+        ? 'Tokens'
+        : c === 'MOCores'
+          ? 'MO Cores'
+          : c;
 
   const filteredTowers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -186,7 +212,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
   const categories: ('All' | TowerCategory)[] = isEditingFrostDeck
     ? ['All', 'Frostpunk']
-    : ['All', 'Gold', 'Crystal', 'Event', 'Frostpunk', 'Custom'];
+    : ['All', 'Gold', 'Crystal', 'Event', 'Frostpunk', 'Custom', 'MagnumOpus'];
   const roles: ('All' | TowerRole)[] = [
     'All',
     'DPS',
@@ -228,12 +254,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border ${
-                    ev.realm === 'frostpunk'
+                    ev.id === 'event_great_whiteout'
                       ? 'bg-sky-500/15 border-sky-500/40 text-sky-300'
                       : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
                   }`}
                 >
-                  {ev.realm === 'frostpunk' ? 'Frostpunk Deck' : 'Standard TDX Deck'}
+                  {ev.id === 'event_great_whiteout' ? 'Unified Main Deck (All Towers)' : 'Standard TDX Deck'}
                 </span>
                 {evMap?.hasRailroad && (
                   <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/15 border border-amber-500/40 text-amber-300 flex items-center gap-1">
@@ -282,6 +308,11 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                     <li key={i}>{b}</li>
                   ))}
                 </ul>
+                {ev.secretUnlockHint && (
+                  <div className="p-2 rounded bg-rose-950/40 border border-rose-500/40 text-[11px] font-mono text-rose-200">
+                    {ev.secretUnlockHint}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -349,7 +380,10 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             <div className="text-[11px] font-mono text-slate-300 tabular-nums text-right">
               <div className="text-amber-400">{rewards.gold.toLocaleString()} Gold</div>
               <div className="text-sky-400">{rewards.crystals} Crystals</div>
-              <div className="text-purple-300">+{diff === 'nightmare' ? 450 : 250} Event Coins</div>
+              <div className="text-purple-300">
+                +{(rewards.eventCoins ?? (diff === 'nightmare' ? 450 : 250)).toLocaleString()} Event Coins · +
+                {rewards.moCores ?? (diff === 'nightmare' ? 5 : 3)} MO Cores
+              </div>
             </div>
 
             <button
@@ -372,7 +406,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   };
 
   return (
-    <div className="relative min-h-screen text-slate-100 flex flex-col">
+    <div className="relative h-[100dvh] overflow-hidden text-slate-100 flex flex-col">
       {/* Live Interactive 3D Lobby Background */}
       <LobbyScene3D
         realm={sceneRealm}
@@ -388,19 +422,20 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         }}
       />
 
-      {/* Clean Single Top Header (No Duplicate Mode Switcher) */}
-      <header className="sticky top-0 z-30 bg-[#0D1521]/92 border-b border-slate-800/90 safe-pt safe-px px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+      {/* Clean Single Top Header */}
+      <header className="relative z-30 shrink-0 bg-[#0D1521]/92 border-b border-slate-800/90 safe-pt safe-px px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
         <span className="font-display text-2xl font-bold tracking-tight text-slate-100 whitespace-nowrap">
           GDA Tactical
         </span>
 
-        <nav className="flex items-center gap-4 sm:gap-6 text-sm font-medium overflow-x-auto">
+        <nav className="flex items-center gap-4 sm:gap-5 text-sm font-medium overflow-x-auto">
           {(
             [
               { id: 'deploy', label: 'Play' },
               { id: 'events', label: 'Events' },
               { id: 'loadout', label: 'Loadout' },
               { id: 'armory', label: 'Armory' },
+              { id: 'research', label: 'Research Lab' },
               { id: 'audio', label: 'Soundtrack' },
               { id: 'settings', label: 'Settings' },
             ] as { id: LobbyTab; label: string }[]
@@ -415,6 +450,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               }`}
             >
               {tab.id === 'events' && <Sparkles className="w-3.5 h-3.5" />}
+              {tab.id === 'research' && <Atom className="w-3.5 h-3.5 text-amber-400" />}
               {tab.label}
             </button>
           ))}
@@ -449,46 +485,60 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         </div>
       </header>
 
-      {/* Command Bar */}
-      <div className="relative z-20 bg-[#101927]/92 border-b border-slate-800/80 safe-px px-4 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-xs sm:text-sm tabular-nums">
-          <div className="flex items-center gap-2">
+      {/* Command Bar (All 5 Currencies) */}
+      <div className="relative z-20 shrink-0 bg-[#101927]/92 border-b border-slate-800/80 safe-px px-4 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs sm:text-sm tabular-nums">
+          <div className="flex items-center gap-1.5">
             <span className="text-slate-400">Gold</span>
             <span className="font-mono font-semibold text-amber-400">
               {progress.gold.toLocaleString()}
             </span>
           </div>
           <span className="text-slate-700" aria-hidden="true">·</span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <span className="text-slate-400">Crystals</span>
             <span className="font-mono font-semibold text-sky-400">
               {progress.crystals.toLocaleString()}
             </span>
           </div>
           <span className="text-slate-700" aria-hidden="true">·</span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-400">Tokens</span>
+            <span className="font-mono font-semibold text-cyan-300">
+              {(progress.customTokens ?? 0).toLocaleString()}
+            </span>
+          </div>
+          <span className="text-slate-700" aria-hidden="true">·</span>
+          <div className="flex items-center gap-1.5">
             <span className="text-slate-400">Event Coins</span>
             <span className="font-mono font-semibold text-purple-300">
               {(progress.eventCoins ?? 0).toLocaleString()}
             </span>
           </div>
           <span className="text-slate-700" aria-hidden="true">·</span>
-          <div className="flex items-center gap-2">
-            <span className="text-slate-400">{isEditingFrostDeck ? 'Frostpunk Roster' : 'Unlocked'}</span>
-            <span className="font-mono font-semibold text-slate-200">
-              {unlockedRosterCount} / {rosterTowers.length}
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-400">MO Cores</span>
+            <span className="font-mono font-semibold text-orange-300">
+              {(progress.moCores ?? 0).toLocaleString()}
             </span>
           </div>
           <span className="text-slate-700" aria-hidden="true">·</span>
-          <div className="flex items-center gap-2">
-            <span className="text-slate-400">Victories</span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-400">{isEditingFrostDeck ? 'Frostpunk' : 'Unlocked'}</span>
+            <span className="font-mono font-semibold text-slate-200">
+              {unlockedRosterCount}/{rosterTowers.length}
+            </span>
+          </div>
+          <span className="text-slate-700" aria-hidden="true">·</span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-400">Wins</span>
             <span className="font-mono font-semibold text-emerald-400">
               {progress.victories}
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <span
             className={`px-2.5 py-1 rounded text-[11px] font-semibold border flex items-center gap-1.5 ${
               !isOnline
@@ -515,8 +565,13 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         </div>
       </div>
 
-      {/* Main Content */}
-      <main className="relative z-10 flex-1 max-w-[1400px] w-full mx-auto safe-px safe-pb px-4 lg:px-6 py-6">
+      {/* Main Content — Isolated Scroll Container */}
+      <main
+        className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain safe-px safe-pb px-4 lg:px-6 py-6"
+        style={{ touchAction: 'pan-y' }}
+        onWheel={(e) => e.stopPropagation()}
+      >
+        <div className="max-w-[1400px] w-full mx-auto">
         {activeTab === 'deploy' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             {/* Left 7 Cols: Standard Map Selector */}
@@ -676,8 +731,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 </div>
 
                 <div className="grid grid-cols-3 gap-2.5">
-                  {progress.loadout.map((tid, idx) => {
-                    const t = getTowerById(tid);
+                  {[0, 1, 2, 3, 4, 5].map((idx) => {
+                    const tid = progress.loadout[idx];
+                    const t = tid ? getTowerById(tid) : undefined;
                     return (
                       <button
                         key={idx}
@@ -687,7 +743,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                           if (t) setInspectedStdId(t.id);
                           setActiveTab('loadout');
                         }}
-                        className="p-2.5 rounded bg-[#162030] border border-slate-700/70 hover:border-amber-500/60 flex flex-col items-center text-center gap-1.5 transition-colors cursor-pointer"
+                        className="p-2.5 rounded bg-[#162030] border border-slate-700/70 hover:border-amber-500/60 flex flex-col items-center justify-center text-center gap-1.5 transition-colors cursor-pointer min-h-[92px]"
                       >
                         {t ? (
                           <>
@@ -700,7 +756,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                             </span>
                           </>
                         ) : (
-                          <span className="text-xs text-slate-500 py-4">Empty</span>
+                          <span className="text-[11px] font-mono text-slate-500">Empty Slot</span>
                         )}
                       </button>
                     );
@@ -732,7 +788,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   Special Operations &amp; Frostpunk Chapter
                 </h2>
                 <p className="text-xs text-slate-300 mt-1">
-                  Play the Frostpunk: Protect the Flames expeditions or clear any of the 5 Special Events (Normal &amp; Nightmare) offline to unlock exclusive Reward Towers for Standard TDX.
+                  Play the Frostpunk: Protect the Flames Chapter 1 expedition to unlock Frostpunk towers for Standard TDX, or clear any of the 10 Special Events offline to earn Event Coins, MO Cores, and exclusive Event Reward Towers!
                 </p>
               </div>
               <div className="px-3 py-1.5 rounded bg-[#121C2A] border border-slate-700 text-xs font-mono text-slate-200 tabular-nums">
@@ -932,8 +988,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-                  {activeDeckLoadout.map((tid, idx) => {
-                    const t = getTowerById(tid);
+                  {[0, 1, 2, 3, 4, 5].map((idx) => {
+                    const tid = activeDeckLoadout[idx];
+                    const t = tid ? getTowerById(tid) : undefined;
                     const selected = activeSlotIndex === idx;
                     return (
                       <button
@@ -965,7 +1022,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                             </div>
                           </div>
                         ) : (
-                          <div className="text-xs text-slate-500 py-2">Unassigned</div>
+                          <div className="text-xs text-slate-500 py-2">Empty Slot</div>
                         )}
                       </button>
                     );
@@ -1042,11 +1099,15 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
             {/* Split View: Roster + Inspector */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[650px] overflow-y-auto pr-1">
+              <div
+                className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 max-h-[650px] overflow-y-auto overscroll-contain pr-1"
+                onWheel={(e) => e.stopPropagation()}
+              >
                 {filteredTowers.map((tower) => {
                   const unlocked = isTowerUnlocked(tower);
                   const equippedIdx = activeDeckLoadout.indexOf(tower.id);
                   const isInspected = inspectedTower.id === tower.id;
+                  const eventPurchaseLocked = isPurchaseEventLocked(tower);
 
                   return (
                     <div
@@ -1080,7 +1141,8 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                         </p>
                         {(tower.terrainType === 'Railroad' ||
                           tower.usableInFrostpunk ||
-                          tower.category === 'Frostpunk') && (
+                          tower.category === 'Frostpunk' ||
+                          tower.baseStats.noHeal) && (
                           <div className="mt-1.5 flex flex-wrap gap-1">
                             {tower.terrainType === 'Railroad' && (
                               <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-mono">
@@ -1092,21 +1154,24 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                                 Standard + Frostpunk
                               </span>
                             )}
-                            {!isEditingFrostDeck &&
-                              tower.category === 'Frostpunk' &&
-                              tower.id !== 'dreadnought' && (
-                                <span
-                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono ${
-                                    canBringFrostpunkInStandard
-                                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                                      : 'bg-sky-500/15 border-sky-500/40 text-sky-300'
-                                  }`}
-                                >
-                                  {canBringFrostpunkInStandard
-                                    ? 'Frostpunk Unlocked'
-                                    : 'Clear Frostpunk to Deploy'}
-                                </span>
-                              )}
+                            {tower.baseStats.noHeal && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-300 text-[10px] font-mono">
+                                NO HEAL
+                              </span>
+                            )}
+                            {!isEditingFrostDeck && tower.category === 'Frostpunk' && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded border text-[10px] font-mono ${
+                                  canBringFrostpunkInStandard
+                                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                    : 'bg-sky-500/15 border-sky-500/40 text-sky-300'
+                                }`}
+                              >
+                                {canBringFrostpunkInStandard
+                                  ? 'Frostpunk Ch.1 Cleared'
+                                  : 'Clear Frostpunk Ch.1'}
+                              </span>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1144,6 +1209,28 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                               {equippedIdx !== -1 ? `Slot ${equippedIdx + 1}` : 'Equip'}
                             </button>
                           )
+                        ) : tower.unlockType === 'research' ? (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveTab('research');
+                            }}
+                            className="px-2.5 py-1 rounded text-[11px] font-semibold bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1"
+                          >
+                            <Atom className="w-3 h-3" />
+                            Research ({progress.moResearch?.[tower.id] ?? 0}/3)
+                          </button>
+                        ) : tower.unlockType === 'secret' ? (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveTab('events');
+                            }}
+                            className="px-2.5 py-1 rounded text-[11px] font-semibold bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1"
+                          >
+                            <Lock className="w-3 h-3" />
+                            Secret Unlock
+                          </button>
                         ) : tower.requiredEventId ? (
                           <button
                             onClick={(e) => {
@@ -1154,6 +1241,18 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                           >
                             <Lock className="w-3 h-3" />
                             Event Reward
+                          </button>
+                        ) : eventPurchaseLocked ? (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveTab('events');
+                            }}
+                            title={tower.unlockHint}
+                            className="px-2.5 py-1 rounded text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 text-amber-300/90 border border-amber-500/40 transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1"
+                          >
+                            <Lock className="w-3 h-3" />
+                            Win Event First
                           </button>
                         ) : (
                           <button
@@ -1166,7 +1265,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                               canAffordUnlock(tower)
                                 ? tower.unlockCurrency === 'EventCoins'
                                   ? 'bg-purple-500/20 hover:bg-purple-500 hover:text-white text-purple-200 border-purple-400/50 cursor-pointer'
-                                  : 'bg-amber-500/15 hover:bg-amber-500 hover:text-slate-950 text-amber-300 border-amber-500/40 cursor-pointer'
+                                  : tower.unlockCurrency === 'Tokens'
+                                    ? 'bg-cyan-500/20 hover:bg-cyan-500 hover:text-slate-950 text-cyan-200 border-cyan-400/50 cursor-pointer'
+                                    : 'bg-amber-500/15 hover:bg-amber-500 hover:text-slate-950 text-amber-300 border-amber-500/40 cursor-pointer'
                                 : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
                             }`}
                           >
@@ -1185,7 +1286,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               </div>
 
               {/* Right 5 Cols: Detailed Inspector */}
-              <aside className="lg:col-span-5 p-5 rounded-lg bg-[#0D1521]/94 border border-slate-800 space-y-5 sticky top-20">
+              <aside className="lg:col-span-5 p-5 rounded-lg bg-[#0D1521]/94 border border-slate-800 space-y-5 sticky top-4">
                 {activeTab === 'armory' && (
                   <div className="rounded-lg bg-[#070B12] border border-slate-800 overflow-hidden">
                     <TowerPortrait3D tower={inspectedTower} preview={portraitPreview} />
@@ -1228,7 +1329,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                         className="px-3.5 py-1.5 rounded bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/60 text-sky-200 text-xs font-semibold cursor-pointer shrink-0 flex items-center gap-1.5"
                       >
                         <Snowflake className="w-3.5 h-3.5" />
-                        Clear Frostpunk to Deploy
+                        Clear Frostpunk Ch.1
                       </button>
                     ) : (
                       <button
@@ -1239,6 +1340,22 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                         Equip Slot {activeSlotIndex + 1}
                       </button>
                     )
+                  ) : inspectedTower.unlockType === 'research' ? (
+                    <button
+                      onClick={() => setActiveTab('research')}
+                      className="px-3.5 py-1.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/60 text-amber-200 text-xs font-semibold cursor-pointer shrink-0 flex items-center gap-1.5"
+                    >
+                      <Atom className="w-3.5 h-3.5" />
+                      Open Research Lab
+                    </button>
+                  ) : inspectedTower.unlockType === 'secret' ? (
+                    <button
+                      onClick={() => setActiveTab('events')}
+                      className="px-3.5 py-1.5 rounded bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/60 text-rose-200 text-xs font-semibold cursor-pointer shrink-0 flex items-center gap-1.5"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      Secret Challenge
+                    </button>
                   ) : inspectedTower.requiredEventId ? (
                     <button
                       onClick={() => setActiveTab('events')}
@@ -1246,6 +1363,14 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                     >
                       <Award className="w-3.5 h-3.5" />
                       Clear Event to Unlock
+                    </button>
+                  ) : isPurchaseEventLocked(inspectedTower) ? (
+                    <button
+                      onClick={() => setActiveTab('events')}
+                      className="px-3.5 py-1.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/60 text-amber-200 text-xs font-semibold cursor-pointer shrink-0 flex items-center gap-1.5"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      Win Required Event
                     </button>
                   ) : (
                     <button
@@ -1269,7 +1394,10 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 {(inspectedTower.terrainType === 'Railroad' ||
                   inspectedTower.usableInFrostpunk ||
                   inspectedTower.category === 'Frostpunk' ||
-                  inspectedTower.requiredEventId) && (
+                  inspectedTower.requiredEventId ||
+                  inspectedTower.requiredWinEventId ||
+                  inspectedTower.baseStats.noHeal ||
+                  inspectedTower.unlockHint) && (
                   <div className="flex flex-wrap gap-2 text-[11px] font-mono">
                     {inspectedTower.terrainType === 'Railroad' && (
                       <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300">
@@ -1281,24 +1409,28 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                         Usable in Standard TDX &amp; Frostpunk
                       </span>
                     )}
-                    {!isEditingFrostDeck &&
-                      inspectedTower.category === 'Frostpunk' &&
-                      inspectedTower.id !== 'dreadnought' && (
-                        <span
-                          className={`px-2 py-0.5 rounded border ${
-                            canBringFrostpunkInStandard
-                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                              : 'bg-sky-500/15 border-sky-500/40 text-sky-300'
-                          }`}
-                        >
-                          {canBringFrostpunkInStandard
-                            ? 'Frostpunk Expedition Unit (Unlocked in Standard)'
-                            : 'Win any Frostpunk Chapter or Great Whiteout to deploy in Standard TDX'}
-                        </span>
-                      )}
-                    {inspectedTower.requiredEventId && (
-                      <span className="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/40 text-purple-300">
-                        Event Reward: {getEventById(inspectedTower.requiredEventId)?.name ?? 'Event'}
+                    {inspectedTower.baseStats.noHeal && (
+                      <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-300 flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3" />
+                        NO HEAL (Cannot Be Repaired)
+                      </span>
+                    )}
+                    {!isEditingFrostDeck && inspectedTower.category === 'Frostpunk' && (
+                      <span
+                        className={`px-2 py-0.5 rounded border ${
+                          canBringFrostpunkInStandard
+                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                            : 'bg-sky-500/15 border-sky-500/40 text-sky-300'
+                        }`}
+                      >
+                        {canBringFrostpunkInStandard
+                          ? 'Frostpunk Chapter 1 Cleared'
+                          : 'Win Frostpunk Chapter 1 to deploy in Standard TDX'}
+                      </span>
+                    )}
+                    {inspectedTower.unlockHint && (
+                      <span className="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/40 text-purple-200">
+                        {inspectedTower.unlockHint}
                       </span>
                     )}
                   </div>
@@ -1425,6 +1557,25 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               </aside>
             </div>
           </div>
+        )}
+
+        {activeTab === 'research' && (
+          <ResearchLab
+            progress={progress}
+            onResearchPhase={onResearchPhase}
+            onInspectInArmory={(towerId) => {
+              setDeckRealm('standard');
+              setInspectedStdId(towerId);
+              setActiveTab('armory');
+            }}
+            onEquipTower={(towerId) => {
+              setDeckRealm('standard');
+              onEquipTower(activeSlotIndex, towerId, 'standard');
+              setInspectedStdId(towerId);
+              setActiveTab('loadout');
+            }}
+            onOpenEvents={() => setActiveTab('events')}
+          />
         )}
 
         {activeTab === 'audio' && (
@@ -1583,6 +1734,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             </div>
           </div>
         )}
+        </div>
       </main>
 
       {/* iOS Install Modal */}

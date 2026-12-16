@@ -1,4 +1,4 @@
-export type TowerCategory = 'Gold' | 'Crystal' | 'Event' | 'Custom' | 'Frostpunk';
+export type TowerCategory = 'Gold' | 'Crystal' | 'Event' | 'Custom' | 'Frostpunk' | 'MagnumOpus';
 
 export type TowerRole =
   | 'DPS'
@@ -9,7 +9,15 @@ export type TowerRole =
   | 'Anti-Air'
   | 'Decoy';
 
-export type TerrainType = 'Land' | 'Naval' | 'Cliff' | 'Air' | 'AirCliff' | 'LandCliff' | 'Railroad';
+export type TerrainType =
+  | 'Land'
+  | 'Naval'
+  | 'Cliff'
+  | 'Air'
+  | 'AirCliff'
+  | 'LandCliff'
+  | 'Railroad'
+  | 'LandCliffNavalAir';
 
 export type DamageType =
   | 'Bullet'
@@ -57,7 +65,18 @@ export type AbilityEffectType =
   | 'solar_flare_shell'
   | 'temporal_rewind'
   | 'drone_swarm'
-  | 'warship_barrage';
+  | 'warship_barrage'
+  | 'prison_break'
+  | 'shd_hive_surge'
+  | 'broadside_damned'
+  | 'all_hands_deck'
+  | 'apex_nuke'
+  | 'mirror_prisms'
+  | 'valkyrie_overdrive'
+  | 'aegis_orbital_lance'
+  | 'festive_chime'
+  | 'lifeguard_rescue'
+  | 'polar_blizzard_charge';
 
 export interface AbilityDefinition {
   id: string;
@@ -142,7 +161,25 @@ export interface UnitSpawnConfig {
     | 'train'
     | 'mech'
     | 'tank'
-    | 'infantry';
+    | 'infantry'
+    | 'prison_guard'
+    | 'police'
+    | 'k9'
+    | 'riot_police'
+    | 'swat'
+    | 'bearcat'
+    | 'inmate'
+    | 'pyromaniac'
+    | 'convict'
+    | 'prison_bus'
+    | 'div_agent'
+    | 'div_heavy'
+    | 'warhound'
+    | 'shd_drone'
+    | 'pirate_crew'
+    | 'ghost_ship'
+    | 'gunship'
+    | 'snow_express';
   dropshipPayload?: DropshipPayloadItem[];
   resistanceStripPct?: number;
   warmthRadius?: number;
@@ -245,6 +282,10 @@ export interface TowerBaseStats {
   pausesEnemyRegen?: boolean;
   parabolicSlagDuration?: number;
   shrapnelZoneDuration?: number;
+  radiationCloudDuration?: number;
+  noHeal?: boolean;
+  executeThreshold?: number;
+  prismRampWidthBonus?: boolean;
   buffAura?: BuffAuraConfig;
   spawnsUnit?: UnitSpawnConfig;
   spawnSlots?: UnitSpawnConfig[];
@@ -299,6 +340,9 @@ export interface UpgradeTier {
   pausesEnemyRegen?: boolean;
   parabolicSlagDurationAdd?: number;
   shrapnelZoneDurationAdd?: number;
+  radiationCloudDurationAdd?: number;
+  executeThreshold?: number;
+  prismRampWidthBonus?: boolean;
   buffAuraOverride?: BuffAuraConfig;
   spawnsUnitOverride?: UnitSpawnConfig;
   spawnSlotUpdates?: UnitSpawnConfig[];
@@ -346,7 +390,23 @@ export type TowerSilhouette =
   | 'soul_harbinger'
   | 'thermal_mortar'
   | 'chrono_sentinel'
-  | 'tactical_radar';
+  | 'tactical_radar'
+  | 'prison'
+  | 'polar_express'
+  | 'flying_dutchman'
+  | 'bell_tower'
+  | 'watchtower'
+  | 'div_turret'
+  | 'div_hive'
+  | 'div_mortar'
+  | 'div_chopper'
+  | 'div_warhound'
+  | 'div_bastion'
+  | 'mo_bombardier'
+  | 'mo_foundry'
+  | 'mo_prism'
+  | 'mo_valkyrie'
+  | 'mo_aegis';
 
 export interface VisualConfig {
   silhouette: TowerSilhouette;
@@ -364,13 +424,18 @@ export interface TowerDefinition {
   role: TowerRole;
   description: string;
   unlockCost: number;
-  unlockCurrency: 'Gold' | 'Crystals' | 'Event' | 'EventCoins';
+  unlockCurrency: 'Gold' | 'Crystals' | 'Tokens' | 'Event' | 'EventCoins' | 'MOCores';
+  unlockType?: 'standard' | 'research' | 'secret';
   placementCost: number;
   placementLimit: number; // e.g., 4, 6, 8, 12, 99
   terrainType: TerrainType;
   isSinglePath?: boolean;
   usableInFrostpunk?: boolean;
+  isFrostThemed?: boolean;
+  isHealer?: boolean;
   requiredEventId?: string;
+  requiredWinEventId?: string;
+  unlockHint?: string;
   baseStats: TowerBaseStats;
   topPath: UpgradeTier[]; // 5 tiers
   bottomPath: UpgradeTier[]; // 5 tiers (empty if isSinglePath)
@@ -426,6 +491,10 @@ export interface ComputedTowerStats {
   pausesEnemyRegen: boolean;
   parabolicSlagDuration: number;
   shrapnelZoneDuration: number;
+  radiationCloudDuration: number;
+  noHeal: boolean;
+  executeThreshold: number;
+  prismRampWidthBonus: boolean;
   buffAura?: BuffAuraConfig;
   spawnsUnit?: UnitSpawnConfig;
   spawnSlots: UnitSpawnConfig[];
@@ -513,6 +582,10 @@ export function computeTowerStats(
     pausesEnemyRegen: Boolean(b.pausesEnemyRegen),
     parabolicSlagDuration: b.parabolicSlagDuration ?? 0,
     shrapnelZoneDuration: b.shrapnelZoneDuration ?? 0,
+    radiationCloudDuration: b.radiationCloudDuration ?? 0,
+    noHeal: Boolean(b.noHeal),
+    executeThreshold: b.executeThreshold ?? 0,
+    prismRampWidthBonus: Boolean(b.prismRampWidthBonus),
     buffAura: b.buffAura ? { ...b.buffAura } : undefined,
     spawnsUnit: undefined,
     spawnSlots: [],
@@ -563,6 +636,9 @@ export function computeTowerStats(
     if (tier.pausesEnemyRegen) stats.pausesEnemyRegen = true;
     if (tier.parabolicSlagDurationAdd) stats.parabolicSlagDuration += tier.parabolicSlagDurationAdd;
     if (tier.shrapnelZoneDurationAdd) stats.shrapnelZoneDuration += tier.shrapnelZoneDurationAdd;
+    if (tier.radiationCloudDurationAdd) stats.radiationCloudDuration += tier.radiationCloudDurationAdd;
+    if (tier.executeThreshold) stats.executeThreshold = Math.max(stats.executeThreshold, tier.executeThreshold);
+    if (tier.prismRampWidthBonus) stats.prismRampWidthBonus = true;
     if (tier.damageTypeOverride) stats.damageType = tier.damageTypeOverride;
     if (tier.canTowerAttackOverride !== undefined) stats.canTowerAttack = tier.canTowerAttackOverride;
     if (tier.mapWideRange) {

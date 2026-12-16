@@ -7,11 +7,12 @@
 }
 
 @layer base {
-  html, body {
+  html, body, #root {
+    height: 100dvh;
+    overflow: hidden;
     font-family: var(--font-sans);
     background-color: #0B111A;
     color: #F1F5F9;
-    overflow-x: hidden;
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
   }

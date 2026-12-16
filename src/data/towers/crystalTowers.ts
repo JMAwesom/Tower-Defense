@@ -150,6 +150,7 @@ export const CRYSTAL_TOWERS: TowerDefinition[] = [
     name: 'Combat Medic',
     category: 'Crystal',
     role: 'Support',
+    isHealer: true,
     description: 'Frontline armored healer that automatically repairs damaged towers, cleanses stuns, and fires cryo-stun rounds.',
     unlockCost: 350,
     unlockCurrency: 'Crystals',

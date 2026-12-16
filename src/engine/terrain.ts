@@ -61,9 +61,18 @@ export function isPointOnRailroad(x: number, y: number, map: MapDefinition, maxD
   return false;
 }
 
+export function isPointInDecorativeWater(x: number, y: number, map: MapDefinition): boolean {
+  for (const zone of map.zones) {
+    if (zone.type === 'DecorativeWater' && isPointInZone(x, y, zone)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function getTerrainAtPoint(x: number, y: number, map: MapDefinition): TerrainType {
   for (const zone of map.zones) {
-    if (isPointInZone(x, y, zone)) {
+    if ((zone.type === 'Naval' || zone.type === 'Cliff') && isPointInZone(x, y, zone)) {
       return zone.type;
     }
   }
@@ -94,6 +103,11 @@ export function checkTowerPlacement(
   }
 
   const terrain = getTerrainAtPoint(x, y, map);
+
+  // DecorativeWater (non-placeable icy pools/lakes, steamed thermal springs) blocks all non-Air placements
+  if (def.terrainType !== 'Air' && isPointInDecorativeWater(x, y, map)) {
+    return { valid: false, terrain, reason: 'Unbuildable Frozen / Thermal Water' };
+  }
 
   // Terrain rules
   if (def.terrainType === 'Railroad') {
@@ -129,16 +143,20 @@ export function checkTowerPlacement(
       return { valid: false, terrain, reason: 'Blocked by Enemy Track' };
     }
   } else if (def.terrainType === 'AirCliff') {
-    // Jet Trooper can stand on Land, Cliff, or even hover edge, just not block water/road directly
+    // Jet Trooper can stand on Land, Cliff, or hover edge, just not block water/road directly
     if (terrain === 'Naval') {
       return { valid: false, terrain, reason: 'Requires Solid Ground or Cliff' };
     }
     if (isPointOnTrack(x, y, map, r * 0.55)) {
       return { valid: false, terrain, reason: 'Blocked by Enemy Track' };
     }
+  } else if (def.terrainType === 'LandCliffNavalAir') {
+    // Spectral / amphibious vessel (e.g. Flying Dutchman): valid on Land, Cliff, Naval, or hovering edge (not directly blocking ground tracks unless Naval)
+    if (terrain !== 'Naval' && isPointOnTrack(x, y, map, r * 0.55)) {
+      return { valid: false, terrain, reason: 'Blocked by Enemy Track' };
+    }
   } else if (def.terrainType === 'Air') {
-    // Air units (Helicopters, Drones, Aviator, Scout Balloon) can deploy almost anywhere
-    // Only collide with other units' footprints
+    // Air units (Helicopters, Drones, Aviator, Scout Balloon, Valkyrie) deploy above any zone
   }
 
   // Footprint collision with existing towers

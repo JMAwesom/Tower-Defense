@@ -28,8 +28,8 @@ export const EVENTS_LIST: EventDefinition[] = [
     ],
     accentColor: '#84CC16',
     badgeColor: '#EF4444',
-    normalRewards: { gold: 1800, crystals: 160 },
-    nightmareRewards: { gold: 4200, crystals: 420 },
+    normalRewards: { gold: 1800, crystals: 160, eventCoins: 180, moCores: 3 },
+    nightmareRewards: { gold: 4200, crystals: 420, eventCoins: 420, moCores: 5 },
   },
   {
     id: 'event_iron_empire',
@@ -50,8 +50,8 @@ export const EVENTS_LIST: EventDefinition[] = [
     ],
     accentColor: '#F59E0B',
     badgeColor: '#0EA5E9',
-    normalRewards: { gold: 1950, crystals: 175 },
-    nightmareRewards: { gold: 4500, crystals: 460 },
+    normalRewards: { gold: 1950, crystals: 175, eventCoins: 200, moCores: 3 },
+    nightmareRewards: { gold: 4500, crystals: 460, eventCoins: 450, moCores: 5 },
   },
   {
     id: 'event_hollowed',
@@ -72,30 +72,30 @@ export const EVENTS_LIST: EventDefinition[] = [
     ],
     accentColor: '#A855F7',
     badgeColor: '#EC4899',
-    normalRewards: { gold: 2100, crystals: 190 },
-    nightmareRewards: { gold: 4800, crystals: 500 },
+    normalRewards: { gold: 2100, crystals: 190, eventCoins: 210, moCores: 3 },
+    nightmareRewards: { gold: 4800, crystals: 500, eventCoins: 480, moCores: 5 },
   },
   {
     id: 'event_great_whiteout',
     name: 'The Great Whiteout (-120°C)',
-    subtitle: 'Frostpunk Blizzard · 30 Waves · Boss: Permafrost Leviathan',
-    themeLabel: 'FROSTPUNK APOCALYPSE',
+    subtitle: 'Frostpunk Ch.2 · 30 Waves · Boss: Permafrost Leviathan',
+    themeLabel: 'FROSTPUNK CHAPTER 2',
     realm: 'frostpunk',
     mapId: 'event_great_whiteout',
     totalWaves: 30,
     bossName: 'The Permafrost Leviathan',
     rewardTowerId: 'thermal_mortar',
     description:
-      'Fractured glacier valley housing a Twin-Core Generator & supply Railroad. Escalating -120°C storms freeze towers while allied Coal Sleds fight to stabilize the core.',
+      'SOS Distress Call from the Twin-Core Glacier! Deploy your entire GDA, Custom, Event & Frostpunk arsenal together amidst escalating -120°C storms.',
     mechanicBullets: [
-      '3-Stage Escalating Cold (-40°C → -80°C → -120°C) intensifies Frost Chill buildup.',
-      'Allied Coal Sled Convoys cross a side path toward the Generator—protect them for Cash & lower Overdrive Risk!',
+      'Chapter 2 Unified Distress Call: Bring ALL unlocked towers across every category (GDA, Frostpunk, Event, Magnum Opus)!',
+      '3-Stage Escalating Cold (-40°C → -80°C → -120°C) + Allied Coal Sled Convoys lowering Overdrive Explosion Risk.',
       'Wave 25 Sub-Boss Frost Colossus & Wave 30 Permafrost Leviathan. Unlocks Thermal Mortar for BOTH Frostpunk & Standard TDX!',
     ],
     accentColor: '#38BDF8',
     badgeColor: '#F97316',
-    normalRewards: { gold: 2400, crystals: 240 },
-    nightmareRewards: { gold: 5600, crystals: 620 },
+    normalRewards: { gold: 2400, crystals: 240, eventCoins: 240, moCores: 3 },
+    nightmareRewards: { gold: 5600, crystals: 620, eventCoins: 540, moCores: 5 },
   },
   {
     id: 'event_paradox_protocol',
@@ -116,8 +116,8 @@ export const EVENTS_LIST: EventDefinition[] = [
     ],
     accentColor: '#22D3EE',
     badgeColor: '#FACC15',
-    normalRewards: { gold: 2800, crystals: 300 },
-    nightmareRewards: { gold: 6500, crystals: 750 },
+    normalRewards: { gold: 2800, crystals: 300, eventCoins: 260, moCores: 3 },
+    nightmareRewards: { gold: 6500, crystals: 750, eventCoins: 580, moCores: 5 },
   },
   {
     id: 'event_armageddon',
@@ -133,13 +133,105 @@ export const EVENTS_LIST: EventDefinition[] = [
       'Scorched Hive Sector trenches under Ork siege. Hold the Vox-Relay spine while Greenskin stompas and fighta-bommas batter the Imperial lines.',
     mechanicBullets: [
       'Ork Boyz and Squigs swarm the trench in early waves; Stompas join from wave 8 and Fighta-Bommas dive in from wave 14.',
-      'Cliff bastions give +15% range for towers placed on them; the Acid Sump blocks placement on the Naval basin.',
-      'Wave 25 Sub-Boss Deff Dread & Wave 30 Final Boss Mega-Warboss. Victory unlocks the Imperial Bastion and awards Event Coins.',
+      'Cliff bastions give +15% range for towers placed on them; the Acid Sump hosts Naval vessels.',
+      'Wave 25 Sub-Boss Deff Dread & Wave 30 Final Boss Mega-Warboss. Victory unlocks Event Coins purchasing for Imperial Bastion.',
     ],
     accentColor: '#D4AF37',
     badgeColor: '#B91C1C',
-    normalRewards: { gold: 3000, crystals: 320 },
-    nightmareRewards: { gold: 7000, crystals: 820 },
+    normalRewards: { gold: 3000, crystals: 320, eventCoins: 280, moCores: 3 },
+    nightmareRewards: { gold: 7000, crystals: 820, eventCoins: 620, moCores: 5 },
+  },
+  {
+    id: 'event_division_part1',
+    name: 'The Division: Winter Quarantine (Part 1)',
+    subtitle: 'Snowy NYC Dark Zone · 30 Waves · Boss: Colonel Bliss Chopper',
+    themeLabel: 'DIVISION PART 1',
+    realm: 'standard',
+    mapId: 'event_division_part1',
+    totalWaves: 30,
+    bossName: 'Colonel Bliss Gunship',
+    rewardTowerId: 'div1_shd_tactician',
+    description:
+      'Hold the snow-choked Manhattan quarantine boulevard against Rioters, Cleaner Flamethrower squads, and rogue LMB Battalions.',
+    mechanicBullets: [
+      'Cleaners roast frontline towers with burn damage over time; LMB Shield Sergeants absorb heavy gunfire.',
+      'Victory awards SHD Tactician Turret FREE and unlocks Event Coins purchase for Cleaner Heavy, LMB Bastion, Reclaimer Station & DZ Chopper!',
+      'Wave 25 Sub-Boss Joe Ferro (Fuel-Tank Inferno) & Wave 30 Final Boss Colonel Bliss Gunship.',
+    ],
+    accentColor: '#F97316',
+    badgeColor: '#FB923C',
+    normalRewards: { gold: 2300, crystals: 220, eventCoins: 240, moCores: 3 },
+    nightmareRewards: { gold: 5400, crystals: 580, eventCoins: 540, moCores: 5 },
+  },
+  {
+    id: 'event_division_part2',
+    name: 'The Division: Capitol Collapse (Part 2)',
+    subtitle: 'D.C. Ruins & Air Force One · 30 Waves · Boss: Black Tusk Chimera Titan',
+    themeLabel: 'DIVISION PART 2',
+    realm: 'standard',
+    mapId: 'event_division_part2',
+    totalWaves: 30,
+    bossName: 'Black Tusk Chimera Titan',
+    rewardTowerId: 'div2_shd_specialist',
+    description:
+      'Defend the shattered National Mall and Crashed Air Force One against Hyena rushers, Outcast bombers, True Sons, and Black Tusk robotics.',
+    mechanicBullets: [
+      'Black Tusk Robo-Hounds sprint down the mall while Outcast Suicide Bombers punish clustered towers.',
+      'Victory awards SHD Specialist Sniper FREE and unlocks Event Coins purchase for Warhound, SHD Hive, True Sons Mortar & Razorback!',
+      'Wave 25 Sub-Boss Razorback Prototype & Wave 30 Final Boss Black Tusk Chimera Titan.',
+    ],
+    accentColor: '#38BDF8',
+    badgeColor: '#EF4444',
+    normalRewards: { gold: 2700, crystals: 280, eventCoins: 280, moCores: 3 },
+    nightmareRewards: { gold: 6400, crystals: 720, eventCoins: 620, moCores: 5 },
+  },
+  {
+    id: 'event_santas_plea',
+    name: "Santa's Plea: North Pole Plague",
+    subtitle: 'Snowy Workshop & Rail · 30 Waves · Boss: Plague-Lord Krampus',
+    themeLabel: 'CHRISTMAS EVENT',
+    realm: 'standard',
+    mapId: 'event_santas_plea',
+    totalWaves: 30,
+    bossName: 'Plague-Lord Krampus',
+    rewardTowerId: 'festive_bell_tower',
+    secretRewardTowerId: 'polar_express',
+    secretUnlockHint: 'SECRET CHALLENGE: Win with 0 Base Damage, 0 Tower Deaths, ONLY Frost-themed towers, and 0 Healer towers!',
+    description:
+      'A virulent blight has corrupted Santa’s Toy Factory and North Pole supply railway! Defend the Workshop gates against Plague Elves and Mutant Reindeer.',
+    mechanicBullets: [
+      'Features a full North Pole Supply Railroad around the Toy Workshop!',
+      'Victory awards Festive Bell Tower FREE & unlocks Cryo Event Shop units.',
+      'SECRET UNLOCK (Polar Express): Win with 0 Base Damage, 0 Tower Deaths, ONLY Frost-themed towers, and 0 Healers!',
+    ],
+    accentColor: '#EF4444',
+    badgeColor: '#10B981',
+    normalRewards: { gold: 2500, crystals: 260, eventCoins: 260, moCores: 3 },
+    nightmareRewards: { gold: 5800, crystals: 650, eventCoins: 580, moCores: 5 },
+  },
+  {
+    id: 'event_summer_break',
+    name: 'Summer Break: Abyssal Tide',
+    subtitle: 'Tropical Cove & Ocean · 30 Waves · Boss: Kraken-King',
+    themeLabel: 'SUMMER EVENT',
+    realm: 'standard',
+    mapId: 'event_summer_break',
+    totalWaves: 30,
+    bossName: 'The Kraken-King',
+    rewardTowerId: 'lifeguard_watchtower',
+    secretRewardTowerId: 'flying_dutchman',
+    secretUnlockHint: 'SECRET CHALLENGE: Beat Nightmare difficulty OR win Normal with 0 Base Damage & at least 1 Naval tower alive!',
+    description:
+      'Sun-soaked coral cove ambushed by Abyssal Zombie Fish-People rising from the surf! Guard the boardwalk and harbor fleet before the Kraken surfaces.',
+    mechanicBullets: [
+      'NAVAL AMBUSH HAZARD: Zombie Fish-People, Shark-Titan & Kraken-King deal 2.5x BONUS DAMAGE to Naval towers placed in the ocean!',
+      'Victory awards Lifeguard Watchtower FREE & unlocks Summer Event Shop towers.',
+      'SECRET UNLOCK (The Flying Dutchman): Clear Nightmare OR win Normal with 0 Base Damage & 1+ Naval tower alive!',
+    ],
+    accentColor: '#06B6D4',
+    badgeColor: '#F59E0B',
+    normalRewards: { gold: 2600, crystals: 270, eventCoins: 270, moCores: 3 },
+    nightmareRewards: { gold: 6000, crystals: 680, eventCoins: 600, moCores: 5 },
   },
 ];
 
@@ -309,6 +401,8 @@ export const EVENT_MAPS: MapDefinition[] = [
     zones: [
       { id: 'whiteout_n_cliff', type: 'Cliff', shape: 'rect', x: 355, y: 60, w: 230, h: 95, label: 'Glacier Crest (+15% RNG)' },
       { id: 'whiteout_s_cliff', type: 'Cliff', shape: 'rect', x: 615, y: 565, w: 230, h: 95, label: 'Twin-Core Ridge (+15% RNG)' },
+      { id: 'whiteout_ice_basin', type: 'DecorativeWater', shape: 'rect', x: 40, y: 290, w: 96, h: 185, waterStyle: 'ice', label: 'Glacier Melt Pool (Unbuildable)' },
+      { id: 'whiteout_thermal_vent', type: 'DecorativeWater', shape: 'circle', x: 855, y: 445, r: 44, waterStyle: 'thermal', label: 'Thermal Geyser (Unbuildable)' },
     ],
     theme: {
       groundColor: '#CFE1F2',
@@ -405,6 +499,162 @@ export const EVENT_MAPS: MapDefinition[] = [
       roadBorder: '#24201B',
       waterColor: '#3F4A1E',
       cliffColor: '#5B5149',
+    },
+  },
+  {
+    id: 'event_division_part1',
+    name: 'Snowy NYC Dark Zone',
+    realm: 'standard',
+    eventId: 'event_division_part1',
+    difficultyLabel: 'Hard',
+    description: 'Quarantined Manhattan avenue barricaded with abandoned ambulances, rooftop sniper nests, and Hudson pier.',
+    trackWidth: 42,
+    paths: [
+      [
+        { x: -20, y: 170 },
+        { x: 280, y: 170 },
+        { x: 280, y: 540 },
+        { x: 590, y: 540 },
+        { x: 590, y: 165 },
+        { x: 920, y: 165 },
+        { x: 920, y: 500 },
+        { x: 1220, y: 500 },
+      ],
+    ],
+    zones: [
+      { id: 'dz_rooftop_w', type: 'Cliff', shape: 'rect', x: 350, y: 245, w: 175, h: 160, label: 'Midtown Extraction Roof (+15% RNG)' },
+      { id: 'dz_rooftop_e', type: 'Cliff', shape: 'rect', x: 660, y: 270, w: 185, h: 155, label: 'Quarantine Overlook (+15% RNG)' },
+      { id: 'dz_hudson_pier', type: 'Naval', shape: 'rect', x: 980, y: 120, w: 180, h: 240, label: 'Hudson River Pier' },
+      { id: 'dz_frozen_fountain', type: 'DecorativeWater', shape: 'circle', x: 120, y: 470, r: 52, waterStyle: 'ice', label: 'Frozen Plaza Fountain (Unbuildable)' },
+    ],
+    theme: {
+      groundColor: '#2A3340',
+      groundAccent: '#394659',
+      roadColor: '#374151',
+      roadBorder: '#1E293B',
+      waterColor: '#0F4C75',
+      cliffColor: '#475569',
+    },
+  },
+  {
+    id: 'event_division_part2',
+    name: 'Capitol Ruins & Air Force One',
+    realm: 'standard',
+    eventId: 'event_division_part2',
+    difficultyLabel: 'Nightmare',
+    description: 'Washington D.C. National Mall scarred by the crashed Air Force One fuselage, Tidal Basin, and Capitol steps.',
+    trackWidth: 44,
+    paths: [
+      [
+        { x: -20, y: 360 },
+        { x: 260, y: 360 },
+        { x: 260, y: 155 },
+        { x: 600, y: 155 },
+        { x: 600, y: 555 },
+        { x: 910, y: 555 },
+        { x: 910, y: 340 },
+        { x: 1220, y: 340 },
+      ],
+      [
+        { x: -20, y: 540 },
+        { x: 460, y: 540 },
+        { x: 600, y: 555 },
+        { x: 910, y: 555 },
+        { x: 910, y: 340 },
+        { x: 1220, y: 340 },
+      ],
+    ],
+    zones: [
+      { id: 'dc_af1_wing', type: 'Cliff', shape: 'rect', x: 335, y: 235, w: 195, h: 135, label: 'Air Force One Fuselage (+15% RNG)' },
+      { id: 'dc_capitol_steps', type: 'Cliff', shape: 'rect', x: 685, y: 175, w: 175, h: 175, label: 'Capitol Rotunda Steps (+15% RNG)' },
+      { id: 'dc_tidal_basin', type: 'Naval', shape: 'rect', x: 30, y: 65, w: 185, h: 195, label: 'Tidal Basin' },
+    ],
+    theme: {
+      groundColor: '#252B24',
+      groundAccent: '#333C31',
+      roadColor: '#4B5563',
+      roadBorder: '#1F2937',
+      waterColor: '#0E5574',
+      cliffColor: '#6B7280',
+    },
+  },
+  {
+    id: 'event_santas_plea',
+    name: "Santa's North Pole Workshop",
+    realm: 'standard',
+    eventId: 'event_santas_plea',
+    hasRailroad: true,
+    difficultyLabel: 'Nightmare',
+    description: 'Snowy toy factory village ringed by the North Pole Express railroad loop and steaming geothermal springs.',
+    trackWidth: 42,
+    railPaths: [
+      [
+        { x: 35, y: 105 },
+        { x: 1120, y: 105 },
+        { x: 1120, y: 625 },
+        { x: 35, y: 625 },
+      ],
+    ],
+    paths: [
+      [
+        { x: -20, y: 210 },
+        { x: 310, y: 210 },
+        { x: 310, y: 515 },
+        { x: 640, y: 515 },
+        { x: 640, y: 210 },
+        { x: 940, y: 210 },
+        { x: 940, y: 390 },
+        { x: 1220, y: 390 },
+      ],
+    ],
+    zones: [
+      { id: 'np_toy_tower', type: 'Cliff', shape: 'rect', x: 390, y: 265, w: 175, h: 155, label: 'Gift Tower Roof (+15% RNG)' },
+      { id: 'np_elf_loft', type: 'Cliff', shape: 'rect', x: 710, y: 290, w: 165, h: 155, label: 'Sleigh Hanger Ridge (+15% RNG)' },
+      { id: 'np_hot_cocoa_spring', type: 'DecorativeWater', shape: 'circle', x: 145, y: 420, r: 50, waterStyle: 'thermal', label: 'Thermal Peppermint Spring (Unbuildable)' },
+    ],
+    theme: {
+      groundColor: '#DDEAF7',
+      groundAccent: '#C5DCF0',
+      roadColor: '#64748B',
+      roadBorder: '#334155',
+      waterColor: '#0284C7',
+      cliffColor: '#94A3B8',
+    },
+  },
+  {
+    id: 'event_summer_break',
+    name: 'Abyssal Tropical Cove',
+    realm: 'standard',
+    eventId: 'event_summer_break',
+    difficultyLabel: 'Nightmare',
+    description: 'Sunlit palm beach & wooden boardwalk overlooking a massive coral lagoon crawling with Zombie Fish-People.',
+    trackWidth: 42,
+    paths: [
+      [
+        { x: -20, y: 155 },
+        { x: 360, y: 155 },
+        { x: 360, y: 335 },
+        { x: 155, y: 335 },
+        { x: 155, y: 560 },
+        { x: 560, y: 560 },
+        { x: 560, y: 255 },
+        { x: 860, y: 255 },
+        { x: 860, y: 145 },
+        { x: 1220, y: 145 },
+      ],
+    ],
+    zones: [
+      { id: 'summer_coral_bay', type: 'Naval', shape: 'rect', x: 635, y: 335, w: 515, h: 325, label: 'Abyssal Lagoon (Fish-People 2.5x DMG!)' },
+      { id: 'summer_west_tide', type: 'Naval', shape: 'rect', x: 245, y: 385, w: 235, h: 120, label: 'Shallow Reef (Fish-People 2.5x DMG!)' },
+      { id: 'summer_lifeguard_dune', type: 'Cliff', shape: 'rect', x: 430, y: 55, w: 185, h: 115, label: 'Lifeguard Dune (+15% RNG)' },
+    ],
+    theme: {
+      groundColor: '#E8D5A7',
+      groundAccent: '#D9C28E',
+      roadColor: '#926B41',
+      roadBorder: '#5C3D1E',
+      waterColor: '#0284C7',
+      cliffColor: '#B49363',
     },
   },
 ];
@@ -956,6 +1206,397 @@ export const EVENT_ENEMIES: Record<string, EnemyArchetype> = {
     attackStun: 1.3,
     description: 'Greenskin overlord leading the Waaagh! in a hulking war-rig, stunning towers with thunderous charges.',
   },
+
+  // Event 7: The Division Part 1
+  riot_looter: {
+    id: 'riot_looter',
+    name: 'Dark Zone Rioter',
+    hp: 195,
+    speed: 64,
+    cashReward: 34,
+    baseDamage: 9,
+    radius: 11,
+    color: '#475569',
+    accentColor: '#F97316',
+    traits: [],
+    resistances: {},
+    attackType: 'single',
+    attackDamage: 14,
+    attackRange: 105,
+    attackCooldown: 2.2,
+    description: 'Armed street looter charging across snowy quarantine barricades.',
+  },
+  cleaner_pyro: {
+    id: 'cleaner_pyro',
+    name: 'Cleaner Incinerator',
+    hp: 640,
+    speed: 44,
+    cashReward: 68,
+    baseDamage: 16,
+    radius: 14,
+    color: '#7C2D12',
+    accentColor: '#FB923C',
+    traits: ['Armored'],
+    resistances: { Fire: 0.3, Bullet: 0.7 },
+    attackType: 'burn',
+    attackDamage: 26,
+    attackRange: 120,
+    attackCooldown: 2.4,
+    attackBurnDps: 42,
+    description: 'Hazmat pyro spraying scorching napalm onto nearby towers.',
+  },
+  lmb_shield: {
+    id: 'lmb_shield',
+    name: 'LMB Ballistic Sergeant',
+    hp: 2600,
+    speed: 35,
+    cashReward: 195,
+    baseDamage: 28,
+    radius: 18,
+    color: '#E2E8F0',
+    accentColor: '#0EA5E9',
+    traits: ['Armored'],
+    resistances: { Bullet: 0.35, Explosive: 0.65 },
+    attackType: 'single',
+    attackDamage: 48,
+    attackRange: 145,
+    attackCooldown: 2.2,
+    description: 'Winter-camo mercenary carrying a reinforced steel riot shield.',
+  },
+  boss_joe_ferro: {
+    id: 'boss_joe_ferro',
+    name: 'Joe Ferro',
+    hp: 29000,
+    speed: 28,
+    cashReward: 3600,
+    baseDamage: 999,
+    radius: 30,
+    color: '#9A3412',
+    accentColor: '#FACC15',
+    traits: ['Boss', 'Armored', 'StunImmune'],
+    resistances: { Fire: 0.2, Bullet: 0.45 },
+    attackType: 'aoe',
+    attackDamage: 110,
+    attackRange: 215,
+    attackCooldown: 8.5,
+    attackSplash: 110,
+    attackBurnDps: 75,
+    description: 'Cleaner Commander hurling explosive napalm canisters and summoning Incinerators.',
+  },
+  boss_bliss_chopper: {
+    id: 'boss_bliss_chopper',
+    name: 'Colonel Bliss Gunship',
+    hp: 68000,
+    speed: 34,
+    cashReward: 7200,
+    baseDamage: 999,
+    radius: 35,
+    color: '#1E293B',
+    accentColor: '#38BDF8',
+    traits: ['Boss', 'Flying', 'Armored', 'StunImmune'],
+    resistances: { Bullet: 0.4, Explosive: 0.5 },
+    attackType: 'aoe',
+    attackDamage: 155,
+    attackRange: 265,
+    attackCooldown: 9.0,
+    attackSplash: 135,
+    description: 'Heavily armored LMB attack helicopter requiring strong Anti-Air coverage.',
+  },
+
+  // Event 8: The Division Part 2
+  hyena_rusher: {
+    id: 'hyena_rusher',
+    name: 'Hyena Spice Rusher',
+    hp: 380,
+    speed: 98,
+    cashReward: 44,
+    baseDamage: 14,
+    radius: 12,
+    color: '#84CC16',
+    accentColor: '#EC4899',
+    traits: [],
+    resistances: {},
+    attackType: 'single',
+    attackDamage: 24,
+    attackRange: 95,
+    attackCooldown: 1.8,
+    description: 'Hyper-aggressive gang sprinter rushing the National Mall.',
+  },
+  outcast_bomber: {
+    id: 'outcast_bomber',
+    name: 'Outcast Plague Bomber',
+    hp: 720,
+    speed: 74,
+    cashReward: 78,
+    baseDamage: 24,
+    radius: 14,
+    color: '#65A30D',
+    accentColor: '#FDE047',
+    traits: [],
+    resistances: {},
+    attackType: 'aoe',
+    attackDamage: 95,
+    attackRange: 100,
+    attackCooldown: 3.0,
+    attackSplash: 95,
+    description: 'Fanatic carrying volatile toxin packs toward tower clusters.',
+  },
+  black_tusk_robot: {
+    id: 'black_tusk_robot',
+    name: 'Black Tusk Stalker Hound',
+    hp: 3400,
+    speed: 58,
+    cashReward: 240,
+    baseDamage: 32,
+    radius: 18,
+    color: '#1E293B',
+    accentColor: '#EF4444',
+    traits: ['Armored', 'Stealth'],
+    resistances: { Bullet: 0.45, Laser: 0.7 },
+    attackType: 'snipe',
+    attackDamage: 72,
+    attackRange: 225,
+    attackCooldown: 2.5,
+    description: 'Cloaked quadruped sniper drone stalking the crashed Air Force One.',
+  },
+  boss_razorback_proto: {
+    id: 'boss_razorback_proto',
+    name: 'Razorback Prototype',
+    hp: 38000,
+    speed: 25,
+    cashReward: 4400,
+    baseDamage: 999,
+    radius: 32,
+    color: '#0F172A',
+    accentColor: '#F43F5E',
+    traits: ['Boss', 'Armored', 'StunImmune'],
+    resistances: { Bullet: 0.35, Explosive: 0.5 },
+    attackType: 'aoe',
+    attackDamage: 135,
+    attackRange: 240,
+    attackCooldown: 9.0,
+    attackSplash: 120,
+    description: 'Mobile Black Tusk siege APC deploying drone escorts and missile salvos.',
+  },
+  boss_chimera_titan: {
+    id: 'boss_chimera_titan',
+    name: 'Black Tusk Chimera Titan',
+    hp: 86000,
+    speed: 26,
+    cashReward: 8800,
+    baseDamage: 999,
+    radius: 36,
+    color: '#111827',
+    accentColor: '#38BDF8',
+    traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'],
+    resistances: { Bullet: 0.3, Explosive: 0.45, Laser: 0.65 },
+    attackType: 'stun',
+    attackDamage: 175,
+    attackRange: 260,
+    attackCooldown: 9.5,
+    attackSplash: 140,
+    attackStun: 1.3,
+    description: 'Colossal Black Tusk command mech launching EMP shockwaves.',
+  },
+
+  // Event 9: Santa's Plea
+  plague_elf: {
+    id: 'plague_elf',
+    name: 'Plague Workshop Elf',
+    hp: 230,
+    speed: 78,
+    cashReward: 38,
+    baseDamage: 12,
+    radius: 11,
+    color: '#16A34A',
+    accentColor: '#EF4444',
+    traits: ['FreezeImmune'],
+    resistances: {},
+    attackType: 'none',
+    attackDamage: 0,
+    attackRange: 0,
+    attackCooldown: 0,
+    description: 'Corrupted toy-maker sprinting out of the blighted workshops.',
+  },
+  toxic_reindeer: {
+    id: 'toxic_reindeer',
+    name: 'Blighted Reindeer',
+    hp: 1100,
+    speed: 68,
+    cashReward: 95,
+    baseDamage: 20,
+    radius: 15,
+    color: '#78350F',
+    accentColor: '#84CC16',
+    traits: ['FreezeImmune'],
+    resistances: { Ice: 0.45 },
+    attackType: 'single',
+    attackDamage: 35,
+    attackRange: 120,
+    attackCooldown: 2.3,
+    description: 'Mutated crimson-nosed stag charging down the workshop lane.',
+  },
+  plague_nutcracker: {
+    id: 'plague_nutcracker',
+    name: 'Plague Nutcracker Guard',
+    hp: 3800,
+    speed: 34,
+    cashReward: 260,
+    baseDamage: 40,
+    radius: 20,
+    color: '#991B1B',
+    accentColor: '#A3E635',
+    traits: ['Armored', 'FreezeImmune'],
+    resistances: { Bullet: 0.4, Ice: 0.35 },
+    attackType: 'aoe',
+    attackDamage: 75,
+    attackRange: 150,
+    attackCooldown: 2.8,
+    attackSplash: 75,
+    description: 'Clockwork toy soldier infused with North Pole plague toxins.',
+  },
+  boss_plague_toy_mech: {
+    id: 'boss_plague_toy_mech',
+    name: 'Plague Toy-Mech',
+    hp: 32000,
+    speed: 28,
+    cashReward: 3800,
+    baseDamage: 999,
+    radius: 31,
+    color: '#166534',
+    accentColor: '#F43F5E',
+    traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'],
+    resistances: { Bullet: 0.35, Ice: 0.3 },
+    attackType: 'aoe',
+    attackDamage: 120,
+    attackRange: 225,
+    attackCooldown: 8.8,
+    attackSplash: 115,
+    description: 'Hijacked giant wind-up toy mech stomping toward Santa’s Vault.',
+  },
+  boss_plague_krampus: {
+    id: 'boss_plague_krampus',
+    name: 'Plague-Lord Krampus',
+    hp: 76000,
+    speed: 27,
+    cashReward: 7800,
+    baseDamage: 999,
+    radius: 36,
+    color: '#450A0A',
+    accentColor: '#84CC16',
+    traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'],
+    resistances: { Bullet: 0.3, Explosive: 0.45, Ice: 0.25 },
+    attackType: 'stun',
+    attackDamage: 165,
+    attackRange: 255,
+    attackCooldown: 9.5,
+    attackSplash: 135,
+    attackStun: 1.2,
+    description: 'Corrupted winter demon wielding toxic chains and summoning Plague Elves.',
+  },
+
+  // Event 10: Summer Break (Fish-People deal 2.5x DMG to Naval towers!)
+  crab_crawler: {
+    id: 'crab_crawler',
+    name: 'Razor Reef Crab',
+    hp: 260,
+    speed: 70,
+    cashReward: 40,
+    baseDamage: 12,
+    radius: 12,
+    color: '#EA580C',
+    accentColor: '#FDE047',
+    traits: ['Armored'],
+    resistances: { Bullet: 0.65 },
+    attackType: 'none',
+    attackDamage: 0,
+    attackRange: 0,
+    attackCooldown: 0,
+    description: 'Armored crustacean swarming up the coral beach.',
+  },
+  fish_person_raider: {
+    id: 'fish_person_raider',
+    name: 'Zombie Fish-Person Raider',
+    hp: 950,
+    speed: 58,
+    cashReward: 95,
+    baseDamage: 20,
+    radius: 15,
+    color: '#0D9488',
+    accentColor: '#5EEAD4',
+    traits: ['Stealth'],
+    resistances: { Fire: 0.45 },
+    attackType: 'single',
+    attackDamage: 52,
+    attackRange: 175,
+    attackCooldown: 2.0,
+    navalDamageMult: 2.5,
+    isWaterborne: true,
+    description: 'Abyssal undead swimmer that deals 2.5x BONUS DAMAGE to Naval towers!',
+  },
+  abyssal_harpooner: {
+    id: 'abyssal_harpooner',
+    name: 'Abyssal Deep-Harpooner',
+    hp: 3200,
+    speed: 40,
+    cashReward: 230,
+    baseDamage: 35,
+    radius: 19,
+    color: '#115E59',
+    accentColor: '#38BDF8',
+    traits: ['Armored'],
+    resistances: { Bullet: 0.45, Fire: 0.4 },
+    attackType: 'snipe',
+    attackDamage: 88,
+    attackRange: 235,
+    attackCooldown: 2.4,
+    navalDamageMult: 2.5,
+    isWaterborne: true,
+    description: 'Sniper Fish-Person targeting Naval vessels for 2.5x hull damage!',
+  },
+  boss_shark_titan: {
+    id: 'boss_shark_titan',
+    name: 'Megalodon Shark-Titan',
+    hp: 34000,
+    speed: 30,
+    cashReward: 4000,
+    baseDamage: 999,
+    radius: 32,
+    color: '#0F766E',
+    accentColor: '#F43F5E',
+    traits: ['Boss', 'Armored', 'StunImmune'],
+    resistances: { Bullet: 0.4, Fire: 0.35 },
+    attackType: 'aoe',
+    attackDamage: 125,
+    attackRange: 235,
+    attackCooldown: 8.8,
+    attackSplash: 115,
+    navalDamageMult: 2.5,
+    isWaterborne: true,
+    description: 'Bipedal abyssal shark juggernaut tearing through Naval towers (2.5x DMG)!',
+  },
+  boss_kraken_king: {
+    id: 'boss_kraken_king',
+    name: 'The Kraken-King',
+    hp: 82000,
+    speed: 26,
+    cashReward: 8500,
+    baseDamage: 999,
+    radius: 38,
+    color: '#134E4A',
+    accentColor: '#22D3EE',
+    traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'],
+    resistances: { Bullet: 0.3, Explosive: 0.45, Fire: 0.3 },
+    attackType: 'stun',
+    attackDamage: 170,
+    attackRange: 265,
+    attackCooldown: 9.5,
+    attackSplash: 145,
+    attackStun: 1.3,
+    navalDamageMult: 2.5,
+    isWaterborne: true,
+    description: 'Tidal Abyssal Sovereign dealing 2.5x Naval ambush damage & summoning Fish-People!',
+  },
 };
 
 export function getEventById(id?: string): EventDefinition | undefined {
@@ -1089,6 +1730,89 @@ export function generateEventWave(
     } else if (waveNumber === 30) {
       groups.push({ enemyId: 'boss_mega_warboss', count: 1, interval: 1, delay: 5.5, pathIndex: 0 });
       bossAnnouncement = 'WAVE 30 — FINAL BOSS: THE MEGA-WARBOSS!';
+    }
+  } else if (eventId === 'event_division_part1') {
+    if (waveNumber === 1) {
+      groups.push({ enemyId: 'riot_looter', count: c(9), interval: 0.85, delay: 0, pathIndex: 0 });
+    } else if (waveNumber === 2) {
+      groups.push({ enemyId: 'riot_looter', count: c(8), interval: 0.75, delay: 0, pathIndex: 0 });
+      groups.push({ enemyId: 'cleaner_pyro', count: c(3), interval: 1.2, delay: 2, pathIndex: 0 });
+    } else {
+      groups.push({ enemyId: 'riot_looter', count: c(6 + Math.floor(scale * 0.8)), interval: 0.55, delay: 0, pathIndex: 0 });
+      groups.push({ enemyId: 'cleaner_pyro', count: c(3 + Math.floor(scale * 0.55)), interval: 0.9, delay: 1.5, pathIndex: 0 });
+      if (waveNumber >= 7) {
+        groups.push({ enemyId: 'lmb_shield', count: c(1 + Math.floor((waveNumber - 5) * 0.35)), interval: 1.7, delay: 3, pathIndex: 0 });
+      }
+      if (waveNumber >= 13) {
+        groups.push({ enemyId: 'jetpack_raider', count: c(3 + Math.floor((waveNumber - 11) * 0.4)), interval: 1.0, delay: 4, pathIndex: 0 });
+      }
+    }
+    if (waveNumber === 25) {
+      groups.push({ enemyId: 'boss_joe_ferro', count: 1, interval: 1, delay: 5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 25 — SUB-BOSS: JOE FERRO ENTERING THE DARK ZONE!';
+    } else if (waveNumber === 30) {
+      groups.push({ enemyId: 'boss_bliss_chopper', count: 1, interval: 1, delay: 5.5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 30 — FINAL BOSS: COLONEL BLISS GUNSHIP!';
+    }
+  } else if (eventId === 'event_division_part2') {
+    if (waveNumber === 1) {
+      groups.push({ enemyId: 'hyena_rusher', count: c(9), interval: 0.75, delay: 0, pathIndex: lane(0) });
+    } else {
+      groups.push({ enemyId: 'hyena_rusher', count: c(6 + Math.floor(scale * 0.85)), interval: 0.5, delay: 0, pathIndex: lane(waveNumber) });
+      groups.push({ enemyId: 'outcast_bomber', count: c(4 + Math.floor(scale * 0.55)), interval: 0.85, delay: 1.5, pathIndex: lane(1) });
+      if (waveNumber >= 8) {
+        groups.push({ enemyId: 'black_tusk_robot', count: c(1 + Math.floor((waveNumber - 6) * 0.38)), interval: 1.6, delay: 3, pathIndex: 0 });
+      }
+      if (waveNumber >= 14) {
+        groups.push({ enemyId: 'cyber_drone_elite', count: c(2 + Math.floor((waveNumber - 12) * 0.4)), interval: 1.1, delay: 4, pathIndex: lane(1) });
+      }
+    }
+    if (waveNumber === 25) {
+      groups.push({ enemyId: 'boss_razorback_proto', count: 1, interval: 1, delay: 5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 25 — SUB-BOSS: BLACK TUSK RAZORBACK PROTOTYPE!';
+    } else if (waveNumber === 30) {
+      groups.push({ enemyId: 'boss_chimera_titan', count: 1, interval: 1, delay: 5.5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 30 — FINAL BOSS: BLACK TUSK CHIMERA TITAN!';
+    }
+  } else if (eventId === 'event_santas_plea') {
+    if (waveNumber === 1) {
+      groups.push({ enemyId: 'plague_elf', count: c(9), interval: 0.85, delay: 0, pathIndex: 0 });
+    } else {
+      groups.push({ enemyId: 'plague_elf', count: c(6 + Math.floor(scale * 0.85)), interval: 0.55, delay: 0, pathIndex: 0 });
+      groups.push({ enemyId: 'toxic_reindeer', count: c(3 + Math.floor(scale * 0.55)), interval: 0.9, delay: 1.5, pathIndex: 0 });
+      if (waveNumber >= 7) {
+        groups.push({ enemyId: 'plague_nutcracker', count: c(1 + Math.floor((waveNumber - 5) * 0.35)), interval: 1.7, delay: 3, pathIndex: 0 });
+      }
+      if (waveNumber >= 13) {
+        groups.push({ enemyId: 'frostbite_drone', count: c(3 + Math.floor((waveNumber - 11) * 0.38)), interval: 1.0, delay: 4, pathIndex: 0 });
+      }
+    }
+    if (waveNumber === 25) {
+      groups.push({ enemyId: 'boss_plague_toy_mech', count: 1, interval: 1, delay: 5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 25 — SUB-BOSS: PLAGUE TOY-MECH!';
+    } else if (waveNumber === 30) {
+      groups.push({ enemyId: 'boss_plague_krampus', count: 1, interval: 1, delay: 5.5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 30 — FINAL BOSS: PLAGUE-LORD KRAMPUS!';
+    }
+  } else if (eventId === 'event_summer_break') {
+    if (waveNumber === 1) {
+      groups.push({ enemyId: 'crab_crawler', count: c(9), interval: 0.8, delay: 0, pathIndex: 0 });
+    } else {
+      groups.push({ enemyId: 'crab_crawler', count: c(6 + Math.floor(scale * 0.85)), interval: 0.55, delay: 0, pathIndex: 0 });
+      groups.push({ enemyId: 'fish_person_raider', count: c(4 + Math.floor(scale * 0.6)), interval: 0.8, delay: 1.5, pathIndex: 0 });
+      if (waveNumber >= 8) {
+        groups.push({ enemyId: 'abyssal_harpooner', count: c(1 + Math.floor((waveNumber - 6) * 0.35)), interval: 1.65, delay: 3, pathIndex: 0 });
+      }
+      if (waveNumber >= 14) {
+        groups.push({ enemyId: 'storm_wyvern', count: c(2 + Math.floor((waveNumber - 12) * 0.35)), interval: 1.4, delay: 4, pathIndex: 0 });
+      }
+    }
+    if (waveNumber === 25) {
+      groups.push({ enemyId: 'boss_shark_titan', count: 1, interval: 1, delay: 5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 25 — SUB-BOSS: MEGALODON SHARK-TITAN!';
+    } else if (waveNumber === 30) {
+      groups.push({ enemyId: 'boss_kraken_king', count: 1, interval: 1, delay: 5.5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 30 — FINAL BOSS: THE KRAKEN-KING!';
     }
   } else {
     // event_paradox_protocol (30 waves, Era shifts every 5 waves)

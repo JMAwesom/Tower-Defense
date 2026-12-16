@@ -116,14 +116,14 @@ export const GAME_MODES: GameModeConfig[] = [
   {
     id: 'easy', name: 'Easy', subtitle: '30 Waves · Bosses Wave 25 & 30 · Plague Enforcer',
     startingCash: 950, startingBaseHp: 200, totalWaves: 30, hpMultiplier: 0.85, speedMultiplier: 0.92,
-    goldReward: 500, crystalReward: 30,
+    goldReward: 500, crystalReward: 0,
     description: 'Standard GDA training deployment. Introduces Armored & Stealth enemies before Plague Enforcer.',
     bossName: 'Plague Enforcer',
   },
   {
     id: 'intermediate', name: 'Intermediate', subtitle: '30 Waves · Bosses Wave 25 & 30 · Plague Doctor',
     startingCash: 1100, startingBaseHp: 175, totalWaves: 30, hpMultiplier: 1.0, speedMultiplier: 1.0,
-    goldReward: 850, crystalReward: 65,
+    goldReward: 850, crystalReward: 0,
     description: 'Introduces Flying Scout Drones, burn-dealing Revived Zombies, and the Revived Plague Doctor.',
     bossName: 'Revived Plague Doctor',
   },

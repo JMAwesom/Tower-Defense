@@ -15,7 +15,7 @@ interface LobbyScene3DProps {
   onClickLoadoutSlot?: (slotIndex: number) => void;
 }
 
-type LobbyTabName = 'deploy' | 'events' | 'loadout' | 'armory' | 'audio' | 'settings';
+type LobbyTabName = 'deploy' | 'events' | 'loadout' | 'armory' | 'research' | 'audio' | 'settings';
 
 // Camera framing for each lobby tab. The camera eases toward these each frame.
 const TAB_FRAMING: Record<LobbyTabName, { pos: THREE.Vector3; look: THREE.Vector3 }> = {
@@ -23,6 +23,7 @@ const TAB_FRAMING: Record<LobbyTabName, { pos: THREE.Vector3; look: THREE.Vector
   events: { pos: new THREE.Vector3(0, 8.6, 15.2), look: new THREE.Vector3(0, 1.4, -3.5) },
   loadout: { pos: new THREE.Vector3(0, 5.2, 10.6), look: new THREE.Vector3(0, 1.6, -1.6) },
   armory: { pos: new THREE.Vector3(-1.2, 3.4, 5.6), look: new THREE.Vector3(-0.9, 1.35, -0.4) },
+  research: { pos: new THREE.Vector3(-1.5, 4.2, 7.0), look: new THREE.Vector3(-0.6, 1.5, -1.0) },
   audio: { pos: new THREE.Vector3(2.8, 6.2, 13.4), look: new THREE.Vector3(0, 1.5, -2.4) },
   settings: { pos: new THREE.Vector3(0, 8.2, 12.6), look: new THREE.Vector3(0, 1.4, -2.4) },
 };
@@ -75,6 +76,7 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -682,5 +684,5 @@ export const LobbyScene3D: React.FC<LobbyScene3DProps> = ({
     };
   }, [graphicsQuality]);
 
-  return <div ref={containerRef} className="fixed inset-0 z-0" />;
+  return <div ref={containerRef} className="fixed inset-0 z-0" style={{ touchAction: 'none' }} />;
 };

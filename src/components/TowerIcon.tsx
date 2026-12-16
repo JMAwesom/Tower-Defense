@@ -25,9 +25,16 @@ export const TowerIcon: React.FC<TowerIconProps> = ({ tower, size = 36, classNam
       silhouette === 'farm' ||
       silhouette === 'stand' ||
       silhouette === 'automaton_factory' ||
-      silhouette === 'camp' ? (
+      silhouette === 'camp' ||
+      silhouette === 'prison' ||
+      silhouette === 'mo_foundry' ||
+      silhouette === 'div_bastion' ? (
         <rect x="6" y="6" width="28" height="28" rx="5" fill={primaryColor} stroke="#0B111A" strokeWidth="2" />
-      ) : silhouette === 'warship' || silhouette === 'boat' || silhouette === 'dreadnought' ? (
+      ) : silhouette === 'warship' ||
+        silhouette === 'boat' ||
+        silhouette === 'dreadnought' ||
+        silhouette === 'polar_express' ||
+        silhouette === 'flying_dutchman' ? (
         <ellipse cx="20" cy="20" rx="16" ry="10" fill={primaryColor} stroke="#0B111A" strokeWidth="2" />
       ) : (
         <circle cx="20" cy="20" r="14" fill={primaryColor} stroke="#0B111A" strokeWidth="2" />
@@ -71,15 +78,116 @@ export const TowerIcon: React.FC<TowerIconProps> = ({ tower, size = 36, classNam
           <rect x="12" y="21" width="16" height="7" rx="1.5" fill={accentColor} />
         </>
       )}
-      {silhouette === 'helicopter' && (
+      {(silhouette === 'helicopter' || silhouette === 'div_chopper' || silhouette === 'mo_valkyrie') && (
         <>
           <circle cx="20" cy="20" r="7" fill={secondaryColor} />
           <line x1="6" y1="20" x2="34" y2="20" stroke={accentColor} strokeWidth="2.5" strokeLinecap="round" />
           <line x1="20" y1="6" x2="20" y2="34" stroke={accentColor} strokeWidth="2.5" strokeLinecap="round" />
+          {silhouette === 'mo_valkyrie' && <circle cx="20" cy="20" r="3.5" fill="#FDE047" />}
         </>
       )}
       {silhouette === 'plane' && (
         <polygon points="34,20 11,9 16,20 11,31" fill={secondaryColor} stroke={accentColor} strokeWidth="1.5" />
+      )}
+
+      {/* Prison, Christmas, Summer, Division & Magnum Opus Silhouettes */}
+      {silhouette === 'prison' && (
+        <>
+          <rect x="10" y="12" width="20" height="16" rx="1.5" fill={secondaryColor} opacity="0.35" />
+          <line x1="14" y1="10" x2="14" y2="30" stroke={secondaryColor} strokeWidth="2" />
+          <line x1="20" y1="10" x2="20" y2="30" stroke={secondaryColor} strokeWidth="2" />
+          <line x1="26" y1="10" x2="26" y2="30" stroke={secondaryColor} strokeWidth="2" />
+          <circle cx="20" cy="14" r="2.8" fill={accentColor} />
+        </>
+      )}
+      {silhouette === 'polar_express' && (
+        <>
+          <rect x="7" y="14" width="22" height="12" rx="2" fill={secondaryColor} />
+          <polygon points="29,15 36,20 29,25" fill={accentColor} />
+          <circle cx="13" cy="20" r="3" fill="#38BDF8" />
+          <line x1="7" y1="30" x2="33" y2="30" stroke="#BAE6FD" strokeWidth="2" />
+        </>
+      )}
+      {silhouette === 'flying_dutchman' && (
+        <>
+          <polygon points="14,25 14,9 26,17" fill={secondaryColor} opacity="0.9" />
+          <polygon points="21,25 21,11 31,18" fill={accentColor} opacity="0.85" />
+          <line x1="8" y1="26" x2="32" y2="26" stroke={accentColor} strokeWidth="2.2" strokeLinecap="round" />
+        </>
+      )}
+      {silhouette === 'bell_tower' && (
+        <>
+          <path d="M13 26C13 18 15 12 20 12C25 12 27 18 27 26H13Z" fill={secondaryColor} stroke={accentColor} strokeWidth="1.5" />
+          <circle cx="20" cy="28" r="2.6" fill={accentColor} />
+        </>
+      )}
+      {silhouette === 'watchtower' && (
+        <>
+          <polygon points="12,30 15,12 25,12 28,30" fill={secondaryColor} />
+          <rect x="13" y="10" width="14" height="5" rx="1" fill={accentColor} />
+          <circle cx="20" cy="21" r="2.5" fill="#FDE047" />
+        </>
+      )}
+      {silhouette === 'div_turret' && (
+        <>
+          <polygon points="20,9 29,15 26,28 14,28 11,15" fill={secondaryColor} />
+          <rect x="20" y="17.5" width="14" height="4.5" rx="1" fill={accentColor} />
+          <circle cx="20" cy="20" r="3.2" fill={accentColor} />
+        </>
+      )}
+      {silhouette === 'div_hive' && (
+        <>
+          <polygon points="20,9 29,14 29,26 20,31 11,26 11,14" fill="none" stroke={secondaryColor} strokeWidth="2.2" />
+          <circle cx="20" cy="20" r="5" fill={accentColor} />
+          <circle cx="20" cy="12" r="2" fill={secondaryColor} />
+          <circle cx="20" cy="28" r="2" fill={secondaryColor} />
+        </>
+      )}
+      {silhouette === 'div_mortar' && (
+        <>
+          <circle cx="19" cy="23" r="7" fill={secondaryColor} />
+          <rect x="17" y="8" width="7" height="15" rx="2" transform="rotate(32 20 20)" fill={accentColor} />
+        </>
+      )}
+      {silhouette === 'div_warhound' && (
+        <>
+          <rect x="11" y="15" width="18" height="10" rx="2" fill={secondaryColor} />
+          <rect x="24" y="11" width="11" height="4" rx="1" fill={accentColor} />
+          <line x1="14" y1="25" x2="11" y2="32" stroke={accentColor} strokeWidth="2.2" strokeLinecap="round" />
+          <line x1="26" y1="25" x2="29" y2="32" stroke={accentColor} strokeWidth="2.2" strokeLinecap="round" />
+        </>
+      )}
+      {silhouette === 'div_bastion' && (
+        <>
+          <rect x="10" y="11" width="20" height="18" rx="3" fill={secondaryColor} />
+          <rect x="15" y="16" width="10" height="8" rx="1" fill={accentColor} />
+        </>
+      )}
+      {silhouette === 'mo_bombardier' && (
+        <>
+          <circle cx="18" cy="21" r="8" fill={secondaryColor} />
+          <rect x="18" y="13" width="16" height="4" rx="1" fill={accentColor} />
+          <rect x="18" y="21" width="16" height="4" rx="1" fill={accentColor} />
+          <circle cx="18" cy="21" r="3" fill="#FDE047" />
+        </>
+      )}
+      {silhouette === 'mo_foundry' && (
+        <>
+          <rect x="9" y="11" width="22" height="18" rx="2" fill={secondaryColor} />
+          <polygon points="20,13 27,20 20,27 13,20" fill={accentColor} />
+        </>
+      )}
+      {silhouette === 'mo_prism' && (
+        <>
+          <polygon points="20,7 31,20 20,33 9,20" fill={secondaryColor} stroke={accentColor} strokeWidth="2" />
+          <circle cx="20" cy="20" r="4.5" fill="#FFFFFF" />
+        </>
+      )}
+      {silhouette === 'mo_aegis' && (
+        <>
+          <polygon points="20,7 30,12 28,25 20,33 12,25 10,12" fill={secondaryColor} stroke={accentColor} strokeWidth="2" />
+          <rect x="18.5" y="11" width="3" height="18" rx="1" fill="#FDE047" />
+        </>
       )}
 
       {/* Frostpunk Silhouettes */}

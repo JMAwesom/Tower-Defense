@@ -47,6 +47,7 @@ import {
   GameModeId,
   GraphicsQuality,
   MatchHUDState,
+  MatchSecretTracker,
   PlacedTower,
 } from '../types/game';
 import { TowerIcon } from './TowerIcon';
@@ -58,6 +59,7 @@ interface MatchViewProps {
   eventId?: EventId | null;
   eventDifficulty?: EventDifficulty;
   loadout: string[];
+  isFirstEventWinEligible?: boolean;
   graphicsQuality: GraphicsQuality;
   touchConfirmPlacement: boolean;
   onSetGraphicsQuality: (q: GraphicsQuality) => void;
@@ -67,9 +69,12 @@ interface MatchViewProps {
     wave: number;
     goldEarned: number;
     crystalsEarned: number;
+    customTokensEarned?: number;
     eventCoinsEarned?: number;
+    moCoresEarned?: number;
     eventId?: EventId;
     eventDifficulty?: EventDifficulty;
+    secretTracker?: MatchSecretTracker;
   }) => void;
   onExit: () => void;
 }
@@ -90,6 +95,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
   eventId,
   eventDifficulty = 'normal',
   loadout,
+  isFirstEventWinEligible = false,
   graphicsQuality,
   touchConfirmPlacement,
   onSetGraphicsQuality,
@@ -179,6 +185,96 @@ export const MatchView: React.FC<MatchViewProps> = ({
     }
   }, []);
 
+  const computeMatchRewards = useCallback(
+    (nextHud: MatchHUDState) => {
+      const isWin = nextHud.phase === 'VICTORY';
+      const isEndless = !activeEvent && (mode.id === 'endless' || mode.id === 'frost_endless');
+      const totalW = activeEvent ? activeEvent.totalWaves : mode.totalWaves;
+      const waveFraction = totalW > 0 ? nextHud.wave / totalW : nextHud.wave / 10;
+
+      const goldEarned = isWin
+        ? eventGoldReward
+        : isEndless
+          ? nextHud.wave * eventGoldReward
+          : Math.round(eventGoldReward * waveFraction * 0.45);
+
+      const strictCrystalZero = !activeEvent && (mode.id === 'easy' || mode.id === 'intermediate');
+      const crystalsEarned = strictCrystalZero
+        ? 0
+        : isWin
+          ? eventCrystalReward
+          : isEndless
+            ? nextHud.wave * eventCrystalReward
+            : Math.round(eventCrystalReward * waveFraction * 0.35);
+
+      let customTokensEarned = 0;
+      if (isWin) {
+        if (activeEvent) {
+          customTokensEarned = eventDifficulty === 'nightmare' ? 3 : 2;
+        } else if (mode.id === 'nightmare') {
+          customTokensEarned = 3;
+        } else if (
+          mode.id === 'elite' ||
+          mode.id === 'expert' ||
+          mode.id === 'frost_standard' ||
+          mode.id === 'frost_survival'
+        ) {
+          customTokensEarned = 2;
+        } else {
+          customTokensEarned = 1;
+        }
+      } else if (isEndless) {
+        customTokensEarned = Math.floor(Math.max(0, nextHud.wave - 1) / 15);
+      }
+
+      const eventCoinsEarned = activeEvent
+        ? isWin
+          ? eventDifficulty === 'nightmare'
+            ? (activeEvent.nightmareRewards.eventCoins ?? 450)
+            : (activeEvent.normalRewards.eventCoins ?? 250)
+          : nextHud.wave * (eventDifficulty === 'nightmare' ? 12 : 8)
+        : 0;
+
+      let moCoresEarned = 0;
+      if (activeEvent) {
+        if (isWin) {
+          moCoresEarned =
+            eventDifficulty === 'nightmare'
+              ? (activeEvent.nightmareRewards.moCores ?? 5)
+              : (activeEvent.normalRewards.moCores ?? 3);
+        }
+      } else if (mode.id === 'nightmare') {
+        if (isWin) moCoresEarned = 5;
+      } else if (isEndless) {
+        const clearedWave = isWin ? nextHud.wave : nextHud.wave - 1;
+        if (clearedWave >= 25) {
+          moCoresEarned = Math.floor((clearedWave - 20) / 5) * 2;
+        }
+      }
+
+      const firstTimeMoBonus = activeEvent && isWin && isFirstEventWinEligible ? 3 : 0;
+
+      return {
+        isWin,
+        goldEarned,
+        crystalsEarned,
+        customTokensEarned,
+        eventCoinsEarned,
+        moCoresEarned,
+        firstTimeMoBonus,
+      };
+    },
+    [
+      activeEvent,
+      eventCrystalReward,
+      eventDifficulty,
+      eventGoldReward,
+      isFirstEventWinEligible,
+      mode.id,
+      mode.totalWaves,
+    ]
+  );
+
   const handleMatchEndCheck = useCallback(
     (nextHud: MatchHUDState) => {
       if (
@@ -186,39 +282,22 @@ export const MatchView: React.FC<MatchViewProps> = ({
         !rewardClaimedRef.current
       ) {
         rewardClaimedRef.current = true;
-        const isWin = nextHud.phase === 'VICTORY';
-        const isEndless = !activeEvent && (mode.id === 'endless' || mode.id === 'frost_endless');
-        const totalW = activeEvent ? activeEvent.totalWaves : mode.totalWaves;
-        const waveFraction = totalW > 0 ? nextHud.wave / totalW : nextHud.wave / 10;
-        const goldEarned = isWin
-          ? eventGoldReward
-          : isEndless
-            ? nextHud.wave * eventGoldReward
-            : Math.round(eventGoldReward * waveFraction * 0.45);
-        const crystalsEarned = isWin
-          ? eventCrystalReward
-          : isEndless
-            ? nextHud.wave * eventCrystalReward
-            : Math.round(eventCrystalReward * waveFraction * 0.35);
-        const eventCoinsEarned = activeEvent
-          ? isWin
-            ? eventDifficulty === 'nightmare'
-              ? 450
-              : 250
-            : nextHud.wave * (eventDifficulty === 'nightmare' ? 12 : 8)
-          : 0;
+        const rewards = computeMatchRewards(nextHud);
         onMatchEnd({
-          victory: isWin,
+          victory: rewards.isWin,
           wave: nextHud.wave,
-          goldEarned,
-          crystalsEarned,
-          eventCoinsEarned,
+          goldEarned: rewards.goldEarned,
+          crystalsEarned: rewards.crystalsEarned,
+          customTokensEarned: rewards.customTokensEarned,
+          eventCoinsEarned: rewards.eventCoinsEarned,
+          moCoresEarned: rewards.moCoresEarned,
           eventId: activeEvent?.id,
           eventDifficulty,
+          secretTracker: nextHud.secretTracker,
         });
       }
     },
-    [activeEvent, eventDifficulty, eventGoldReward, eventCrystalReward, mode.id, mode.totalWaves, onMatchEnd]
+    [activeEvent?.id, computeMatchRewards, eventDifficulty, onMatchEnd]
   );
 
   const handlePlaceTower = useCallback(
@@ -828,6 +907,46 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 ERA: {hud.activeEra}
               </span>
             )}
+
+            {activeEvent.id === 'event_santas_plea' && hud.secretTracker && (() => {
+              const st = hud.secretTracker;
+              const eligible =
+                !st.hadBaseDamage &&
+                st.towerDeaths === 0 &&
+                !st.usedNonFrostTower &&
+                !st.usedHealerTower;
+              return (
+                <span
+                  className={`px-2 py-0.5 rounded border font-mono font-bold ${
+                    eligible
+                      ? 'bg-emerald-950/80 border-emerald-500/60 text-emerald-300'
+                      : 'bg-slate-900 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {eligible ? 'SECRET TRACK: POLAR EXPRESS ACTIVE' : 'SECRET TRACK: FAILED'}
+                </span>
+              );
+            })()}
+
+            {activeEvent.id === 'event_summer_break' && hud.secretTracker && (() => {
+              const st = hud.secretTracker;
+              const eligible =
+                eventDifficulty === 'nightmare' ||
+                (!st.hadBaseDamage && st.navalAliveCount >= 1);
+              return (
+                <span
+                  className={`px-2 py-0.5 rounded border font-mono font-bold ${
+                    eligible
+                      ? 'bg-cyan-950/80 border-cyan-500/60 text-cyan-300'
+                      : 'bg-slate-900 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {eligible
+                    ? 'SECRET TRACK: FLYING DUTCHMAN READY'
+                    : 'SECRET: 0 BASE DMG + 1 NAVAL TOWER'}
+                </span>
+              );
+            })()}
           </div>
         )}
 
@@ -978,7 +1097,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
       {/* LEFT-SIDE INSPECTOR PANEL */}
       {selectedTower && selectedDef && selectedStats && (
-        <aside className="absolute top-24 sm:top-20 left-2 sm:left-3 bottom-32 sm:bottom-28 max-h-[calc(100vh-14rem)] w-[340px] max-w-[92vw] z-20 bg-[#0D1521] border border-slate-700 rounded-md p-3 flex flex-col justify-between overflow-y-auto shadow-2xl">
+        <aside
+          className="absolute top-24 sm:top-20 left-2 sm:left-3 bottom-32 sm:bottom-28 max-h-[calc(100vh-14rem)] w-[340px] max-w-[92vw] z-20 bg-[#0D1521] border border-slate-700 rounded-md p-3 flex flex-col justify-between overflow-y-auto overscroll-contain shadow-2xl"
+          style={{ touchAction: 'pan-y' }}
+          onWheel={(e) => e.stopPropagation()}
+        >
           <div className="space-y-2.5">
             {/* Header */}
             <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-800">
@@ -988,11 +1111,18 @@ export const MatchView: React.FC<MatchViewProps> = ({
                   <div className="font-display text-lg font-bold text-slate-100 truncate leading-tight">
                     {selectedDef.name}
                   </div>
-                  <div className="text-[11px] font-mono text-amber-400">
-                    {selectedDef.isSinglePath
-                      ? `Level ${selectedTower.topLevel}/5`
-                      : `Path ${selectedTower.topLevel}-${selectedTower.bottomLevel}`}
-                    {selectedTower.terrainPlacedOn === 'Cliff' && ' · Cliff +15% RNG'}
+                  <div className="text-[11px] font-mono text-amber-400 flex flex-wrap items-center gap-1.5">
+                    <span>
+                      {selectedDef.isSinglePath
+                        ? `Level ${selectedTower.topLevel}/5`
+                        : `Path ${selectedTower.topLevel}-${selectedTower.bottomLevel}`}
+                      {selectedTower.terrainPlacedOn === 'Cliff' && ' · Cliff +15% RNG'}
+                    </span>
+                    {selectedStats.noHeal && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-950 border border-rose-500/70 text-rose-300 text-[9px] font-bold">
+                        NO HEAL
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1507,8 +1637,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
       {/* Settings & Audio Modal */}
       {showPauseModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-lg bg-[#0D1521] border border-slate-700 p-5 space-y-5 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          onWheel={(e) => e.stopPropagation()}
+        >
+          <div className="w-full max-w-2xl max-h-[88dvh] overflow-y-auto overscroll-contain rounded-lg bg-[#0D1521] border border-slate-700 p-5 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h2 className="font-display text-2xl font-bold text-slate-100">
                 Tactical Audio & Graphics Settings
@@ -1611,45 +1744,84 @@ export const MatchView: React.FC<MatchViewProps> = ({
               );
             })()}
 
-            <div className="grid grid-cols-2 gap-3 p-3.5 rounded bg-[#0B111A] border border-slate-800 text-xs tabular-nums">
-              <div>
-                <div className="text-slate-400">Wave Reached</div>
-                <div className="font-mono text-base font-semibold text-slate-100">{hud.wave}</div>
-              </div>
-              <div>
-                <div className="text-slate-400">Total Damage</div>
-                <div className="font-mono text-base font-semibold text-amber-400">
-                  {hud.totalDamageDealt.toLocaleString()}
+            {hud.phase === 'VICTORY' && activeEvent && (() => {
+              const st = hud.secretTracker;
+              const unlockedSecretId =
+                activeEvent.id === 'event_santas_plea' &&
+                st &&
+                !st.hadBaseDamage &&
+                st.towerDeaths === 0 &&
+                !st.usedNonFrostTower &&
+                !st.usedHealerTower
+                  ? 'polar_express'
+                  : activeEvent.id === 'event_summer_break' &&
+                      (eventDifficulty === 'nightmare' ||
+                        (st && !st.hadBaseDamage && st.navalAliveCount >= 1))
+                    ? 'flying_dutchman'
+                    : null;
+              const secretDef = unlockedSecretId ? getTowerById(unlockedSecretId) : undefined;
+              if (!secretDef) return null;
+              return (
+                <div className="p-3 rounded-lg bg-rose-950/55 border border-rose-400/70 flex items-center gap-3">
+                  <TowerIcon tower={secretDef} size={36} className="shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-rose-300 flex items-center gap-1">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Secret Tower Challenge Completed!
+                    </div>
+                    <div className="text-sm font-bold text-slate-100">{secretDef.name}</div>
+                    <div className="text-[11px] text-rose-200">
+                      Secret prototype unlocked in your Armory!
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <div className="text-slate-400">Hostiles Neutralized</div>
-                <div className="font-mono text-base font-semibold text-slate-100">
-                  {hud.totalKills.toLocaleString()}
-                </div>
-              </div>
-              <div>
-                <div className="text-slate-400">Rewards Earned</div>
-                <div className="font-mono text-sm font-semibold text-sky-400">
-                  {hud.phase === 'VICTORY' ? (
-                    <>
-                      {eventGoldReward.toLocaleString()} Gold · {eventCrystalReward} Crystals
-                      {activeEvent && (
-                        <span className="block text-purple-300">
-                          +{eventDifficulty === 'nightmare' ? 450 : 250} Event Coins
-                        </span>
+              );
+            })()}
+
+            {(() => {
+              const r = computeMatchRewards(hud);
+              const totalMo = r.moCoresEarned + r.firstTimeMoBonus;
+              return (
+                <div className="grid grid-cols-2 gap-3 p-3.5 rounded bg-[#0B111A] border border-slate-800 text-xs tabular-nums">
+                  <div>
+                    <div className="text-slate-400">Wave Reached</div>
+                    <div className="font-mono text-base font-semibold text-slate-100">{hud.wave}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Total Damage</div>
+                    <div className="font-mono text-base font-semibold text-amber-400">
+                      {hud.totalDamageDealt.toLocaleString()}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Hostiles Neutralized</div>
+                    <div className="font-mono text-base font-semibold text-slate-100">
+                      {hud.totalKills.toLocaleString()}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Rewards Earned</div>
+                    <div className="font-mono text-xs font-semibold space-y-0.5">
+                      <div className="text-amber-400">
+                        +{r.goldEarned.toLocaleString()} Gold · +{r.crystalsEarned} Crystals
+                      </div>
+                      {r.customTokensEarned > 0 && (
+                        <div className="text-cyan-300">+{r.customTokensEarned} Custom Tokens</div>
                       )}
-                    </>
-                  ) : activeEvent ? (
-                    <span className="text-purple-300">
-                      +{hud.wave * (eventDifficulty === 'nightmare' ? 12 : 8)} Event Coins Salvage
-                    </span>
-                  ) : (
-                    'Partial Salvage'
-                  )}
+                      {r.eventCoinsEarned > 0 && (
+                        <div className="text-purple-300">+{r.eventCoinsEarned} Event Coins</div>
+                      )}
+                      {totalMo > 0 && (
+                        <div className="text-orange-300">
+                          +{totalMo} MO Cores
+                          {r.firstTimeMoBonus > 0 ? ' (incl. +3 First Clear)' : ''}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
+              );
+            })()}
 
             <div className="flex items-center justify-end gap-3">
               <button

@@ -1254,6 +1254,348 @@ export function buildTowerMesh3D(
       break;
     }
 
+    case 'prison': {
+      // Concrete Penitentiary Compound, Chain-Link Yard, Watchtower & Cellblock Gate (Top: Guard Armory, Bottom: Riot Yard)
+      const concreteMat = getStdMat('#475569', { roughness: 0.88, metalness: 0.15 });
+      const sirenMat = getStdMat(bottomLevel >= 2 ? '#EF4444' : '#38BDF8', {
+        emissive: bottomLevel >= 2 ? '#DC2626' : '#0EA5E9',
+        emissiveIntensity: 1.5,
+      });
+      addPart(root, boxGeo(4.8, 0.4, 4.6), darkMetal, 0, 0.2, 0);
+      addPart(root, boxGeo(3.9, 1.85, 2.2), concreteMat, -0.25, 1.32, -0.75);
+      addPart(root, boxGeo(3.6, 0.28, 1.8), priMat, -0.25, 2.38, -0.75);
+      // Cellblock Bars
+      for (let b = -1.4; b <= 1.4; b += 0.56) {
+        addPart(root, cylGeo(0.05, 0.05, 1.65, 6), steelMat, b - 0.25, 1.22, 0.4);
+      }
+      // Corner Watchtower + Searchlight
+      addPart(root, boxGeo(1.1, 3.3, 1.1), darkMetal, 1.55, 1.85, -1.35);
+      addPart(root, boxGeo(1.45, 0.95, 1.45), secMat, 1.55, 3.65, -1.35);
+      const beacon = addPart(root, cylGeo(0.28, 0.28, 0.35, 8), sirenMat, 1.55, 4.3, -1.35);
+      root.userData.spinPivot = beacon;
+      // Front Sally-Port Gate Arch
+      addPart(root, boxGeo(0.45, 1.6, 1.6), priMat, -1.75, 1.0, 1.1);
+      addPart(root, boxGeo(0.45, 1.6, 1.6), priMat, 1.75, 1.0, 1.1);
+      addPart(root, boxGeo(3.9, 0.36, 0.55), accMat, 0, 1.9, 1.1);
+      root.userData.muzzleLocal = new THREE.Vector3(1.55, 3.8, -1.35);
+      break;
+    }
+
+    case 'polar_express': {
+      // Heated North Pole Rail Depot + Candy-Stripe Steam Furnace + Twin Turrets
+      const frostGlow = getStdMat('#38BDF8', { emissive: '#0EA5E9', emissiveIntensity: 1.5 });
+      addPart(root, boxGeo(4.8, 0.45, 4.0), darkMetal, 0, 0.22, 0);
+      addPart(root, boxGeo(4.2, 1.6, 3.1), priMat, 0, 1.25, 0);
+      addPart(root, coneGeo(2.35, 1.4, 4), secMat, 0, 2.75, 0, 0, Math.PI / 4, 0);
+      addPart(root, cylGeo(0.42, 0.55, 1.8, 8), brassMat, -1.3, 3.1, -0.7);
+      addPart(root, sphereGeo(0.55, 10, 8), frostGlow, 1.45, 1.4, 0);
+      const wheelBeacon = addPart(root, torusGeo(1.1, 0.1, 6, 18), accMat, 0, 3.8, 0, Math.PI / 2, 0, 0);
+      root.userData.spinPivot = wheelBeacon;
+      root.userData.muzzleLocal = new THREE.Vector3(1.8, 2.0, 0);
+      break;
+    }
+
+    case 'flying_dutchman': {
+      // Spectral Three-Masted Ghost Galleon with Glowing Emerald Cannons & Tattered Sails
+      const ghostGlow = getStdMat('#2DD4BF', { emissive: '#14B8A6', emissiveIntensity: 1.45, transparent: true, opacity: 0.82 });
+      const sailMat = getStdMat('#99F6E4', { emissive: '#0D9488', emissiveIntensity: 0.85, transparent: true, opacity: 0.65, side: THREE.DoubleSide });
+      addPart(root, boxGeo(4.8, 1.05, 1.9), priMat, 0, 1.35, 0);
+      addPart(root, coneGeo(1.05, 1.8, 4), darkMetal, 3.1, 1.45, 0, 0, Math.PI / 4, -Math.PI / 2);
+      addPart(root, boxGeo(1.6, 0.9, 1.75), secMat, -1.6, 2.15, 0);
+      // 3 Masts & Glowing Sails
+      for (const mx of [-1.2, 0.2, 1.5]) {
+        addPart(root, cylGeo(0.11, 0.14, 3.8, 8), darkMetal, mx, 3.3, 0);
+        addPart(root, boxGeo(0.08, 1.85, 1.65), sailMat, mx + 0.1, 3.4, 0);
+      }
+      // Broadside spectral cannons
+      for (const cx of [-1.1, 0.0, 1.1]) {
+        addPart(root, cylGeo(0.11, 0.13, 0.85, 6), ghostGlow, cx, 1.45, -1.15, Math.PI / 2, 0, 0);
+        addPart(root, cylGeo(0.11, 0.13, 0.85, 6), ghostGlow, cx, 1.45, 1.15, Math.PI / 2, 0, 0);
+      }
+      const helm = addPart(root, torusGeo(0.75, 0.08, 6, 16), accMat, -1.6, 3.1, 0);
+      root.userData.spinPivot = helm;
+      root.userData.turretPivot = root;
+      root.userData.muzzleLocal = new THREE.Vector3(2.8, 1.7, 0);
+      break;
+    }
+
+    case 'bell_tower': {
+      // North Pole Festive Carillon Belfry with Swinging Golden Bell & Frost Chime Halo
+      const goldMat = getStdMat('#FACC15', { emissive: '#EAB308', emissiveIntensity: 0.9, metalness: 0.85 });
+      addPart(root, boxGeo(2.9, 0.55, 2.9), darkMetal, 0, 0.28, 0);
+      for (const [px, pz] of [[-0.95, -0.95], [0.95, -0.95], [-0.95, 0.95], [0.95, 0.95]]) {
+        addPart(root, boxGeo(0.38, 3.8, 0.38), priMat, px, 2.35, pz);
+      }
+      addPart(root, coneGeo(1.85, 1.7, 4), secMat, 0, 5.0, 0, 0, Math.PI / 4, 0);
+      const bell = addPart(root, coneGeo(0.68, 1.05, 12), goldMat, 0, 3.3, 0);
+      root.userData.bobPivot = bell;
+      const frostRing = addPart(root, torusGeo(1.35, 0.08, 6, 20), accMat, 0, 2.3, 0, Math.PI / 2, 0, 0);
+      root.userData.spinPivot = frostRing;
+      root.userData.muzzleLocal = new THREE.Vector3(0, 3.4, 0);
+      break;
+    }
+
+    case 'watchtower': {
+      // Coastal Lifeguard Wooden Watchtower with Rescue Buoy, Flare Launcher & Spotter Scope
+      const whiteWood = getStdMat('#F8FAFC', { roughness: 0.72 });
+      addPart(root, boxGeo(2.7, 0.35, 2.7), darkMetal, 0, 0.18, 0);
+      for (const [lx, lz] of [[-0.95, -0.95], [0.95, -0.95], [-0.95, 0.95], [0.95, 0.95]]) {
+        addPart(root, boxGeo(0.24, 2.4, 0.24), whiteWood, lx, 1.4, lz);
+      }
+      addPart(root, boxGeo(2.4, 0.25, 2.4), whiteWood, 0, 2.65, 0);
+      addPart(root, boxGeo(1.75, 1.15, 1.75), priMat, 0, 3.3, 0);
+      addPart(root, coneGeo(1.6, 0.95, 4), priMat, 0, 4.35, 0, 0, Math.PI / 4, 0);
+      addPart(root, torusGeo(0.45, 0.12, 6, 14), priMat, 0.95, 3.1, 0, 0, Math.PI / 2, 0);
+      const turret = new THREE.Group();
+      turret.position.set(0, 3.4, 0);
+      addPart(turret, cylGeo(0.12, 0.15, 1.35, 8), accMat, 0.9, 0.15, 0, 0, 0, Math.PI / 2);
+      root.add(turret);
+      root.userData.turretPivot = turret;
+      root.userData.muzzleMesh = addMuzzleFlash(turret, 1.65, 0.15, 0, '#FACC15');
+      root.userData.muzzleLocal = new THREE.Vector3(1.65, 3.55, 0);
+      break;
+    }
+
+    case 'div_turret': {
+      // Compact SHD Automated Tripod Assault Turret with Orange Division Beacon
+      const shdGlow = getStdMat('#F97316', { emissive: '#EA580C', emissiveIntensity: 1.5 });
+      addPart(root, cylGeo(1.3, 1.5, 0.28, 8), darkMetal, 0, 0.14, 0);
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI * 2) / 3;
+        addPart(root, boxGeo(0.22, 1.3, 0.22), steelMat, Math.cos(a) * 0.72, 0.8, Math.sin(a) * 0.72);
+      }
+      const turret = new THREE.Group();
+      turret.position.set(0, 1.6, 0);
+      const weaponPivot = new THREE.Group();
+      turret.add(weaponPivot);
+      addPart(weaponPivot, boxGeo(1.4, 0.65, 1.05), priMat, 0, 0, 0);
+      addPart(weaponPivot, torusGeo(0.24, 0.06, 6, 12), shdGlow, -0.5, 0.38, 0, Math.PI / 2, 0, 0);
+      addPart(weaponPivot, cylGeo(0.1, 0.12, 1.55, 8), steelMat, 1.05, 0.04, -0.22, 0, 0, Math.PI / 2);
+      addPart(weaponPivot, cylGeo(0.1, 0.12, 1.55, 8), steelMat, 1.05, 0.04, 0.22, 0, 0, Math.PI / 2);
+      root.add(turret);
+      root.userData.turretPivot = turret;
+      root.userData.weaponPivot = weaponPivot;
+      root.userData.muzzleMesh = addMuzzleFlash(weaponPivot, 1.9, 0.04, 0, '#F97316');
+      root.userData.muzzleLocal = new THREE.Vector3(1.9, 1.64, 0);
+      break;
+    }
+
+    case 'div_hive': {
+      // Hexagonal SHD Hive Dispenser with Floating Orange/Cyan Stinger Nanobots
+      const hiveGlow = getStdMat(accentColor, { emissive: accentColor, emissiveIntensity: 1.6 });
+      addPart(root, cylGeo(1.45, 1.7, 0.45, 6), darkMetal, 0, 0.22, 0);
+      addPart(root, cylGeo(0.95, 1.15, 1.5, 6), priMat, 0, 1.15, 0);
+      const swarm = new THREE.Group();
+      swarm.position.set(0, 2.55, 0);
+      addPart(swarm, cylGeo(0.55, 0.55, 0.4, 6), secMat, 0, -0.45, 0);
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        addPart(swarm, coneGeo(0.18, 0.48, 4), hiveGlow, Math.cos(a) * 0.95, 0.2, Math.sin(a) * 0.95, 0, 0, -Math.PI / 2);
+      }
+      root.add(swarm);
+      root.userData.spinPivot = swarm;
+      root.userData.muzzleLocal = new THREE.Vector3(0, 2.6, 0);
+      break;
+    }
+
+    case 'div_mortar': {
+      // Massive Twin-Barrel Heavy SHD Siege Mortar Battery on Hydraulic Outriggers
+      addPart(root, boxGeo(3.6, 0.5, 3.4), darkMetal, 0, 0.25, 0);
+      addPart(root, cylGeo(1.35, 1.55, 0.65, 10), priMat, 0, 0.82, 0);
+      const turret = new THREE.Group();
+      turret.position.set(0, 1.35, 0);
+      const weaponPivot = new THREE.Group();
+      turret.add(weaponPivot);
+      addPart(weaponPivot, boxGeo(1.9, 1.0, 1.85), secMat, -0.1, 0.45, 0);
+      addPart(weaponPivot, cylGeo(0.3, 0.36, 2.5, 10), darkMetal, 1.0, 1.15, -0.45, 0, 0, 0.9);
+      addPart(weaponPivot, cylGeo(0.3, 0.36, 2.5, 10), darkMetal, 1.0, 1.15, 0.45, 0, 0, 0.9);
+      addPart(weaponPivot, sphereGeo(0.32, 8, 6), accMat, -0.8, 0.95, 0);
+      root.add(turret);
+      root.userData.turretPivot = turret;
+      root.userData.weaponPivot = weaponPivot;
+      root.userData.muzzleMesh = addMuzzleFlash(weaponPivot, 2.1, 1.9, 0, '#F59E0B');
+      root.userData.muzzleLocal = new THREE.Vector3(2.1, 3.25, 0);
+      break;
+    }
+
+    case 'div_chopper': {
+      // Airborne Black Tusk / JTF Support Helicopter Hovering Over Helipad
+      const bankGroup = new THREE.Group();
+      root.add(bankGroup);
+      root.userData.bankGroup = bankGroup;
+      addPart(root, cylGeo(1.85, 2.1, 0.28, 10), darkMetal, 0, 0.14, 0);
+      addPart(bankGroup, boxGeo(3.2, 0.95, 1.25), priMat, 0, 3.6, 0);
+      addPart(bankGroup, boxGeo(2.1, 0.38, 0.42), secMat, -2.2, 3.7, 0);
+      addPart(bankGroup, boxGeo(0.85, 0.5, 0.95), accMat, 1.25, 3.65, 0);
+      const rotor = new THREE.Group();
+      rotor.position.set(0, 4.3, 0);
+      addPart(rotor, boxGeo(4.8, 0.08, 0.26), steelMat, 0, 0, 0);
+      addPart(rotor, boxGeo(0.26, 0.08, 4.8), steelMat, 0, 0, 0);
+      bankGroup.add(rotor);
+      root.userData.rotorPivot = rotor;
+      root.userData.turretPivot = bankGroup;
+      root.userData.muzzleMesh = addMuzzleFlash(bankGroup, 1.85, 3.2, 0, '#F97316');
+      root.userData.muzzleLocal = new THREE.Vector3(1.85, 3.2, 0);
+      break;
+    }
+
+    case 'div_warhound': {
+      // Reprogrammed 4-Legged Boston-Dynamics Style Rail-Sniper Warhound Guarding a Terminal
+      const eyeGlow = getStdMat('#EF4444', { emissive: '#DC2626', emissiveIntensity: 1.7 });
+      addPart(root, boxGeo(2.8, 0.35, 2.5), darkMetal, 0, 0.18, 0);
+      for (const [lx, lz] of [[-0.85, -0.7], [0.85, -0.7], [-0.85, 0.7], [0.85, 0.7]]) {
+        addPart(root, boxGeo(0.24, 1.25, 0.24), steelMat, lx, 0.85, lz);
+      }
+      const turret = new THREE.Group();
+      turret.position.set(0, 1.55, 0);
+      const weaponPivot = new THREE.Group();
+      turret.add(weaponPivot);
+      addPart(weaponPivot, boxGeo(2.1, 0.65, 1.15), priMat, 0, 0, 0);
+      addPart(weaponPivot, sphereGeo(0.22, 8, 6), eyeGlow, 1.1, 0.05, 0);
+      addPart(weaponPivot, cylGeo(0.11, 0.14, 2.2, 8), secMat, 1.2, 0.5, 0, 0, 0, Math.PI / 2);
+      root.add(turret);
+      root.userData.turretPivot = turret;
+      root.userData.weaponPivot = weaponPivot;
+      root.userData.muzzleMesh = addMuzzleFlash(weaponPivot, 2.35, 0.5, 0, '#EF4444');
+      root.userData.muzzleLocal = new THREE.Vector3(2.35, 2.05, 0);
+      break;
+    }
+
+    case 'div_bastion': {
+      // White House Bastion Reinforced Concrete Pillbox with Dual Rotary Miniguns & Shield Dome
+      const shieldGlow = getStdMat('#F59E0B', { emissive: '#D97706', emissiveIntensity: 0.7, transparent: true, opacity: 0.22, wireframe: true });
+      addPart(root, cylGeo(2.4, 2.75, 0.65, 8), darkMetal, 0, 0.32, 0);
+      addPart(root, cylGeo(1.85, 2.1, 1.2, 8), priMat, 0, 1.2, 0);
+      const turret = new THREE.Group();
+      turret.position.set(0, 1.95, 0);
+      const weaponPivot = new THREE.Group();
+      turret.add(weaponPivot);
+      addPart(weaponPivot, boxGeo(1.9, 0.95, 1.8), secMat, 0, 0.3, 0);
+      const barrels = addMultiBarrelCluster(weaponPivot, 1.4, 0.3, 0, 1.7, 0.2, 0.08, 4, steelMat, accMat);
+      root.userData.spinBarrels = barrels;
+      root.add(turret);
+      const dome = addPart(root, sphereGeo(2.6, 12, 8), shieldGlow, 0, 1.6, 0);
+      root.userData.shieldDome = dome;
+      root.userData.turretPivot = turret;
+      root.userData.weaponPivot = weaponPivot;
+      root.userData.muzzleMesh = addMuzzleFlash(weaponPivot, 2.4, 0.3, 0, '#FACC15');
+      root.userData.muzzleLocal = new THREE.Vector3(2.4, 2.25, 0);
+      break;
+    }
+
+    case 'mo_bombardier': {
+      // Magnum Opus Apex Bombardier: Dual-Spire Siege Nuclear ICBM Mortar Platform
+      const radGlow = getStdMat('#84CC16', { emissive: '#65A30D', emissiveIntensity: 1.7 });
+      addPart(root, cylGeo(2.5, 2.9, 0.7, 10), darkMetal, 0, 0.35, 0);
+      addPart(root, boxGeo(3.6, 0.9, 3.2), priMat, 0, 1.1, 0);
+      const turret = new THREE.Group();
+      turret.position.set(0, 1.7, 0);
+      const weaponPivot = new THREE.Group();
+      turret.add(weaponPivot);
+      addPart(weaponPivot, boxGeo(2.4, 1.35, 2.2), secMat, -0.2, 0.65, 0);
+      addPart(weaponPivot, cylGeo(0.42, 0.48, 3.1, 10), darkMetal, 1.15, 1.45, -0.55, 0, 0, 0.92);
+      addPart(weaponPivot, cylGeo(0.42, 0.48, 3.1, 10), darkMetal, 1.15, 1.45, 0.55, 0, 0, 0.92);
+      addPart(weaponPivot, sphereGeo(0.55, 10, 8), radGlow, -0.85, 1.45, 0);
+      root.add(turret);
+      root.userData.turretPivot = turret;
+      root.userData.weaponPivot = weaponPivot;
+      root.userData.muzzleMesh = addMuzzleFlash(weaponPivot, 2.45, 2.35, 0, '#84CC16');
+      root.userData.muzzleLocal = new THREE.Vector3(2.45, 4.05, 0);
+      break;
+    }
+
+    case 'mo_foundry': {
+      // Magnum Opus Omega War Foundry: Colossal Triple-Bay Automated Heavy Assembly Gantry
+      const coreGlow = getStdMat('#FB923C', { emissive: '#F97316', emissiveIntensity: 1.8 });
+      addPart(root, boxGeo(5.6, 0.5, 5.2), darkMetal, 0, 0.25, 0);
+      addPart(root, boxGeo(4.8, 2.1, 1.7), priMat, 0, 1.45, -1.55);
+      addPart(root, boxGeo(4.8, 2.1, 1.7), priMat, 0, 1.45, 1.55);
+      addPart(root, boxGeo(5.0, 0.65, 4.8), secMat, 0, 2.8, 0);
+      // Overhead Gantry Crane & Reactor Core
+      addPart(root, boxGeo(1.1, 1.6, 4.2), accMat, 1.1, 3.7, 0);
+      const reactor = addPart(root, sphereGeo(0.85, 12, 10), coreGlow, -1.2, 3.55, 0);
+      root.userData.spinPivot = reactor;
+      addPart(root, cylGeo(0.32, 0.42, 2.2, 8), darkMetal, -1.8, 4.1, -1.5);
+      addPart(root, cylGeo(0.32, 0.42, 2.2, 8), darkMetal, -1.8, 4.1, 1.5);
+      root.userData.muzzleLocal = new THREE.Vector3(0, 3.2, 0);
+      break;
+    }
+
+    case 'mo_prism': {
+      // Magnum Opus Hyperion Prism Core: Concentric Rotating Floating Energy Rings + Multi-Faceted Spire
+      const prismGlow = getStdMat('#38BDF8', { emissive: '#06B6D4', emissiveIntensity: 2.0 });
+      addPart(root, cylGeo(2.2, 2.6, 0.7, 8), darkMetal, 0, 0.35, 0);
+      addPart(root, cylGeo(1.0, 1.55, 2.6, 8), priMat, 0, 1.9, 0);
+      const prismCluster = new THREE.Group();
+      prismCluster.position.set(0, 4.2, 0);
+      addPart(prismCluster, coneGeo(0.82, 2.2, 6), prismGlow, 0, 0.5, 0);
+      addPart(prismCluster, coneGeo(0.82, 1.5, 6), prismGlow, 0, -1.0, 0, Math.PI, 0, 0);
+      addPart(prismCluster, torusGeo(1.45, 0.11, 8, 24), accMat, 0, 0, 0, 0.5, 0, 0);
+      addPart(prismCluster, torusGeo(1.85, 0.09, 8, 24), secMat, 0, 0, 0, -0.5, 0.7, 0);
+      root.add(prismCluster);
+      root.userData.spinPivot = prismCluster;
+      root.userData.turretPivot = prismCluster;
+      root.userData.muzzleLocal = new THREE.Vector3(0, 4.2, 0);
+      break;
+    }
+
+    case 'mo_valkyrie': {
+      // Magnum Opus Valkyrie Super-Gunship: Airborne Quad-Engine Flying Fortress with Belly Turrets
+      const bankGroup = new THREE.Group();
+      root.add(bankGroup);
+      root.userData.bankGroup = bankGroup;
+      const engineGlow = getStdMat('#FACC15', { emissive: '#F59E0B', emissiveIntensity: 1.8 });
+      addPart(bankGroup, boxGeo(6.4, 1.35, 1.75), priMat, 0, 0.65, 0);
+      addPart(bankGroup, coneGeo(0.88, 1.7, 4), darkMatFromStd(darkMetal), 3.9, 0.6, 0, 0, Math.PI / 4, -Math.PI / 2);
+      addPart(bankGroup, boxGeo(1.3, 0.55, 1.15), engineGlow, 2.4, 1.15, 0);
+      // Swept Broad Fortress Wings + Quad Turboprop Rotors
+      addPart(bankGroup, boxGeo(2.0, 0.24, 8.4), secMat, 0.1, 1.1, 0);
+      addPart(bankGroup, boxGeo(0.95, 1.55, 0.22), priMat, -2.9, 1.85, 0);
+      const wingRotors: THREE.Object3D[] = [];
+      for (const pz of [-3.3, -1.9, 1.9, 3.3]) {
+        addPart(bankGroup, boxGeo(1.1, 0.42, 0.42), darkMetal, 0.85, 0.95, pz);
+        const prop = new THREE.Group();
+        prop.position.set(1.45, 0.95, pz);
+        addPart(prop, boxGeo(0.08, 1.25, 0.16), engineGlow, 0, 0, 0);
+        addPart(prop, boxGeo(0.08, 0.16, 1.25), engineGlow, 0, 0, 0);
+        bankGroup.add(prop);
+        wingRotors.push(prop);
+      }
+      root.userData.wingRotors = wingRotors;
+      const turret = new THREE.Group();
+      turret.position.set(0.6, -0.2, 0);
+      addPart(turret, boxGeo(1.1, 0.55, 0.95), darkMetal, 0, 0, 0);
+      addPart(turret, cylGeo(0.14, 0.16, 1.9, 8), accMat, 1.0, 0, 0, 0, 0, Math.PI / 2);
+      bankGroup.add(turret);
+      root.userData.turretPivot = turret;
+      root.userData.muzzleMesh = addMuzzleFlash(turret, 2.0, 0, 0, '#FACC15');
+      root.userData.muzzleLocal = new THREE.Vector3(2.2, 0.2, 0);
+      break;
+    }
+
+    case 'mo_aegis': {
+      // Magnum Opus Aegis Titan-Breaker: Oversized Railgun Citadel on Tracked Chassis
+      const railGlow = getStdMat('#38BDF8', { emissive: '#0EA5E9', emissiveIntensity: 2.0 });
+      addPart(root, boxGeo(4.4, 0.7, 3.8), darkMetal, 0, 0.35, 0);
+      addPart(root, boxGeo(3.6, 0.85, 3.0), priMat, 0, 1.0, 0);
+      const turret = new THREE.Group();
+      turret.position.set(0, 1.65, 0);
+      const weaponPivot = new THREE.Group();
+      turret.add(weaponPivot);
+      addPart(weaponPivot, boxGeo(2.6, 1.15, 2.3), secMat, -0.35, 0.48, 0);
+      // Twin Split Hyper-Magnetic Rail Bars
+      addPart(weaponPivot, boxGeo(4.2, 0.32, 0.35), darkMetal, 2.2, 0.72, -0.36);
+      addPart(weaponPivot, boxGeo(4.2, 0.32, 0.35), darkMetal, 2.2, 0.72, 0.36);
+      addPart(weaponPivot, boxGeo(3.8, 0.18, 0.24), railGlow, 2.2, 0.72, 0);
+      addPart(weaponPivot, sphereGeo(0.5, 10, 8), railGlow, -1.2, 1.15, 0);
+      root.add(turret);
+      root.userData.turretPivot = turret;
+      root.userData.weaponPivot = weaponPivot;
+      root.userData.muzzleMesh = addMuzzleFlash(weaponPivot, 4.45, 0.72, 0, '#38BDF8');
+      root.userData.muzzleLocal = new THREE.Vector3(4.5, 2.35, 0);
+      break;
+    }
+
     case 'decoy':
     default: {
       // Generic twin-barrel turret on a plinth, used by any silhouette without its own model.
@@ -1484,12 +1826,55 @@ export function buildUnitMesh3D(unit: AlliedUnit): THREE.Group {
     return root;
   }
 
-  // 5) Flying Allied Aircraft (AC-130 Spooky, Stealth VTOL, F/A-18 Jets, Stealth Bombers, AWACS, Heavy VTOL)
+  // 4c) 4-Legged Black Tusk Warhound & K9 Attack Hound
+  if (unit.unitRole === 'warhound' || unit.unitRole === 'k9') {
+    const isDog = unit.unitRole === 'k9';
+    const visorMat = getStdMat(isDog ? '#38BDF8' : '#EF4444', { emissive: isDog ? '#0EA5E9' : '#DC2626', emissiveIntensity: 1.6 });
+    const legConfigs = [
+      { key: 'legFL', x: 0.7 * s, z: -0.45 * s },
+      { key: 'legFR', x: 0.7 * s, z: 0.45 * s },
+      { key: 'legBL', x: -0.7 * s, z: -0.45 * s },
+      { key: 'legBR', x: -0.7 * s, z: 0.45 * s },
+    ];
+    for (const lc of legConfigs) {
+      const lp = new THREE.Group();
+      lp.position.set(lc.x, 0.95 * s, lc.z);
+      addPart(lp, boxGeo(0.22 * s, 0.95 * s, 0.22 * s), darkMat, 0, -0.45 * s, 0);
+      root.add(lp);
+      root.userData[lc.key] = lp;
+    }
+    const chassis = new THREE.Group();
+    chassis.position.set(0, 1.15 * s, 0);
+    addPart(chassis, boxGeo(1.75 * s, 0.58 * s, 0.85 * s), hullMat, 0, 0, 0);
+    addPart(chassis, boxGeo(0.55 * s, 0.45 * s, 0.55 * s), darkMat, 0.95 * s, 0.22 * s, 0);
+    addPart(chassis, sphereGeo(0.14 * s, 8, 6), visorMat, 1.22 * s, 0.25 * s, 0);
+    if (!isDog) {
+      addPart(chassis, cylGeo(0.1 * s, 0.12 * s, 1.45 * s, 6), steelMat, 0.55 * s, 0.52 * s, 0, 0, 0, Math.PI / 2);
+    }
+    root.add(chassis);
+    root.userData.chassisGroup = chassis;
+    root.userData.muzzleMesh = addMuzzleFlash(chassis, 1.4 * s, 0.45 * s, 0, '#EF4444');
+    return root;
+  }
+
+  // 4d) Ghost Ship Fleet Vessel (Flying Dutchman)
+  if (unit.unitRole === 'ghost_ship') {
+    const spectralMat = getStdMat('#2DD4BF', { emissive: '#14B8A6', emissiveIntensity: 1.35, transparent: true, opacity: 0.82 });
+    const sailMat = getStdMat('#99F6E4', { emissive: '#0D9488', emissiveIntensity: 0.8, transparent: true, opacity: 0.65, side: THREE.DoubleSide });
+    addPart(root, boxGeo(3.2 * s, 0.85 * s, 1.3 * s), hullMat, 0, 0.85 * s, 0);
+    addPart(root, coneGeo(0.68 * s, 1.35 * s, 4), spectralMat, 2.15 * s, 0.92 * s, 0, 0, Math.PI / 4, -Math.PI / 2);
+    addPart(root, cylGeo(0.08 * s, 0.1 * s, 2.5 * s, 6), darkMat, 0.1 * s, 2.2 * s, 0);
+    addPart(root, boxGeo(0.06 * s, 1.4 * s, 1.3 * s), sailMat, 0.18 * s, 2.3 * s, 0);
+    root.userData.muzzleMesh = addMuzzleFlash(root, 2.6 * s, 0.9 * s, 0, '#2DD4BF');
+    return root;
+  }
+
+  // 5) Flying Allied Aircraft (AC-130 Spooky, Valkyrie Gunship, Stealth VTOL, F/A-18 Jets, Stealth Bombers, AWACS, SHD Drones)
   if (unit.isFlying || unit.unitLayer === 'air') {
     const bankGroup = new THREE.Group();
     root.add(bankGroup);
     root.userData.bankGroup = bankGroup;
-    const isAc130 = unit.unitRole === 'ac130' || /ac-130/i.test(unit.name);
+    const isAc130 = unit.unitRole === 'ac130' || unit.unitRole === 'gunship' || /ac-130|gunship/i.test(unit.name);
     const isVtol = unit.unitRole === 'vtol' || /vtol/i.test(unit.name);
     const isJet = unit.unitRole === 'fighter' || unit.unitRole === 'bomber' || unit.unitRole === 'awacs';
 
@@ -1580,8 +1965,33 @@ export function buildUnitMesh3D(unit: AlliedUnit): THREE.Group {
     return root;
   }
 
-  // 5b) Armored Military Vehicles
-  if (/tank|humvee|stryker|bradley|abrams|behemoth|jltv|ifv|scout/i.test(unit.name)) {
+  // 5b) Prison Bus, SWAT Bearcat & Armored Military Vehicles
+  if (
+    unit.unitRole === 'prison_bus' ||
+    unit.unitRole === 'bearcat' ||
+    /tank|humvee|stryker|bradley|abrams|behemoth|jltv|ifv|scout|bus|bearcat/i.test(unit.name)
+  ) {
+    const isBus = unit.unitRole === 'prison_bus';
+    const isBearcat = unit.unitRole === 'bearcat';
+    if (isBus) {
+      addPart(root, boxGeo(3.6 * s, 0.5 * s, 1.55 * s), darkMat, 0, 0.35 * s, 0);
+      addPart(root, boxGeo(3.5 * s, 1.15 * s, 1.5 * s), hullMat, 0, 1.15 * s, 0);
+      addPart(root, boxGeo(0.45 * s, 0.55 * s, 1.45 * s), glowMat, 1.6 * s, 1.25 * s, 0);
+      addPart(root, sphereGeo(0.2 * s, 8, 6), getStdMat('#EF4444', { emissive: '#DC2626', emissiveIntensity: 1.6 }), 1.2 * s, 1.85 * s, 0);
+      return root;
+    }
+    if (isBearcat) {
+      addPart(root, boxGeo(2.8 * s, 0.55 * s, 1.65 * s), darkMat, 0, 0.35 * s, 0);
+      addPart(root, boxGeo(2.5 * s, 0.88 * s, 1.5 * s), hullMat, 0, 0.98 * s, 0);
+      addPart(root, sphereGeo(0.18 * s, 8, 6), getStdMat('#38BDF8', { emissive: '#0EA5E9', emissiveIntensity: 1.8 }), 0.7 * s, 1.55 * s, 0);
+      const turret = new THREE.Group();
+      turret.position.set(-0.2 * s, 1.5 * s, 0);
+      addPart(turret, boxGeo(0.75 * s, 0.38 * s, 0.75 * s), steelMat, 0, 0.15 * s, 0);
+      addPart(turret, cylGeo(0.08 * s, 0.1 * s, 1.2 * s, 6), darkMat, 0.8 * s, 0.18 * s, 0, 0, 0, Math.PI / 2);
+      root.add(turret);
+      root.userData.turretPivot = turret;
+      return root;
+    }
     addPart(root, boxGeo(2.6 * s, 0.55 * s, 1.75 * s), darkMat, 0, 0.35 * s, 0);
     addPart(root, boxGeo(2.3 * s, 0.65 * s, 1.45 * s), hullMat, 0, 0.85 * s, 0);
     const turret = new THREE.Group();
@@ -1624,7 +2034,7 @@ export function buildUnitMesh3D(unit: AlliedUnit): THREE.Group {
   root.userData.weaponPivot = weaponPivot;
 
   addPart(weaponPivot, boxGeo(0.95 * s, 0.22 * s, 0.22 * s), darkMat, 0.52 * s, 0, 0.2 * s);
-  if (unit.unitRole === 'riot_shield' || /riot shield/i.test(unit.name)) {
+  if (unit.unitRole === 'riot_shield' || unit.unitRole === 'riot_police' || /riot/i.test(unit.name)) {
     const shieldMat = getStdMat('#38BDF8', {
       emissive: '#0EA5E9',
       emissiveIntensity: 0.65,
@@ -1632,6 +2042,11 @@ export function buildUnitMesh3D(unit: AlliedUnit): THREE.Group {
       opacity: 0.82,
     });
     addPart(torso, boxGeo(0.14 * s, 1.35 * s, 0.95 * s), shieldMat, 0.68 * s, 0.35 * s, -0.35 * s);
+  }
+  if (unit.unitRole === 'pyromaniac') {
+    const tankGlow = getStdMat('#F97316', { emissive: '#EA580C', emissiveIntensity: 1.4 });
+    addPart(torso, cylGeo(0.2 * s, 0.2 * s, 0.75 * s, 8), tankGlow, -0.45 * s, 0.48 * s, -0.18 * s);
+    addPart(torso, cylGeo(0.2 * s, 0.2 * s, 0.75 * s, 8), tankGlow, -0.45 * s, 0.48 * s, 0.18 * s);
   }
   root.userData.muzzleMesh = addMuzzleFlash(weaponPivot, 1.05 * s, 0, 0.2 * s, '#FACC15');
 
@@ -1668,8 +2083,25 @@ export function buildEnemyMesh3D(enemy: ActiveEnemy): THREE.Group {
   });
   const darkMat = getStdMat('#0F172A', { metalness: 0.6, roughness: 0.4 });
 
-  // Steampunk Zeppelins & Sky-Kaiser Dirigible Airships
-  if (enemy.archetypeId === 'steampunk_zeppelin' || enemy.archetypeId === 'boss_sky_kaiser') {
+  // Steampunk Zeppelins, Sky-Kaiser Dirigible & Bliss Gunship Helicopter
+  if (
+    enemy.archetypeId === 'steampunk_zeppelin' ||
+    enemy.archetypeId === 'boss_sky_kaiser' ||
+    enemy.archetypeId === 'boss_bliss_chopper'
+  ) {
+    if (enemy.archetypeId === 'boss_bliss_chopper') {
+      addPart(root, boxGeo(4.6 * s, 1.35 * s, 1.65 * s), bodyMat, 0, 2.2 * s, 0);
+      addPart(root, boxGeo(2.8 * s, 0.5 * s, 0.5 * s), darkMat, -3.2 * s, 2.4 * s, 0);
+      addPart(root, boxGeo(1.1 * s, 0.6 * s, 1.15 * s), accMat, 1.8 * s, 2.35 * s, 0);
+      addPart(root, boxGeo(1.3 * s, 0.22 * s, 3.8 * s), darkMat, 0.3 * s, 2.1 * s, 0);
+      const rotor = new THREE.Group();
+      rotor.position.set(0, 3.15 * s, 0);
+      addPart(rotor, boxGeo(6.4 * s, 0.1 * s, 0.32 * s), accMat, 0, 0, 0);
+      addPart(rotor, boxGeo(0.32 * s, 0.1 * s, 6.4 * s), accMat, 0, 0, 0);
+      root.add(rotor);
+      root.userData.rotorPivot = rotor;
+      return root;
+    }
     const zLen = isBoss ? 5.6 * s : 4.2 * s;
     addPart(root, sphereGeo(1.35 * s, 12, 10), bodyMat, 0, 2.35 * s, 0).scale.set(zLen / (2.5 * s), 0.78, 0.85);
     addPart(root, torusGeo(1.12 * s, 0.1 * s, 6, 16), accMat, 0, 2.35 * s, 0, 0, Math.PI / 2, 0);
@@ -1678,6 +2110,42 @@ export function buildEnemyMesh3D(enemy: ActiveEnemy): THREE.Group {
     if (isBoss) {
       addPart(root, cylGeo(0.16 * s, 0.18 * s, 1.8 * s, 6), accMat, 1.2 * s, 0.8 * s, -0.75 * s, 0, 0, Math.PI / 2);
       addPart(root, cylGeo(0.16 * s, 0.18 * s, 1.8 * s, 6), accMat, 1.2 * s, 0.8 * s, 0.75 * s, 0, 0, Math.PI / 2);
+    }
+    return root;
+  }
+
+  // Quadruped / Robotic Bosses (Razorback Proto & Black Tusk Robot)
+  if (enemy.archetypeId === 'boss_razorback_proto' || enemy.archetypeId === 'black_tusk_robot') {
+    addPart(root, boxGeo(2.4 * s, 0.9 * s, 2.0 * s), bodyMat, 0, 1.35 * s, 0);
+    for (const [lx, lz] of [[-0.9 * s, -0.9 * s], [0.9 * s, -0.9 * s], [-0.9 * s, 0.9 * s], [0.9 * s, 0.9 * s]]) {
+      addPart(root, boxGeo(0.32 * s, 1.2 * s, 0.32 * s), darkMat, lx, 0.6 * s, lz);
+    }
+    addPart(root, sphereGeo(0.45 * s, 10, 8), accMat, 0.95 * s, 1.4 * s, 0);
+    addPart(root, cylGeo(0.2 * s, 0.22 * s, 1.7 * s, 8), darkMat, 1.05 * s, 2.0 * s, 0, 0, 0, Math.PI / 2);
+    return root;
+  }
+
+  // Summer Abyssal Crustaceans, Sharks & Kraken King
+  if (enemy.archetypeId === 'crab_crawler' || enemy.archetypeId === 'boss_shark_titan' || enemy.archetypeId === 'boss_kraken_king') {
+    if (enemy.archetypeId === 'crab_crawler') {
+      addPart(root, cylGeo(1.05 * s, 1.25 * s, 0.65 * s, 8), bodyMat, 0, 0.65 * s, 0);
+      addPart(root, boxGeo(0.8 * s, 0.4 * s, 0.45 * s), accMat, 0.9 * s, 0.6 * s, -0.75 * s);
+      addPart(root, boxGeo(0.8 * s, 0.4 * s, 0.45 * s), accMat, 0.9 * s, 0.6 * s, 0.75 * s);
+      return root;
+    }
+    if (enemy.archetypeId === 'boss_shark_titan') {
+      addPart(root, boxGeo(3.6 * s, 1.15 * s, 1.45 * s), bodyMat, 0, 1.35 * s, 0);
+      addPart(root, coneGeo(0.75 * s, 1.55 * s, 4), bodyMat, 2.4 * s, 1.35 * s, 0, 0, Math.PI / 4, -Math.PI / 2);
+      addPart(root, coneGeo(0.55 * s, 1.35 * s, 4), accMat, -0.1 * s, 2.35 * s, 0);
+      addPart(root, boxGeo(0.35 * s, 0.14 * s, 2.9 * s), darkMat, 0.3 * s, 1.2 * s, 0);
+      return root;
+    }
+    // Kraken King: Towering Tentacled Leviathan
+    addPart(root, coneGeo(1.4 * s, 3.2 * s, 8), bodyMat, 0, 2.4 * s, 0);
+    addPart(root, sphereGeo(0.55 * s, 10, 8), accMat, 0.85 * s, 2.1 * s, 0);
+    for (let t = 0; t < 6; t++) {
+      const ang = (t / 6) * Math.PI * 2;
+      addPart(root, cylGeo(0.18 * s, 0.32 * s, 1.85 * s, 6), accMat, Math.cos(ang) * 1.1 * s, 0.85 * s, Math.sin(ang) * 1.1 * s, Math.sin(ang) * 0.4, 0, -Math.cos(ang) * 0.4);
     }
     return root;
   }
@@ -1703,8 +2171,13 @@ export function buildEnemyMesh3D(enemy: ActiveEnemy): THREE.Group {
     addPart(root, boxGeo(0.42 * s, 0.9 * s, 0.9 * s), darkMat, -0.5 * s, 1.4 * s, 0);
   }
 
+  // Fish-People dorsal fin
+  if (enemy.archetypeId === 'fish_person_raider' || enemy.archetypeId === 'abyssal_harpooner') {
+    addPart(root, coneGeo(0.28 * s, 0.9 * s, 4), accMat, -0.25 * s, 2.2 * s, 0, 0, 0, 0.4);
+  }
+
   // Heavy units get bulkier shoulder pads so brutes read apart from grunts.
-  if (/brute|heavy|titan|juggernaut|golem|colossus|dread|mega|warboss|stompa/i.test(enemy.name) && !isFlying) {
+  if (/brute|heavy|titan|juggernaut|golem|colossus|dread|mega|warboss|stompa|nutcracker|chimera/i.test(enemy.name) && !isFlying) {
     addPart(root, boxGeo(0.7 * s, 0.5 * s, 1.5 * s), darkMat, 0, 1.92 * s, 0);
   }
 
@@ -1736,8 +2209,24 @@ export function buildEnemyMesh3D(enemy: ActiveEnemy): THREE.Group {
       addPart(root, coneGeo(0.32 * s, 1.35 * s, 5), accMat, -0.35 * s, 2.5 * s, 0, 0, 0, 0.35);
     } else if (enemy.archetypeId === 'boss_hollow_warden') {
       addPart(root, torusGeo(1.1 * s, 0.09 * s, 6, 18), accMat, 0, 2.85 * s, 0, Math.PI / 2, 0, 0);
+    } else if (enemy.archetypeId === 'boss_joe_ferro') {
+      const tankGlow = getStdMat('#F97316', { emissive: '#EA580C', emissiveIntensity: 1.6 });
+      addPart(root, cylGeo(0.34 * s, 0.34 * s, 1.45 * s, 8), tankGlow, -0.55 * s, 1.75 * s, -0.4 * s);
+      addPart(root, cylGeo(0.34 * s, 0.34 * s, 1.45 * s, 8), tankGlow, -0.55 * s, 1.75 * s, 0.4 * s);
+    } else if (enemy.archetypeId === 'boss_plague_krampus') {
+      const plagueMat = getStdMat('#84CC16', { emissive: '#65A30D', emissiveIntensity: 1.5 });
+      addPart(root, boxGeo(0.8 * s, 1.4 * s, 1.1 * s), plagueMat, -0.65 * s, 1.6 * s, 0);
+      addPart(root, coneGeo(0.22 * s, 1.15 * s, 5), accMat, 0.15 * s, 3.05 * s, -0.4 * s, -0.3, 0, 0);
+      addPart(root, coneGeo(0.22 * s, 1.15 * s, 5), accMat, 0.15 * s, 3.05 * s, 0.4 * s, 0.3, 0, 0);
+    } else if (enemy.archetypeId === 'boss_chimera_titan') {
+      addPart(root, cylGeo(0.22 * s, 0.24 * s, 1.8 * s, 8), accMat, 0.9 * s, 1.9 * s, -0.8 * s, 0, 0, Math.PI / 2);
+      addPart(root, cylGeo(0.22 * s, 0.24 * s, 1.8 * s, 8), accMat, 0.9 * s, 1.9 * s, 0.8 * s, 0, 0, Math.PI / 2);
     }
   }
 
   return root;
+}
+
+function darkMatFromStd(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  return mat;
 }

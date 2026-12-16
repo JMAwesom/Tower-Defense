@@ -34,10 +34,18 @@ export interface SnowSystem {
   speeds: Float32Array;
 }
 
+export interface WaterSurfaceAnim {
+  mesh: THREE.Mesh;
+  baseY: number;
+  basePos: Float32Array;
+  phase: number;
+  amp: number;
+}
+
 export interface BuiltTerrain3D {
   root: THREE.Group;
   groundPickPlanes: THREE.Object3D[];
-  waterMeshes: THREE.Mesh[];
+  waterMeshes: WaterSurfaceAnim[];
   portalRings: THREE.Object3D[];
   railGroup: THREE.Group;
   generatorRig: CoalGeneratorRig | null;
@@ -282,9 +290,11 @@ function buildSnowSystem(
 
 export function buildTerrain3D(map: MapDefinition): BuiltTerrain3D {
   const isFrostpunk = map.realm === 'frostpunk';
+  const isSnowEvent =
+    map.eventId === 'event_santas_plea' || map.eventId === 'event_division_part1';
   const root = new THREE.Group();
   const groundPickPlanes: THREE.Object3D[] = [];
-  const waterMeshes: THREE.Mesh[] = [];
+  const waterMeshes: WaterSurfaceAnim[] = [];
   const portalRings: THREE.Object3D[] = [];
   const geometries: THREE.BufferGeometry[] = [];
   const textures: THREE.Texture[] = [];
@@ -334,59 +344,224 @@ export function buildTerrain3D(map: MapDefinition): BuiltTerrain3D {
   bE.position.set(HALF_W + 0.3, 0.05, 0);
   root.add(bN, bS, bW, bE);
 
-  // 3. Terrain Zones: Naval Water Basins & Elevated Cliffs
+  // 3. Terrain Zones: Naval Water Basins, DecorativeWater (Ice / Thermal), & Elevated Cliffs
+  let waterIdx = 0;
   for (const zone of map.zones) {
-    if (zone.shape !== 'rect') continue;
-    const w = (zone.w ?? 100) * WORLD_SCALE;
-    const h = (zone.h ?? 100) * WORLD_SCALE;
-    const cx = simToWorldX((zone.x ?? 0) + (zone.w ?? 0) / 2);
-    const cz = simToWorldZ((zone.y ?? 0) + (zone.h ?? 0) / 2);
+    const isCircle = zone.shape === 'circle';
+    const rWorld = (zone.r ?? 80) * WORLD_SCALE;
+    const w = isCircle ? rWorld * 2 : (zone.w ?? 100) * WORLD_SCALE;
+    const h = isCircle ? rWorld * 2 : (zone.h ?? 100) * WORLD_SCALE;
+    const cx = isCircle
+      ? simToWorldX(zone.x ?? 0)
+      : simToWorldX((zone.x ?? 0) + (zone.w ?? 0) / 2);
+    const cz = isCircle
+      ? simToWorldZ(zone.y ?? 0)
+      : simToWorldZ((zone.y ?? 0) + (zone.h ?? 0) / 2);
 
     if (zone.type === 'Naval') {
-      const basinGeo = trackGeo(new THREE.BoxGeometry(w, 0.3, h));
-      const basinMesh = new THREE.Mesh(
-        basinGeo,
-        getStdMat('#061D2E', { roughness: 0.9, metalness: 0.1 })
+      // 3a. Multi-layered Seabed, Submerged Rocks, Shoreline Foam Rim & Segmented Wave Surface
+      const seabedGeo = isCircle
+        ? trackGeo(new THREE.CylinderGeometry(rWorld, rWorld * 1.04, 0.35, 24))
+        : trackGeo(new THREE.BoxGeometry(w, 0.35, h));
+      const seabedMesh = new THREE.Mesh(
+        seabedGeo,
+        getStdMat('#052033', { roughness: 0.94, metalness: 0.06 })
       );
-      basinMesh.position.set(cx, -1.15, cz);
-      basinMesh.receiveShadow = true;
-      root.add(basinMesh);
+      seabedMesh.position.set(cx, -1.25, cz);
+      seabedMesh.receiveShadow = true;
+      root.add(seabedMesh);
 
-      const wallMat = getStdMat('#334155', { roughness: 0.6, metalness: 0.35 });
-      const wallThickness = 0.55;
-      const wallH = 0.9;
-      const wN = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 1, wallH, wallThickness)), wallMat);
-      wN.position.set(cx, -0.35, cz - h / 2);
-      const wS = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 1, wallH, wallThickness)), wallMat);
-      wS.position.set(cx, -0.35, cz + h / 2);
-      const wW = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(wallThickness, wallH, h)), wallMat);
-      wW.position.set(cx - w / 2, -0.35, cz);
-      const wE = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(wallThickness, wallH, h)), wallMat);
-      wE.position.set(cx + w / 2, -0.35, cz);
-      for (const wall of [wN, wS, wW, wE]) {
-        wall.castShadow = true;
-        wall.receiveShadow = true;
-        root.add(wall);
+      // Subtle sandbar shelf & submerged rocks
+      const rockMat = getStdMat('#334155', { roughness: 0.88, metalness: 0.12 });
+      const rockGeo = trackGeo(new THREE.DodecahedronGeometry(0.65, 0));
+      for (let rk = 0; rk < 4; rk++) {
+        const ang = rk * 1.7 + waterIdx * 0.9;
+        const dist = 0.3 + (rk % 2) * 0.28;
+        const rx = cx + Math.cos(ang) * (w * 0.32 * dist);
+        const rz = cz + Math.sin(ang) * (h * 0.32 * dist);
+        const rMesh = new THREE.Mesh(rockGeo, rockMat);
+        rMesh.position.set(rx, -0.95, rz);
+        rMesh.scale.set(1.2, 0.55, 0.9);
+        rMesh.rotation.y = ang;
+        root.add(rMesh);
       }
 
-      const waterGeo = trackGeo(new THREE.PlaneGeometry(w, h, 8, 8));
+      const wallMat = getStdMat('#334155', { roughness: 0.65, metalness: 0.3 });
+      const foamMat = getStdMat('#E0F2FE', {
+        emissive: '#38BDF8',
+        emissiveIntensity: 0.35,
+        transparent: true,
+        opacity: 0.42,
+        roughness: 0.4,
+      });
+
+      if (isCircle) {
+        const rimRing = new THREE.Mesh(
+          trackGeo(new THREE.TorusGeometry(rWorld + 0.15, 0.36, 8, 28)),
+          wallMat
+        );
+        rimRing.rotation.x = Math.PI / 2;
+        rimRing.position.set(cx, -0.1, cz);
+        rimRing.receiveShadow = true;
+        const foamRing = new THREE.Mesh(
+          trackGeo(new THREE.RingGeometry(Math.max(0.2, rWorld - 0.55), rWorld - 0.05, 28)),
+          foamMat
+        );
+        foamRing.rotation.x = -Math.PI / 2;
+        foamRing.position.set(cx, WATER_LEVEL + 0.04, cz);
+        root.add(rimRing, foamRing);
+      } else {
+        const wallThickness = 0.55;
+        const wallH = 0.9;
+        const wN = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 1, wallH, wallThickness)), wallMat);
+        wN.position.set(cx, -0.35, cz - h / 2);
+        const wS = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 1, wallH, wallThickness)), wallMat);
+        wS.position.set(cx, -0.35, cz + h / 2);
+        const wW = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(wallThickness, wallH, h)), wallMat);
+        wW.position.set(cx - w / 2, -0.35, cz);
+        const wE = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(wallThickness, wallH, h)), wallMat);
+        wE.position.set(cx + w / 2, -0.35, cz);
+        for (const wall of [wN, wS, wW, wE]) {
+          wall.castShadow = true;
+          wall.receiveShadow = true;
+          root.add(wall);
+        }
+        const foamFrame = new THREE.Mesh(
+          trackGeo(new THREE.PlaneGeometry(Math.max(0.5, w - 0.5), Math.max(0.5, h - 0.5))),
+          foamMat
+        );
+        foamFrame.rotation.x = -Math.PI / 2;
+        foamFrame.position.set(cx, WATER_LEVEL - 0.08, cz);
+        root.add(foamFrame);
+      }
+
+      const waterGeo = isCircle
+        ? trackGeo(new THREE.CircleGeometry(rWorld, 28))
+        : trackGeo(new THREE.PlaneGeometry(w, h, 16, 16));
       waterGeo.rotateX(-Math.PI / 2);
+      const posAttr = waterGeo.attributes.position as THREE.BufferAttribute;
+      const basePos = new Float32Array(posAttr.array as Float32Array);
+
       const waterMat = new THREE.MeshStandardMaterial({
         color: map.theme.waterColor,
-        metalness: 0.65,
-        roughness: 0.18,
+        emissive: '#0369A1',
+        emissiveIntensity: 0.16,
+        metalness: 0.72,
+        roughness: 0.12,
         transparent: true,
-        opacity: 0.84,
+        opacity: 0.78,
       });
       materials.push(waterMat);
       const waterMesh = new THREE.Mesh(waterGeo, waterMat);
       waterMesh.position.set(cx, WATER_LEVEL, cz);
       waterMesh.receiveShadow = true;
       root.add(waterMesh);
-      waterMeshes.push(waterMesh);
+      waterMeshes.push({
+        mesh: waterMesh,
+        baseY: WATER_LEVEL,
+        basePos,
+        phase: waterIdx * 1.15,
+        amp: isCircle ? 0.04 : 0.08,
+      });
       groundPickPlanes.push(waterMesh);
+      waterIdx++;
+    } else if (zone.type === 'DecorativeWater') {
+      const style = zone.waterStyle ?? 'ice';
+      if (style === 'thermal') {
+        // Steaming Turquoise Mineral Spring with Volcanic Rim & Warm Geothermal Glow
+        const basinGeo = isCircle
+          ? trackGeo(new THREE.CylinderGeometry(rWorld, rWorld * 1.08, 0.4, 24))
+          : trackGeo(new THREE.BoxGeometry(w, 0.4, h));
+        const basin = new THREE.Mesh(basinGeo, getStdMat('#083344', { roughness: 0.9 }));
+        basin.position.set(cx, -0.75, cz);
+        root.add(basin);
+
+        const rimCount = 10;
+        const rimStoneGeo = trackGeo(new THREE.DodecahedronGeometry(0.75, 0));
+        const rimMat = getStdMat('#44403C', { roughness: 0.92, metalness: 0.08 });
+        const mineralMat = getStdMat('#F97316', { emissive: '#EA580C', emissiveIntensity: 0.65, roughness: 0.5 });
+        for (let rk = 0; rk < rimCount; rk++) {
+          const ang = (rk / rimCount) * Math.PI * 2;
+          const sx = isCircle ? Math.cos(ang) * (rWorld + 0.1) : Math.cos(ang) * (w * 0.5);
+          const sz = isCircle ? Math.sin(ang) * (rWorld + 0.1) : Math.sin(ang) * (h * 0.5);
+          const st = new THREE.Mesh(rimStoneGeo, rk % 3 === 0 ? mineralMat : rimMat);
+          st.position.set(cx + sx, 0.08, cz + sz);
+          st.scale.set(1.1 + (rk % 2) * 0.35, 0.55, 0.95);
+          st.rotation.y = ang;
+          root.add(st);
+        }
+
+        const waterGeo = isCircle
+          ? trackGeo(new THREE.CircleGeometry(rWorld, 24))
+          : trackGeo(new THREE.PlaneGeometry(w, h, 14, 14));
+        waterGeo.rotateX(-Math.PI / 2);
+        const posAttr = waterGeo.attributes.position as THREE.BufferAttribute;
+        const basePos = new Float32Array(posAttr.array as Float32Array);
+
+        const thermalMat = new THREE.MeshStandardMaterial({
+          color: '#22D3EE',
+          emissive: '#06B6D4',
+          emissiveIntensity: 0.55,
+          metalness: 0.45,
+          roughness: 0.14,
+          transparent: true,
+          opacity: 0.84,
+        });
+        materials.push(thermalMat);
+        const thermalMesh = new THREE.Mesh(waterGeo, thermalMat);
+        thermalMesh.position.set(cx, WATER_LEVEL + 0.12, cz);
+        root.add(thermalMesh);
+        waterMeshes.push({
+          mesh: thermalMesh,
+          baseY: WATER_LEVEL + 0.12,
+          basePos,
+          phase: waterIdx * 1.4,
+          amp: 0.06,
+        });
+      } else {
+        // Frozen Glacial Ice Lagoon with Cracked Semi-Transparent Ice Surface & Snowbank Rim
+        const abyssGeo = isCircle
+          ? trackGeo(new THREE.CircleGeometry(rWorld, 22))
+          : trackGeo(new THREE.PlaneGeometry(w, h));
+        abyssGeo.rotateX(-Math.PI / 2);
+        const abyssMesh = new THREE.Mesh(abyssGeo, getStdMat('#082F49', { roughness: 0.85 }));
+        abyssMesh.position.set(cx, WATER_LEVEL - 0.25, cz);
+        root.add(abyssMesh);
+
+        const iceGeo = isCircle
+          ? trackGeo(new THREE.CircleGeometry(rWorld, 22))
+          : trackGeo(new THREE.PlaneGeometry(w, h, 8, 8));
+        iceGeo.rotateX(-Math.PI / 2);
+        const iceMat = new THREE.MeshStandardMaterial({
+          color: '#BAE6FD',
+          emissive: '#0284C7',
+          emissiveIntensity: 0.22,
+          metalness: 0.38,
+          roughness: 0.14,
+          transparent: true,
+          opacity: 0.82,
+        });
+        materials.push(iceMat);
+        const iceMesh = new THREE.Mesh(iceGeo, iceMat);
+        iceMesh.position.set(cx, WATER_LEVEL + 0.16, cz);
+        iceMesh.receiveShadow = true;
+        root.add(iceMesh);
+
+        // Cracked ice ridges & snowbank edge
+        const crackMat = getStdMat('#E0F2FE', { emissive: '#7DD3FC', emissiveIntensity: 0.3, roughness: 0.35 });
+        const crackGeo = trackGeo(new THREE.BoxGeometry(Math.min(w, h) * 0.72, 0.07, 0.14));
+        for (let cr = 0; cr < 3; cr++) {
+          const crack = new THREE.Mesh(crackGeo, crackMat);
+          crack.position.set(cx + (cr - 1) * 1.2, WATER_LEVEL + 0.2, cz + (cr % 2 === 0 ? 0.5 : -0.5));
+          crack.rotation.y = 0.5 + cr * 0.85;
+          root.add(crack);
+        }
+      }
+      waterIdx++;
     } else if (zone.type === 'Cliff') {
-      const rockGeo = trackGeo(new THREE.BoxGeometry(w - 0.3, CLIFF_HEIGHT - 0.2, h - 0.3));
+      const rockGeo = isCircle
+        ? trackGeo(new THREE.CylinderGeometry(rWorld * 0.96, rWorld * 1.04, CLIFF_HEIGHT - 0.2, 16))
+        : trackGeo(new THREE.BoxGeometry(w - 0.3, CLIFF_HEIGHT - 0.2, h - 0.3));
       const rockMesh = new THREE.Mesh(
         rockGeo,
         getStdMat(map.theme.cliffColor, { roughness: 0.85, metalness: 0.15 })
@@ -396,11 +571,13 @@ export function buildTerrain3D(map: MapDefinition): BuiltTerrain3D {
       rockMesh.receiveShadow = true;
       root.add(rockMesh);
 
-      const topGeo = trackGeo(new THREE.BoxGeometry(w + 0.35, 0.32, h + 0.35));
+      const topGeo = isCircle
+        ? trackGeo(new THREE.CylinderGeometry(rWorld + 0.2, rWorld + 0.2, 0.32, 16))
+        : trackGeo(new THREE.BoxGeometry(w + 0.35, 0.32, h + 0.35));
       const topMesh = new THREE.Mesh(
         topGeo,
-        getStdMat(isFrostpunk ? '#E2E8F0' : '#3F6212', {
-          roughness: isFrostpunk ? 0.68 : 0.78,
+        getStdMat(isFrostpunk || isSnowEvent ? '#E2E8F0' : '#3F6212', {
+          roughness: isFrostpunk || isSnowEvent ? 0.68 : 0.78,
           metalness: 0.08,
         })
       );
@@ -410,30 +587,32 @@ export function buildTerrain3D(map: MapDefinition): BuiltTerrain3D {
       root.add(topMesh);
       groundPickPlanes.push(topMesh);
 
-      const trimMat = getStdMat(isFrostpunk ? '#38BDF8' : '#F59E0B', {
-        emissive: isFrostpunk ? '#38BDF8' : '#F59E0B',
-        emissiveIntensity: 0.7,
-        roughness: 0.3,
-      });
-      const cornerGeo = trackGeo(new THREE.BoxGeometry(0.45, 0.18, 0.45));
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
-          const post = new THREE.Mesh(cornerGeo, trimMat);
-          post.position.set(cx + sx * (w / 2 - 0.15), CLIFF_HEIGHT + 0.08, cz + sz * (h / 2 - 0.15));
-          root.add(post);
+      if (!isCircle) {
+        const trimMat = getStdMat(isFrostpunk ? '#38BDF8' : '#F59E0B', {
+          emissive: isFrostpunk ? '#38BDF8' : '#F59E0B',
+          emissiveIntensity: 0.7,
+          roughness: 0.3,
+        });
+        const cornerGeo = trackGeo(new THREE.BoxGeometry(0.45, 0.18, 0.45));
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            const post = new THREE.Mesh(cornerGeo, trimMat);
+            post.position.set(cx + sx * (w / 2 - 0.15), CLIFF_HEIGHT + 0.08, cz + sz * (h / 2 - 0.15));
+            root.add(post);
+          }
         }
-      }
 
-      const rampGeo = trackGeo(new THREE.BoxGeometry(Math.min(3.5, w * 0.35), 0.3, CLIFF_HEIGHT * 1.35));
-      const ramp = new THREE.Mesh(
-        rampGeo,
-        getStdMat('#475569', { roughness: 0.7, metalness: 0.3 })
-      );
-      ramp.position.set(cx, CLIFF_HEIGHT * 0.48, cz + h / 2 + CLIFF_HEIGHT * 0.45);
-      ramp.rotation.x = Math.atan2(CLIFF_HEIGHT, CLIFF_HEIGHT * 1.15);
-      ramp.castShadow = true;
-      ramp.receiveShadow = true;
-      root.add(ramp);
+        const rampGeo = trackGeo(new THREE.BoxGeometry(Math.min(3.5, w * 0.35), 0.3, CLIFF_HEIGHT * 1.35));
+        const ramp = new THREE.Mesh(
+          rampGeo,
+          getStdMat('#475569', { roughness: 0.7, metalness: 0.3 })
+        );
+        ramp.position.set(cx, CLIFF_HEIGHT * 0.48, cz + h / 2 + CLIFF_HEIGHT * 0.45);
+        ramp.rotation.x = Math.atan2(CLIFF_HEIGHT, CLIFF_HEIGHT * 1.15);
+        ramp.castShadow = true;
+        ramp.receiveShadow = true;
+        root.add(ramp);
+      }
     }
   }
 
@@ -727,7 +906,7 @@ export function buildTerrain3D(map: MapDefinition): BuiltTerrain3D {
     crownInst.computeBoundingSphere();
     root.add(trunkInst, crownInst);
 
-    if (isFrostpunk) {
+    if (isFrostpunk || isSnowEvent) {
       const snowCapGeo = trackGeo(new THREE.ConeGeometry(0.95, 1.5, 6));
       const snowCapInst = new THREE.InstancedMesh(
         snowCapGeo,
@@ -751,7 +930,7 @@ export function buildTerrain3D(map: MapDefinition): BuiltTerrain3D {
     const rockGeo = trackGeo(new THREE.DodecahedronGeometry(1.2, 0));
     const rockInst = new THREE.InstancedMesh(
       rockGeo,
-      getStdMat(isFrostpunk ? '#64748B' : '#475569', { roughness: 0.9, metalness: 0.1 }),
+      getStdMat(isFrostpunk || isSnowEvent ? '#64748B' : '#475569', { roughness: 0.9, metalness: 0.1 }),
       rocks.length
     );
     const dummy = new THREE.Object3D();
@@ -769,9 +948,9 @@ export function buildTerrain3D(map: MapDefinition): BuiltTerrain3D {
     root.add(rockInst);
   }
 
-  // 8. Snow / Blizzard Particle System on Frostpunk Maps
+  // 8. Snow / Blizzard Particle System on Frostpunk & Winter Maps
   let snowSystem: SnowSystem | null = null;
-  if (isFrostpunk) {
+  if (isFrostpunk || isSnowEvent) {
     snowSystem = buildSnowSystem(geometries, materials);
     root.add(snowSystem.points);
   }
@@ -875,6 +1054,62 @@ export function buildTerrain3D(map: MapDefinition): BuiltTerrain3D {
       const pylon = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 7.5, 1.1)), neonMat);
       pylon.position.set(nx, 3.75, nz);
       root.add(pylon);
+    }
+  } else if (map.eventId === 'event_division_part1') {
+    // Snowy NYC Dark Zone Abandoned Taxis, Quarantine Walls & Bio-Containment Floodlights
+    const barricadeMat = getStdMat('#475569', { roughness: 0.8, metalness: 0.3 });
+    const beaconMat = getStdMat('#F97316', { emissive: '#EA580C', emissiveIntensity: 1.4 });
+    for (const [bx, bz] of [[-46, -24], [-12, 27], [38, -27], [46, 26]]) {
+      const wall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.2, 2.2, 1.1)), barricadeMat);
+      wall.position.set(bx, 1.1, bz);
+      wall.castShadow = true;
+      const light = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.32, 8, 6)), beaconMat);
+      light.position.set(bx, 2.4, bz);
+      root.add(wall, light);
+    }
+  } else if (map.eventId === 'event_division_part2') {
+    // Capitol Ruins Columns & Crashed Air Force One Fuselage Wing
+    const marbleMat = getStdMat('#CBD5E1', { roughness: 0.72, metalness: 0.1 });
+    const navyMat = getStdMat('#1E3A8A', { metalness: 0.55, roughness: 0.35 });
+    for (const [cx, cz] of [[-48, -28], [-42, -28], [46, -28], [52, -28]]) {
+      const col = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.45, 0.55, 5.2, 10)), marbleMat);
+      col.position.set(cx, 2.6, cz);
+      col.castShadow = true;
+      root.add(col);
+    }
+    const wing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.5, 0.5, 3.4)), navyMat);
+    wing.position.set(-48, 0.6, 25);
+    wing.rotation.set(0.15, 0.4, 0.12);
+    wing.castShadow = true;
+    root.add(wing);
+  } else if (map.eventId === 'event_santas_plea') {
+    // North Pole Giant Candy Canes, Workshop Chimneys & Festive Lamp Posts
+    const redMat = getStdMat('#DC2626', { roughness: 0.35 });
+    const whiteMat = getStdMat('#F8FAFC', { roughness: 0.35 });
+    const goldLight = getStdMat('#FACC15', { emissive: '#F59E0B', emissiveIntensity: 1.5 });
+    for (const [lx, lz] of [[-52, -28], [-52, 28], [52, -28], [52, 28]]) {
+      const post = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.34, 4.6, 8)), redMat);
+      post.position.set(lx, 2.3, lz);
+      const stripe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.3, 0.3, 1.2, 8)), whiteMat);
+      stripe.position.set(lx, 2.5, lz);
+      const bulb = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.48, 8, 6)), goldLight);
+      bulb.position.set(lx, 4.85, lz);
+      root.add(post, stripe, bulb);
+    }
+  } else if (map.eventId === 'event_summer_break') {
+    // Tropical Palm Clusters & Tiki Totems along Cove Perimeter
+    const trunkMat = getStdMat('#78350F', { roughness: 0.9 });
+    const frondMat = getStdMat('#16A34A', { roughness: 0.72 });
+    const sandMat = getStdMat('#FDE68A', { roughness: 0.9 });
+    for (const [px, pz] of [[-52, -29], [52, -29], [-52, 29], [52, 29]]) {
+      const mound = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.2, 2.8, 0.45, 10)), sandMat);
+      mound.position.set(px, 0.2, pz);
+      const trunk = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.38, 4.5, 7)), trunkMat);
+      trunk.position.set(px, 2.25, pz);
+      trunk.rotation.z = px > 0 ? 0.14 : -0.14;
+      const canopy = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.1, 1.3, 6)), frondMat);
+      canopy.position.set(px + (px > 0 ? -0.35 : 0.35), 4.65, pz);
+      root.add(mound, trunk, canopy);
     }
   }
 

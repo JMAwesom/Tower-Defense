@@ -1059,9 +1059,22 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         }
       }
 
-      // Water gentle shimmer & portal spin
+      // Multi-layered Water Surface Wave Ripples & Portal Spin
       for (const wm of terrain.waterMeshes) {
-        wm.position.y = -0.35 + Math.sin(nowSec * 1.7) * 0.04;
+        wm.mesh.position.y = wm.baseY + Math.sin(nowSec * 1.6 + wm.phase) * 0.03;
+        const posAttr = wm.mesh.geometry.attributes.position as THREE.BufferAttribute | undefined;
+        if (posAttr && wm.basePos.length === posAttr.array.length && wm.amp > 0) {
+          const arr = posAttr.array as Float32Array;
+          for (let v = 0; v < arr.length; v += 3) {
+            const vx = wm.basePos[v];
+            const vz = wm.basePos[v + 2];
+            arr[v + 1] =
+              wm.basePos[v + 1] +
+              Math.sin(vx * 0.42 + nowSec * 2.1 + wm.phase) * wm.amp +
+              Math.cos(vz * 0.48 - nowSec * 1.7 + wm.phase) * (wm.amp * 0.7);
+          }
+          posAttr.needsUpdate = true;
+        }
       }
       for (const ring of terrain.portalRings) {
         ring.rotation.z = nowSec * 1.6;
@@ -1127,7 +1140,10 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             : 0;
 
         let wy = isAir
-          ? AIR_BASE_HEIGHT + (def.id === 'aviator' ? 1.8 : 0) + Math.sin(nowSec * 2.5 + t.x) * 0.25
+          ? (def.id === 'valkyrie_super_gunship'
+              ? 10.5
+              : AIR_BASE_HEIGHT + (def.id === 'aviator' ? 1.8 : 0)) +
+            Math.sin(nowSec * 2.5 + t.x) * 0.25
           : groundY;
 
         // Mountain Climber Bottom Path Leap-and-Slam jump arc
@@ -1359,7 +1375,10 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             }
             const tGround = getGroundY(s.map, targetE.x, targetE.y);
             const tY = targetE.traits.includes('Flying') ? 7.2 : tGround + 1.4;
-            const radius = 0.14 + Math.min(0.28, t.beamRampTime * 0.07);
+            const tStats = s.getEffectiveTowerStats(t);
+            const radius = tStats.prismRampWidthBonus
+              ? 0.16 + Math.min(0.85, t.beamRampTime * 0.16)
+              : 0.14 + Math.min(0.28, t.beamRampTime * 0.07);
             orientCylinderBetween(
               beamMesh,
               wx,
@@ -1956,32 +1975,58 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             dynamicGroup.add(line);
             entry = { obj: line, kind: 'lightning', maxLife: fx.maxLife, radius: fx.radius };
           } else if (
-            (fx.type === 'tracer' || fx.type === 'beam' || fx.type === 'grapple') &&
+            (fx.type === 'tracer' ||
+              fx.type === 'beam' ||
+              fx.type === 'grapple' ||
+              fx.type === 'prism_beam' ||
+              fx.type === 'rail_lance') &&
             fx.x2 !== undefined &&
             fx.y2 !== undefined
           ) {
             const gx2 = getGroundY(s.map, fx.x2, fx.y2);
+            const startY = fx.type === 'rail_lance' ? gy + 26 : gy + 1.7;
             const cyl = new THREE.Mesh(
               unitCylGeo,
               getStdMat(fx.color, {
                 emissive: fx.color,
-                emissiveIntensity: 1.8,
+                emissiveIntensity: fx.type === 'rail_lance' || fx.type === 'prism_beam' ? 2.4 : 1.8,
                 transparent: true,
-                opacity: 0.9,
+                opacity: 0.92,
               })
             );
             orientCylinderBetween(
               cyl,
               wx,
-              gy + 1.7,
+              startY,
               wz,
               simToWorldX(fx.x2),
               gx2 + 1.4,
               simToWorldZ(fx.y2),
-              fx.type === 'beam' ? 0.24 : fx.type === 'grapple' ? 0.12 : 0.08
+              fx.type === 'rail_lance'
+                ? 0.65
+                : fx.type === 'prism_beam'
+                ? 0.42
+                : fx.type === 'beam'
+                ? 0.24
+                : fx.type === 'grapple'
+                ? 0.12
+                : 0.08
             );
             dynamicGroup.add(cyl);
             entry = { obj: cyl, kind: 'tracer', maxLife: fx.maxLife, radius: fx.radius };
+          } else if (fx.type === 'broadside' || fx.type === 'frost_bell') {
+            const rng = new THREE.Mesh(
+              unitRingGeo,
+              new THREE.MeshBasicMaterial({
+                color: fx.type === 'broadside' ? '#2DD4BF' : fx.color || '#7DD3FC',
+                transparent: true,
+                opacity: 0.9,
+                side: THREE.DoubleSide,
+              })
+            );
+            rng.position.set(wx, gy + 0.35, wz);
+            dynamicGroup.add(rng);
+            entry = { obj: rng, kind: 'ring', maxLife: fx.maxLife, radius: fx.radius * WORLD_SCALE };
           } else if (fx.type === 'debris') {
             const grp = new THREE.Group();
             grp.position.set(wx, gy + 0.6, wz);
@@ -2180,7 +2225,12 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           const wx = simToWorldX(previewPt.x);
           const wz = simToWorldZ(previewPt.y);
           const gy = getGroundY(s.map, previewPt.x, previewPt.y);
-          const wy = def.terrainType === 'Air' ? AIR_BASE_HEIGHT : gy;
+          const wy =
+            def.terrainType === 'Air'
+              ? def.id === 'valkyrie_super_gunship'
+                ? 10.5
+                : AIR_BASE_HEIGHT
+              : gy;
 
           ghostContainer.visible = true;
           ghostContainer.position.set(wx, wy, wz);

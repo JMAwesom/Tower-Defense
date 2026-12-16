@@ -74,18 +74,31 @@ export function MissionBriefing({
   const readiness = loadoutReadiness(loadout, map);
   const mapHazards = map.zones
     .filter((z) => z.label)
-    .map((z) => `${z.type === 'Naval' ? 'Naval' : 'Cliff'} · ${z.label}`);
+    .map((z) => {
+      const kind =
+        z.type === 'Naval'
+          ? 'Naval'
+          : z.type === 'DecorativeWater'
+            ? z.waterStyle === 'ice'
+              ? 'Ice Lagoon'
+              : 'Thermal Spring'
+            : 'Cliff';
+      return `${kind} · ${z.label}`;
+    });
   const bossWaves = totalWaves > 0 ? 'Wave 25 sub-boss & Wave 30 final boss' : 'Bosses from Wave 25';
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90"
       role="dialog"
       aria-modal="true"
       aria-labelledby="mission-briefing-title"
     >
-      <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-xl bg-[#0B111A] border border-slate-700 shadow-2xl">
-        <div className="px-6 py-4 border-b border-slate-800 flex items-baseline justify-between gap-4">
+      <div
+        className="w-full max-w-4xl max-h-[90dvh] flex flex-col overflow-hidden rounded-xl bg-[#0B111A] border border-slate-700 shadow-2xl"
+        onWheel={(e) => e.stopPropagation()}
+      >
+        <div className="px-6 py-4 border-b border-slate-800 flex items-baseline justify-between gap-4 shrink-0">
           <div>
             <div className="text-[10px] font-mono uppercase tracking-[0.25em] text-amber-400">Pre-Match Tactical Briefing</div>
             <h2 id="mission-briefing-title" className="font-display text-2xl font-bold text-slate-100">
@@ -98,7 +111,7 @@ export function MissionBriefing({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 p-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain grid grid-cols-1 md:grid-cols-2 gap-5 p-6">
           <section className="space-y-2">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Flyover · {map.name}</h3>
             <MapPreview3D map={map} height={260} />
@@ -134,7 +147,7 @@ export function MissionBriefing({
           </section>
         </div>
 
-        <div className="px-6 py-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-4">
+        <div className="px-6 py-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-4 shrink-0">
           <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
             <input
               type="checkbox"

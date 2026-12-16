@@ -81,22 +81,55 @@ export function MapPreview3D({ map, height = 280 }: MapPreview3DProps) {
       }
     }
 
-    // Zones: cliffs rise as blocks, naval basins sit as flat water.
+    // Zones: cliffs rise as blocks/cylinders; naval basins & decorative pools sit with layered depth.
     for (const z of map.zones) {
-      if (z.shape !== 'rect' || z.x === undefined || z.y === undefined || z.w === undefined || z.h === undefined) continue;
-      const cx = z.x + z.w / 2 - ARENA_WIDTH / 2;
-      const cz = z.y + z.h / 2 - ARENA_HEIGHT / 2;
+      const isCircle = z.shape === 'circle';
+      const cx = isCircle
+        ? (z.x ?? 0) - ARENA_WIDTH / 2
+        : (z.x ?? 0) + (z.w ?? 0) / 2 - ARENA_WIDTH / 2;
+      const cz = isCircle
+        ? (z.y ?? 0) - ARENA_HEIGHT / 2
+        : (z.y ?? 0) + (z.h ?? 0) / 2 - ARENA_HEIGHT / 2;
+      const r = z.r ?? 60;
+      const zw = z.w ?? r * 2;
+      const zh = z.h ?? r * 2;
+
       if (z.type === 'Cliff') {
-        const block = new THREE.Mesh(new THREE.BoxGeometry(z.w, 26, z.h), material(map.theme.cliffColor));
+        const geo = isCircle
+          ? new THREE.CylinderGeometry(r, r, 26, 20)
+          : new THREE.BoxGeometry(zw, 26, zh);
+        const block = new THREE.Mesh(geo, material(map.theme.cliffColor));
         block.position.set(cx, 13, cz);
         add(block);
+      } else if (z.type === 'DecorativeWater') {
+        const style = z.waterStyle ?? 'ice';
+        const geo = isCircle ? new THREE.CircleGeometry(r, 24) : new THREE.PlaneGeometry(zw, zh);
+        const pool = new THREE.Mesh(
+          geo,
+          material(style === 'thermal' ? '#22D3EE' : '#BAE6FD', {
+            emissive: style === 'thermal' ? '#06B6D4' : '#0284C7',
+            emissiveIntensity: style === 'thermal' ? 0.5 : 0.2,
+            transparent: true,
+            opacity: 0.88,
+          })
+        );
+        pool.rotation.x = -Math.PI / 2;
+        pool.position.set(cx, 1.8, cz);
+        add(pool);
       } else {
+        const bedGeo = isCircle ? new THREE.CircleGeometry(r, 24) : new THREE.PlaneGeometry(zw, zh);
+        const bed = new THREE.Mesh(bedGeo, material('#052033'));
+        bed.rotation.x = -Math.PI / 2;
+        bed.position.set(cx, 0.5, cz);
+        add(bed);
+
+        const waterGeo = isCircle ? new THREE.CircleGeometry(r, 24) : new THREE.PlaneGeometry(zw, zh);
         const water = new THREE.Mesh(
-          new THREE.PlaneGeometry(z.w, z.h),
-          material(map.theme.waterColor, { transparent: true, opacity: 0.9 })
+          waterGeo,
+          material(map.theme.waterColor, { transparent: true, opacity: 0.82, roughness: 0.18, metalness: 0.6 })
         );
         water.rotation.x = -Math.PI / 2;
-        water.position.set(cx, 1.5, cz);
+        water.position.set(cx, 2.0, cz);
         add(water);
       }
     }
