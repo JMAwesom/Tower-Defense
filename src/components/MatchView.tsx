@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { getTowerById } from '../data/towers';
 import {
+  AbilityDefinition,
   computeTowerStats,
   isTocTopPathConversion,
   TargetMode,
@@ -88,6 +89,19 @@ function formatLockoutMMSS(seconds: number): string {
   const secs = total % 60;
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
+
+/** Artillery: the reticle is a pseudo-ability that places the manual target zone on the map. */
+const ARTILLERY_RETICLE_ID = 'artillery_reticle';
+const ARTILLERY_RETICLE_ABILITY: AbilityDefinition = {
+  id: ARTILLERY_RETICLE_ID,
+  name: 'Set Target Zone',
+  description: 'Place the artillery reticle. Shells land inside it.',
+  cooldown: 0,
+  duration: 0,
+  effectType: 'barrage', // not used by the engine; the reticle is handled by id
+  power: 0,
+  requiresTarget: true,
+};
 
 export const MatchView: React.FC<MatchViewProps> = ({
   mapId,
@@ -335,6 +349,12 @@ export const MatchView: React.FC<MatchViewProps> = ({
   const handleExecuteTargetedAbility = useCallback(
     (simX: number, simY: number) => {
       if (!targetingAbility) return;
+      if (targetingAbility.ability.id === ARTILLERY_RETICLE_ID) {
+        if (targetingAbility.towerUid) sim.setArtilleryZone(targetingAbility.towerUid, simX, simY);
+        setTargetingAbility(null);
+        setHud(sim.getHUDState());
+        return;
+      }
       const ok = targetingAbility.towerUid
         ? sim.triggerAbility(targetingAbility.towerUid, targetingAbility.ability.id, simX, simY)
         : sim.triggerAbilityByType(
@@ -1440,6 +1460,55 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 })}
               </div>
             )}
+
+            {selectedTower.defId === 'artillery' && (() => {
+              const crosspath =
+                (selectedTower.topLevel === 5 && selectedTower.bottomLevel === 2) ||
+                (selectedTower.topLevel === 2 && selectedTower.bottomLevel === 5);
+              if (!crosspath) {
+                return (
+                  <button
+                    onClick={() =>
+                      handleActivateAbility({
+                        towerUid: selectedTower.uid,
+                        towerDefId: 'artillery',
+                        ability: ARTILLERY_RETICLE_ABILITY,
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer bg-amber-500/20 border border-amber-500/60 text-amber-300 hover:bg-amber-500/30"
+                  >
+                    [ SET TARGET ZONE ]
+                  </button>
+                );
+              }
+              const current = selectedTower.artilleryMode ?? 'first';
+              return (
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      ['first', 'First'],
+                      ['strongest', 'Strongest'],
+                      ['dense', 'Most Dense'],
+                    ] as const
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      onClick={() => {
+                        sim.setArtilleryMode(selectedTower.uid, mode);
+                        setHud(sim.getHUDState());
+                      }}
+                      className={`px-1.5 py-1.5 rounded text-[11px] font-semibold cursor-pointer border ${
+                        current === mode
+                          ? 'bg-amber-500/30 border-amber-400 text-amber-200'
+                          : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
 
             {/* Paths */}
             <div className="grid grid-cols-2 gap-2">

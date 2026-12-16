@@ -3149,8 +3149,8 @@ export class GameSimulation {
                 x: t.x + Math.cos(t.angle) * 14,
                 y: t.y + Math.sin(t.angle) * 14,
                 targetId: target.uid,
-                targetX: aimX,
-                targetY: aimY,
+                targetX: aimX + (stats.volleyScatter ? (Math.random() * 2 - 1) * stats.volleyScatter : 0),
+                targetY: aimY + (stats.volleyScatter ? (Math.random() * 2 - 1) * stats.volleyScatter : 0),
                 speed: stats.damageType === 'Explosive' ? 420 : t.defId === 'thermal_mortar' ? 340 : 650,
                 damage: isFracture ? shotDmg * 2 : shotDmg,
                 damageType: stats.damageType,
@@ -3205,9 +3205,25 @@ export class GameSimulation {
   public setArtilleryZone(towerUid: string, x: number, y: number): boolean {
     const t = this.towers.find((tt) => tt.uid === towerUid);
     if (!t || t.defId !== 'artillery') return false;
+    if (this.artilleryAutoUnlocked(t)) return false; // 5-2 / 2-5 use auto modes only
     const range = computeTowerStats(getTowerById(t.defId)!, t.topLevel, t.bottomLevel).range;
     if (Math.hypot(x - t.x, y - t.y) > range) return false;
     t.artilleryZone = { x, y };
+    // Draw the reticle as a glowing ring, reusing the patrol-circle hazard renderer.
+    this.hazardZones = this.hazardZones.filter((hz) => !(hz.ownerTowerUid === t.uid && hz.kind === 'patrol_circle'));
+    this.hazardZones.push({
+      uid: nextUid('hz'),
+      kind: 'patrol_circle',
+      x,
+      y,
+      radius: 60,
+      life: 99999,
+      maxLife: 99999,
+      damagePerSec: 0,
+      slowPct: 0,
+      resistanceStripPct: 0,
+      ownerTowerUid: t.uid,
+    });
     return true;
   }
 
@@ -3216,6 +3232,7 @@ export class GameSimulation {
     const t = this.towers.find((tt) => tt.uid === towerUid);
     if (!t || t.defId !== 'artillery') return false;
     if (mode !== 'manual' && !this.artilleryAutoUnlocked(t)) return false;
+    if (mode === 'manual' && this.artilleryAutoUnlocked(t)) return false; // crosspath: auto only
     t.artilleryMode = mode;
     return true;
   }
@@ -3225,7 +3242,7 @@ export class GameSimulation {
   }
 
   private pickArtilleryTarget(tower: PlacedTower, stats: ComputedTowerStats): ActiveEnemy | null {
-    const mode = this.artilleryAutoUnlocked(tower) ? tower.artilleryMode ?? 'manual' : 'manual';
+    const mode = this.artilleryAutoUnlocked(tower) ? tower.artilleryMode ?? 'first' : 'manual';
     const inRange = (e: ActiveEnemy) =>
       Math.hypot(e.x - tower.x, e.y - tower.y) <= stats.range &&
       !(e.traits.includes('Stealth') && !stats.stealthDetection && e.revealedTimer <= 0) &&
