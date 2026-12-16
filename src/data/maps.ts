@@ -149,6 +149,52 @@ export const MAPS: MapDefinition[] = [
       cliffColor: '#334155',
     },
   },
+  {
+    id: 'military_rail_outpost',
+    name: 'Military Rail Outpost',
+    difficultyLabel: 'Hard',
+    hasRailroad: true,
+    description:
+      'GDA armored rail depot featuring heavy steel supply tracks running parallel to the main highway—the only Standard TDX frontline supporting rail-bound Dreadnoughts.',
+    trackWidth: 42,
+    paths: [
+      [
+        { x: -20, y: 170 },
+        { x: 320, y: 170 },
+        { x: 320, y: 520 },
+        { x: 740, y: 520 },
+        { x: 740, y: 210 },
+        { x: 1030, y: 210 },
+        { x: 1030, y: 420 },
+        { x: 1220, y: 420 },
+      ],
+    ],
+    railPaths: [
+      [
+        { x: -20, y: 105 },
+        { x: 390, y: 105 },
+        { x: 390, y: 455 },
+        { x: 675, y: 455 },
+        { x: 675, y: 145 },
+        { x: 1105, y: 145 },
+        { x: 1105, y: 355 },
+        { x: 1220, y: 355 },
+      ],
+    ],
+    zones: [
+      { id: 'rail_canal', type: 'Naval', shape: 'rect', x: 785, y: 300, w: 185, h: 250, label: 'Freight Canal' },
+      { id: 'yard_overwatch', type: 'Cliff', shape: 'rect', x: 430, y: 215, w: 190, h: 120, label: 'Depot Tower (+15% Range)' },
+      { id: 'west_turret_ridge', type: 'Cliff', shape: 'rect', x: 65, y: 285, w: 180, h: 130, label: 'West Siding Ridge (+15% Range)' },
+    ],
+    theme: {
+      groundColor: '#1B2128',
+      groundAccent: '#252C35',
+      roadColor: '#3B424D',
+      roadBorder: '#1E232B',
+      waterColor: '#0C4A6E',
+      cliffColor: '#334155',
+    },
+  },
 ];
 
 export function getMapById(id: string): MapDefinition {

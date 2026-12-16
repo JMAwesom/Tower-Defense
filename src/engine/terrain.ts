@@ -49,11 +49,26 @@ export function isPointOnTrack(x: number, y: number, map: MapDefinition, extraMa
   return false;
 }
 
+export function isPointOnRailroad(x: number, y: number, map: MapDefinition, maxDist = 34): boolean {
+  if (!map.hasRailroad) return false;
+  const tracks = map.railPaths && map.railPaths.length > 0 ? map.railPaths : map.paths;
+  for (const path of tracks) {
+    for (let i = 0; i < path.length - 1; i++) {
+      const { dist } = distanceToSegment({ x, y }, path[i], path[i + 1]);
+      if (dist <= maxDist) return true;
+    }
+  }
+  return false;
+}
+
 export function getTerrainAtPoint(x: number, y: number, map: MapDefinition): TerrainType {
   for (const zone of map.zones) {
     if (isPointInZone(x, y, zone)) {
       return zone.type;
     }
+  }
+  if (isPointOnRailroad(x, y, map, 30)) {
+    return 'Railroad';
   }
   return 'Land';
 }
@@ -81,7 +96,17 @@ export function checkTowerPlacement(
   const terrain = getTerrainAtPoint(x, y, map);
 
   // Terrain rules
-  if (def.terrainType === 'Naval') {
+  if (def.terrainType === 'Railroad') {
+    if (!map.hasRailroad) {
+      return { valid: false, terrain, reason: 'Requires Railroad Map' };
+    }
+    if (!isPointOnRailroad(x, y, map, 34)) {
+      return { valid: false, terrain, reason: 'Requires Railroad Track' };
+    }
+    if (terrain === 'Naval') {
+      return { valid: false, terrain, reason: 'Requires Railroad Track' };
+    }
+  } else if (def.terrainType === 'Naval') {
     if (terrain !== 'Naval') {
       return { valid: false, terrain, reason: 'Requires Naval Water Zone' };
     }

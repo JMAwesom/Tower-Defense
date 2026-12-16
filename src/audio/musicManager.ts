@@ -5,7 +5,9 @@ export type MusicState =
   | 'tdx_wave'
   | 'tdx_boss'
   | 'frostpunk_calm'
-  | 'frostpunk_storm';
+  | 'frostpunk_storm'
+  | 'event_theme'
+  | 'event_boss';
 
 export const MUSIC_STATES: {
   id: MusicState;
@@ -42,6 +44,18 @@ export const MUSIC_STATES: {
     label: 'Frostpunk Storm',
     subtitle: 'Ticking clockwork percussion & urgent brass/strings',
     defaultTitle: 'The Great Frost (-90°C) (OST)',
+  },
+  {
+    id: 'event_theme',
+    label: 'Special Event Theme',
+    subtitle: 'High-stakes minor-key arpeggio & cinematic tension',
+    defaultTitle: 'Chronos & Fallout Archive (OST)',
+  },
+  {
+    id: 'event_boss',
+    label: 'Event Boss Climax',
+    subtitle: 'Relentless double-kick industrial percussion & apex brass',
+    defaultTitle: 'Paradox Omega Clash (OST)',
   },
 ];
 
@@ -612,12 +626,16 @@ class AdaptiveMusicManager {
     const midi = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
     const stepMs =
-      state === 'tdx_boss'
+      state === 'event_boss'
+        ? 135
+        : state === 'tdx_boss'
         ? 145
-        : state === 'tdx_wave'
-        ? 170
         : state === 'frostpunk_storm'
         ? 150
+        : state === 'event_theme'
+        ? 158
+        : state === 'tdx_wave'
+        ? 170
         : state === 'frostpunk_calm'
         ? 420
         : 310;
@@ -693,6 +711,31 @@ class AdaptiveMusicManager {
         if (beat === 0 || beat === 8) {
           playVoice(midi(root), 1.15, 'sawtooth', 0.12, 540, 0.08);
           playVoice(midi(root + 7), 1.1, 'triangle', 0.08, 720, 0.1);
+        }
+      } else if (state === 'event_theme') {
+        // High-stakes Event Archive Theme: pulsing Phrygian bass + mystic lead arps
+        const roots = [37, 38, 40, 38]; // C#2, D2, E2, D2
+        const root = roots[bar];
+        const bassSteps = [0, 12, 0, 7, 0, 12, 10, 7, 0, 12, 0, 7, 13, 12, 10, 7];
+        playVoice(midi(root + bassSteps[beat]), 0.17, 'sawtooth', 0.1, 860, 0.01);
+        if (beat % 4 === 0) playPerc('kick');
+        if (beat === 4 || beat === 12) playPerc('snare');
+        if (beat % 2 === 1) playPerc('clock');
+        if (beat % 2 === 0) {
+          const lead = [19, 20, 24, 25, 24, 20, 19, 15][(beat / 2 + bar) % 8];
+          playVoice(midi(root + lead), 0.22, 'triangle', 0.06, 1750, 0.015);
+        }
+      } else if (state === 'event_boss') {
+        // Apocalyptic Event Boss Climax
+        const roots = [35, 35, 38, 36]; // B1, B1, D2, C2
+        const root = roots[bar];
+        playVoice(midi(root + (beat % 2 === 0 ? 0 : 12)), 0.13, 'sawtooth', 0.15, 1100, 0.005);
+        if (beat % 2 === 0 || beat === 15) playPerc('kick');
+        if (beat === 4 || beat === 12 || beat === 14) playPerc('snare');
+        playPerc('hat');
+        if (beat === 0 || beat === 6 || beat === 10 || beat === 12) {
+          playVoice(midi(root + 19), 0.3, 'sawtooth', 0.085, 2200, 0.01);
+          playVoice(midi(root + 26), 0.3, 'square', 0.05, 1800, 0.015);
         }
       }
 

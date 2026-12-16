@@ -534,12 +534,12 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
     category: 'Frostpunk',
     role: 'DPS',
     description:
-      'Colossal armored steam-train fortress anchored on rail tracks. Top Path (Royal Ark) generates vast Coal income & projects a Heated Steel Shield Dome; Bottom Path (Ironclad War-Train) unleashes siege cannons & flamethrowers.',
+      'Colossal armored steam-train fortress deployable ONLY on Railroad tracks. Top Path (Royal Ark) generates vast Coal income & projects a Heated Steel Shield Dome; Bottom Path (Ironclad War-Train) unleashes siege cannons & flamethrowers.',
     unlockCost: 0,
     unlockCurrency: 'Event',
     placementCost: 4500,
     placementLimit: 2,
-    terrainType: 'Land',
+    terrainType: 'Railroad',
     baseStats: {
       damage: 85,
       fireRate: 1.1,

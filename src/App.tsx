@@ -1,16 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FROSTPUNK_TOWER_LIST, TOWER_LIST, getTowerById } from './data/towers';
+import {
+  FROSTPUNK_TOWERS,
+  TOWER_LIST,
+  getTowerById,
+} from './data/towers';
 import { TowerDefinition } from './data/towerSchema';
 import { MAPS } from './data/maps';
-import { FROSTPUNK_MAPS, FROSTPUNK_MODES } from './data/frostpunkData';
 import { GAME_MODES } from './data/gamemodes';
-import { GameModeId, GameRealm, GraphicsQuality, PlayerProgress } from './types/game';
+import { getEventById } from './data/eventsData';
+import {
+  EventDifficulty,
+  EventId,
+  GameModeId,
+  GameRealm,
+  GraphicsQuality,
+  PlayerProgress,
+} from './types/game';
 import { LobbyView } from './components/LobbyView';
 import { MatchView } from './components/MatchView';
 import { musicManager } from './audio/musicManager';
 
 const STORAGE_KEY = 'gda_tactical_tdx_progress_v1';
-const REALM_KEY = 'gda_tactical_realm_v1';
 
 const DEFAULT_FROSTPUNK_LOADOUT = [
   'mountain_climber',
@@ -28,7 +38,7 @@ function detectTouchDevice(): boolean {
 
 function createDefaultProgress(): PlayerProgress {
   const freeEventIds = TOWER_LIST.filter((t) => t.unlockCost === 0).map((t) => t.id);
-  const frostIds = FROSTPUNK_TOWER_LIST.map((t) => t.id);
+  const frostIds = FROSTPUNK_TOWERS.map((t) => t.id);
   const starterUnlocked = Array.from(
     new Set([
       'ranger',
@@ -49,6 +59,7 @@ function createDefaultProgress(): PlayerProgress {
     unlockedTowerIds: starterUnlocked,
     loadout: ['ranger', 'shotgunner', 'farm', 'sniper', 'patrol_boat', 'tactical_ops_center'],
     frostpunkLoadout: [...DEFAULT_FROSTPUNK_LOADOUT],
+    completedEvents: {},
     sandboxMode: false,
     victories: 0,
     bestEndlessWave: 0,
@@ -57,13 +68,30 @@ function createDefaultProgress(): PlayerProgress {
   };
 }
 
+function sanitizeCompletedEvents(
+  raw: unknown
+): Record<string, { normal?: boolean; nightmare?: boolean }> {
+  if (!raw || typeof raw !== 'object') return {};
+  const result: Record<string, { normal?: boolean; nightmare?: boolean }> = {};
+  for (const [eventId, entry] of Object.entries(raw as Record<string, unknown>)) {
+    if (entry && typeof entry === 'object') {
+      const rec = entry as { normal?: unknown; nightmare?: unknown };
+      result[eventId] = {
+        normal: Boolean(rec.normal),
+        nightmare: Boolean(rec.nightmare),
+      };
+    }
+  }
+  return result;
+}
+
 function sanitizeProgress(parsed: Partial<PlayerProgress>): PlayerProgress {
   const def = createDefaultProgress();
   const validStdLoadout = Array.isArray(parsed.loadout)
     ? parsed.loadout
         .filter((id) => {
           const t = getTowerById(id);
-          return Boolean(t && t.category !== 'Frostpunk');
+          return Boolean(t && (t.category !== 'Frostpunk' || t.id === 'dreadnought'));
         })
         .slice(0, 6)
     : [];
@@ -77,7 +105,7 @@ function sanitizeProgress(parsed: Partial<PlayerProgress>): PlayerProgress {
     ? parsed.frostpunkLoadout
         .filter((id) => {
           const t = getTowerById(id);
-          return Boolean(t && t.category === 'Frostpunk');
+          return Boolean(t && (t.category === 'Frostpunk' || t.usableInFrostpunk));
         })
         .slice(0, 6)
     : [];
@@ -105,6 +133,7 @@ function sanitizeProgress(parsed: Partial<PlayerProgress>): PlayerProgress {
       : def.unlockedTowerIds,
     loadout: paddedStd.length === 6 ? paddedStd : def.loadout,
     frostpunkLoadout: paddedFrost.length === 6 ? paddedFrost : def.frostpunkLoadout,
+    completedEvents: sanitizeCompletedEvents(parsed.completedEvents),
     sandboxMode: Boolean(parsed.sandboxMode),
     victories: typeof parsed.victories === 'number' ? Math.max(0, parsed.victories) : 0,
     bestEndlessWave:
@@ -129,21 +158,22 @@ function loadProgress(): PlayerProgress {
 
 export default function App() {
   const [progress, setProgress] = useState<PlayerProgress>(loadProgress);
-  const [realm, setRealm] = useState<GameRealm>(() => {
-    try {
-      const saved = localStorage.getItem(REALM_KEY);
-      return saved === 'frostpunk' ? 'frostpunk' : 'standard';
-    } catch {
-      return 'standard';
-    }
-  });
   const [screen, setScreen] = useState<'lobby' | 'match'>('lobby');
-  const [selectedMapId, setSelectedMapId] = useState<string>(() =>
-    realm === 'frostpunk' ? FROSTPUNK_MAPS[0].id : MAPS[0].id
-  );
-  const [selectedModeId, setSelectedModeId] = useState<GameModeId>(() =>
-    realm === 'frostpunk' ? FROSTPUNK_MODES[0].id : 'intermediate'
-  );
+  const [selectedMapId, setSelectedMapId] = useState<string>(MAPS[0].id);
+  const [selectedModeId, setSelectedModeId] = useState<GameModeId>(GAME_MODES[1].id);
+  const [activeMatchConfig, setActiveMatchConfig] = useState<{
+    realm: GameRealm;
+    mapId: string;
+    modeId: GameModeId;
+    eventId: EventId | null;
+    eventDifficulty: EventDifficulty;
+  }>({
+    realm: 'standard',
+    mapId: MAPS[0].id,
+    modeId: GAME_MODES[1].id,
+    eventId: null,
+    eventDifficulty: 'normal',
+  });
 
   useEffect(() => {
     try {
@@ -152,14 +182,6 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [progress]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(REALM_KEY, realm);
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [realm]);
 
   // Unlock Web Audio on first user interaction & maintain lobby music state
   useEffect(() => {
@@ -180,18 +202,6 @@ export default function App() {
     }
   }, [screen]);
 
-  const handleSwitchRealm = (nextRealm: GameRealm) => {
-    if (nextRealm === realm) return;
-    setRealm(nextRealm);
-    if (nextRealm === 'frostpunk') {
-      setSelectedMapId(FROSTPUNK_MAPS[0].id);
-      setSelectedModeId(FROSTPUNK_MODES[0].id);
-    } else {
-      setSelectedMapId(MAPS[0].id);
-      setSelectedModeId(GAME_MODES[1].id);
-    }
-  };
-
   const handleToggleSandbox = () => {
     setProgress((prev) => ({ ...prev, sandboxMode: !prev.sandboxMode }));
   };
@@ -205,6 +215,7 @@ export default function App() {
   };
 
   const handleUnlockTower = (tower: TowerDefinition) => {
+    if (tower.unlockCost < 0 || tower.requiredEventId) return;
     setProgress((prev) => {
       if (prev.unlockedTowerIds.includes(tower.id)) return prev;
       if (tower.unlockCurrency === 'Gold') {
@@ -230,11 +241,12 @@ export default function App() {
     });
   };
 
-  const handleEquipTower = (slotIndex: number, towerId: string) => {
+  const handleEquipTower = (slotIndex: number, towerId: string, deckRealm: GameRealm = 'standard') => {
     const def = getTowerById(towerId);
     if (!def) return;
     setProgress((prev) => {
-      if (def.category === 'Frostpunk') {
+      if (deckRealm === 'frostpunk') {
+        if (def.category !== 'Frostpunk' && !def.usableInFrostpunk) return prev;
         const next = [...prev.frostpunkLoadout];
         const existingIdx = next.indexOf(towerId);
         if (existingIdx !== -1 && existingIdx !== slotIndex) {
@@ -243,6 +255,7 @@ export default function App() {
         next[slotIndex] = towerId;
         return { ...prev, frostpunkLoadout: next };
       }
+      if (def.category === 'Frostpunk' && def.id !== 'dreadnought') return prev;
       const next = [...prev.loadout];
       const existingIdx = next.indexOf(towerId);
       if (existingIdx !== -1 && existingIdx !== slotIndex) {
@@ -275,29 +288,99 @@ export default function App() {
     }
   };
 
+  const handleStartStandardMatch = () => {
+    setActiveMatchConfig({
+      realm: 'standard',
+      mapId: selectedMapId,
+      modeId: selectedModeId,
+      eventId: null,
+      eventDifficulty: 'normal',
+    });
+    setScreen('match');
+  };
+
+  const handleStartFrostpunkMatch = (mapId: string, modeId: GameModeId) => {
+    setActiveMatchConfig({
+      realm: 'frostpunk',
+      mapId,
+      modeId,
+      eventId: null,
+      eventDifficulty: 'normal',
+    });
+    setScreen('match');
+  };
+
+  const handleStartEventMatch = (eventId: EventId, difficulty: EventDifficulty) => {
+    const ev = getEventById(eventId);
+    if (!ev) return;
+    setActiveMatchConfig({
+      realm: ev.realm,
+      mapId: ev.mapId,
+      modeId: difficulty === 'nightmare' ? 'event_nightmare' : 'event_normal',
+      eventId,
+      eventDifficulty: difficulty,
+    });
+    setScreen('match');
+  };
+
   const handleMatchEnd = useCallback(
-    (result: { victory: boolean; wave: number; goldEarned: number; crystalsEarned: number }) => {
-      setProgress((prev) => ({
-        ...prev,
-        gold: prev.gold + result.goldEarned,
-        crystals: prev.crystals + result.crystalsEarned,
-        victories: prev.victories + (result.victory ? 1 : 0),
-        bestEndlessWave:
-          selectedModeId === 'endless' || selectedModeId === 'frost_endless'
+    (result: {
+      victory: boolean;
+      wave: number;
+      goldEarned: number;
+      crystalsEarned: number;
+      eventId?: EventId;
+      eventDifficulty?: EventDifficulty;
+    }) => {
+      setProgress((prev) => {
+        let nextUnlocked = prev.unlockedTowerIds;
+        let nextCompleted = prev.completedEvents ?? {};
+        if (result.victory && result.eventId) {
+          const ev = getEventById(result.eventId);
+          if (ev) {
+            if (!nextUnlocked.includes(ev.rewardTowerId)) {
+              nextUnlocked = [...nextUnlocked, ev.rewardTowerId];
+            }
+            const diffKey = result.eventDifficulty ?? 'normal';
+            nextCompleted = {
+              ...nextCompleted,
+              [ev.id]: {
+                ...(nextCompleted[ev.id] ?? {}),
+                [diffKey]: true,
+              },
+            };
+          }
+        }
+
+        const isEndlessRun =
+          !result.eventId &&
+          (activeMatchConfig.modeId === 'endless' || activeMatchConfig.modeId === 'frost_endless');
+
+        return {
+          ...prev,
+          gold: prev.gold + result.goldEarned,
+          crystals: prev.crystals + result.crystalsEarned,
+          unlockedTowerIds: nextUnlocked,
+          completedEvents: nextCompleted,
+          victories: prev.victories + (result.victory ? 1 : 0),
+          bestEndlessWave: isEndlessRun
             ? Math.max(prev.bestEndlessWave, result.wave)
             : prev.bestEndlessWave,
-      }));
+        };
+      });
     },
-    [selectedModeId]
+    [activeMatchConfig.modeId]
   );
 
-  const activeLoadout = realm === 'frostpunk' ? progress.frostpunkLoadout : progress.loadout;
-
   if (screen === 'match') {
+    const activeLoadout =
+      activeMatchConfig.realm === 'frostpunk' ? progress.frostpunkLoadout : progress.loadout;
     return (
       <MatchView
-        mapId={selectedMapId}
-        modeId={selectedModeId}
+        mapId={activeMatchConfig.mapId}
+        modeId={activeMatchConfig.modeId}
+        eventId={activeMatchConfig.eventId}
+        eventDifficulty={activeMatchConfig.eventDifficulty}
         loadout={activeLoadout}
         graphicsQuality={progress.graphicsQuality ?? 'high'}
         touchConfirmPlacement={Boolean(progress.touchConfirmPlacement)}
@@ -311,11 +394,9 @@ export default function App() {
 
   return (
     <LobbyView
-      realm={realm}
       progress={progress}
       selectedMapId={selectedMapId}
       selectedModeId={selectedModeId}
-      onSwitchRealm={handleSwitchRealm}
       onSelectMap={setSelectedMapId}
       onSelectMode={setSelectedModeId}
       onToggleSandbox={handleToggleSandbox}
@@ -325,7 +406,9 @@ export default function App() {
       onEquipTower={handleEquipTower}
       onExportSave={handleExportSave}
       onImportSave={handleImportSave}
-      onStartMatch={() => setScreen('match')}
+      onStartMatch={handleStartStandardMatch}
+      onStartFrostpunkMatch={handleStartFrostpunkMatch}
+      onStartEventMatch={handleStartEventMatch}
     />
   );
 }

@@ -20,10 +20,43 @@ export interface TerrainZone {
 
 export type GameRealm = 'standard' | 'frostpunk';
 
+export type EventId =
+  | 'event_red_dawn'
+  | 'event_iron_empire'
+  | 'event_hollowed'
+  | 'event_great_whiteout'
+  | 'event_paradox_protocol';
+
+export type EventDifficulty = 'normal' | 'nightmare';
+
+export type ParadoxEra = 'Industrial Surge' | 'WW1 Artillery Blitz' | 'Future Cyber Rush';
+
+export interface EventDefinition {
+  id: EventId;
+  name: string;
+  subtitle: string;
+  themeLabel: string;
+  realm: GameRealm;
+  mapId: string;
+  totalWaves: number;
+  bossName: string;
+  rewardTowerId: string;
+  description: string;
+  mechanicBullets: string[];
+  accentColor: string;
+  badgeColor: string;
+  normalRewards: { gold: number; crystals: number };
+  nightmareRewards: { gold: number; crystals: number };
+}
+
 export interface MapDefinition {
   id: string;
   name: string;
   realm?: GameRealm;
+  eventId?: EventId;
+  hasRailroad?: boolean;
+  railPaths?: Vec2[][];
+  lanternPylons?: Vec2[];
   difficultyLabel: 'Beginner' | 'Intermediate' | 'Hard' | 'Nightmare';
   description: string;
   trackWidth: number;
@@ -63,6 +96,9 @@ export interface EnemyArchetype {
   attackSplash?: number;
   attackStun?: number;
   attackBurnDps?: number;
+  regenPerSec?: number;
+  spawnsOnDeathId?: string;
+  spawnsOnDeathCount?: number;
   description: string;
 }
 
@@ -90,7 +126,9 @@ export type GameModeId =
   | 'endless'
   | 'frost_standard'
   | 'frost_survival'
-  | 'frost_endless';
+  | 'frost_endless'
+  | 'event_normal'
+  | 'event_nightmare';
 
 export interface GameModeConfig {
   id: GameModeId;
@@ -152,6 +190,7 @@ export interface PlacedTower {
     stealthDetectGranted?: boolean;
     moraleClearRate?: number;
     holdTheLine?: boolean;
+    cooldownSpeedPct?: number;
     uberTimer: number;
     rageTimer: number;
     encoreTimer: number;
@@ -169,6 +208,15 @@ export interface PlacedTower {
   patrolAngle: number;
   orbitCenterX: number;
   orbitCenterY: number;
+  // Event & Event-Tower states
+  radiationTimer?: number;
+  dreadCurseTimer?: number;
+  timeBubbleTimer?: number;
+  steamExtinguishTimer?: number;
+  souls?: number;
+  barrageLockdownTimer?: number;
+  shotCounter?: number;
+  hpHistory?: number[]; // 1Hz or 0.5s samples for Chrono Temporal Rewind
 }
 
 export interface ActiveEnemy {
@@ -210,6 +258,17 @@ export interface ActiveEnemy {
   resistanceStripPct: number;
   revealedTimer: number;
   hitFlashTimer?: number;
+  antiHealTimer?: number;
+  attackSlowPct?: number;
+  attackSlowTimer?: number;
+  soulShackleTimer?: number;
+  regenPausedTimer?: number;
+  rewindHistory?: { x: number; y: number; waypointIndex: number; distanceTraveled: number }[];
+  didTimeRewind?: boolean;
+  rewindChannelTimer?: number;
+  teleportCooldown?: number;
+  paratrooperDropCooldown?: number;
+  isShadowEcho?: boolean;
 }
 
 export interface AlliedUnit {
@@ -241,6 +300,8 @@ export interface AlliedUnit {
   isEngineer?: boolean;
   isLoyalGuard?: boolean;
   isHoldingLine?: boolean;
+  isCoalSled?: boolean;
+  isSpectralUnit?: boolean;
   unitRole?: string;
   hoverX?: number;
   hoverY?: number;
@@ -315,6 +376,13 @@ export interface Projectile {
   enemyAttackStun?: number;
   enemyAttackBurnDps?: number;
   inflictChill?: number;
+  antiHealDuration?: number;
+  flyerDamageMult?: number;
+  slowsEnemyAttackPct?: number;
+  microRewindChance?: number;
+  pausesEnemyRegen?: boolean;
+  parabolicSlagDuration?: number;
+  shrapnelZoneDuration?: number;
 }
 
 export interface VisualEffect {
@@ -331,7 +399,11 @@ export interface VisualEffect {
     | 'debris'
     | 'grapple'
     | 'overdrive_explosion'
-    | 'drop_pod';
+    | 'drop_pod'
+    | 'nuclear_blast'
+    | 'soul_nova'
+    | 'temporal_rewind'
+    | 'solar_flare';
   x: number;
   y: number;
   x2?: number;
@@ -344,9 +416,11 @@ export interface VisualEffect {
 
 export interface HazardZone {
   uid: string;
-  kind: 'patrol_circle' | 'debuff_zone';
+  kind: 'patrol_circle' | 'debuff_zone' | 'slag_puddle' | 'shrapnel_zone' | 'radiation_cloud' | 'time_haste' | 'time_slow';
   x: number;
   y: number;
+  vx?: number;
+  vy?: number;
   radius: number;
   life: number;
   maxLife: number;
@@ -354,6 +428,40 @@ export interface HazardZone {
   slowPct: number;
   resistanceStripPct: number;
   ownerTowerUid: string;
+}
+
+export interface LanternPylon {
+  uid: string;
+  x: number;
+  y: number;
+  litTimer: number;
+  maxLitTime: number;
+  cost: number;
+  radius: number;
+}
+
+export interface NuclearTargetWarning {
+  x: number;
+  y: number;
+  radius: number;
+  countdown: number;
+  maxCountdown: number;
+  damage: number;
+}
+
+export interface BossTelegraphWarning {
+  uid: string;
+  x: number;
+  y: number;
+  radius: number;
+  countdown: number;
+  maxCountdown: number;
+  damage: number;
+  stunDuration?: number;
+  burnDps?: number;
+  inflictChill?: number;
+  color: string;
+  label?: string;
 }
 
 export interface FloatingText {
@@ -374,6 +482,7 @@ export interface PlayerProgress {
   unlockedTowerIds: string[];
   loadout: string[]; // 6 tower IDs (Standard GDA)
   frostpunkLoadout: string[]; // 6 tower IDs (Frostpunk)
+  completedEvents?: Record<string, { normal?: boolean; nightmare?: boolean }>;
   sandboxMode: boolean;
   victories: number;
   bestEndlessWave: number;
@@ -390,6 +499,8 @@ export interface WarmthZoneSnapshot {
 
 export interface MatchHUDState {
   realm: GameRealm;
+  eventId?: EventId;
+  eventDifficulty?: EventDifficulty;
   phase: 'PREPARING' | 'WAVE_ACTIVE' | 'VICTORY' | 'DEFEAT';
   wave: number;
   totalWaves: number;
@@ -405,15 +516,26 @@ export interface MatchHUDState {
   soundEnabled: boolean;
   soundVolume: number;
   skipCountdown: number;
+  intermissionTimer: number | null;
   canSkipWave: boolean;
   isStormWave: boolean;
   overdriveCooldown: number;
   overdriveActiveTimer: number;
   overdriveCost: number;
+  overdriveRiskPct?: number;
   chilledCount: number;
   frozenCount: number;
   lowMoraleCount: number;
-  bossBar: { name: string; hp: number; maxHp: number; shield?: number; maxShield?: number } | null;
+  // Event HUD state
+  coldStageTemp?: number;
+  coalSledActive?: boolean;
+  isBloodEclipse?: boolean;
+  lanternPylons?: LanternPylon[];
+  activeEra?: ParadoxEra;
+  radiationCloudCount?: number;
+  nuclearTarget?: NuclearTargetWarning | null;
+  bossTelegraphs?: BossTelegraphWarning[];
+  bossBar: { name: string; hp: number; maxHp: number; shield?: number; maxShield?: number; channelText?: string } | null;
   bannerMessage: string | null;
   placedCounts: Record<string, number>;
   abilitySummary: {

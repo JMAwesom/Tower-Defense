@@ -142,6 +142,45 @@ export const TowerIcon: React.FC<TowerIconProps> = ({ tower, size = 36, classNam
         </>
       )}
 
+      {/* Event Reward Silhouettes */}
+      {silhouette === 'bio_purifier' && (
+        <>
+          <rect x="11" y="13" width="6" height="14" rx="2" fill={secondaryColor} />
+          <rect x="23" y="13" width="6" height="14" rx="2" fill={secondaryColor} />
+          <circle cx="20" cy="20" r="4.5" fill={accentColor} />
+          <path d="M10 10L15 15M30 10L25 15" stroke={accentColor} strokeWidth="2" strokeLinecap="round" />
+        </>
+      )}
+      {silhouette === 'quad_flak_walker' && (
+        <>
+          <rect x="13" y="13" width="14" height="14" rx="2" fill={secondaryColor} />
+          <rect x="24" y="12" width="11" height="2.8" rx="1" fill={accentColor} />
+          <rect x="24" y="16.5" width="11" height="2.8" rx="1" fill={accentColor} />
+          <rect x="24" y="21" width="11" height="2.8" rx="1" fill={accentColor} />
+          <rect x="24" y="25.5" width="11" height="2.8" rx="1" fill={accentColor} />
+        </>
+      )}
+      {silhouette === 'soul_harbinger' && (
+        <>
+          <polygon points="20,7 28,20 20,33 12,20" fill={secondaryColor} stroke={accentColor} strokeWidth="1.6" />
+          <circle cx="20" cy="20" r="4" fill={accentColor} />
+        </>
+      )}
+      {silhouette === 'thermal_mortar' && (
+        <>
+          <circle cx="20" cy="21" r="8" fill={secondaryColor} />
+          <rect x="16" y="8" width="8" height="14" rx="2" transform="rotate(28 20 20)" fill={accentColor} />
+          <circle cx="20" cy="21" r="3" fill="#FF5500" />
+        </>
+      )}
+      {silhouette === 'chrono_sentinel' && (
+        <>
+          <circle cx="20" cy="20" r="10" stroke={secondaryColor} strokeWidth="2" strokeDasharray="5 2" />
+          <polygon points="20,9 26,20 20,31 14,20" fill={accentColor} />
+          <circle cx="20" cy="20" r="3.5" fill="#FFFFFF" />
+        </>
+      )}
+
       {(silhouette === 'soldier' ||
         silhouette === 'heavy' ||
         silhouette === 'sniper' ||

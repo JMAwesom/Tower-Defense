@@ -157,7 +157,7 @@ export const AudioPanel: React.FC<AudioPanelProps> = ({ compact = false }) => {
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="font-display text-lg font-bold text-slate-100">
-              Adaptive 5-State Soundtrack (1.5s Crossfade)
+              Adaptive 7-State Soundtrack (1.5s Crossfade)
             </h3>
             <span className="text-xs text-slate-400">
               Upload local .mp3/.wav/.ogg tracks into offline browser storage or use built-in procedural OST

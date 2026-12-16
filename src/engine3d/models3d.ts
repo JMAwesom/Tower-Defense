@@ -972,6 +972,115 @@ export function buildTowerMesh3D(
       break;
     }
 
+    case 'bio_purifier': {
+      // Twin pressurized caustic canisters, decon exhaust fan, & dual sprayer turret
+      const limeGlow = getStdMat('#BEF264', { emissive: '#84CC16', emissiveIntensity: 1.4 });
+      addPart(root, cylGeo(1.75, 2.05, 0.55, 8), darkMetal, 0, 0.28, 0);
+      addPart(root, boxGeo(2.4, 1.25, 2.1), priMat, 0, 1.15, 0);
+      addPart(root, cylGeo(0.45, 0.45, 1.75, 10), secMat, -0.75, 1.35, -0.65);
+      addPart(root, cylGeo(0.45, 0.45, 1.75, 10), secMat, -0.75, 1.35, 0.65);
+      addPart(root, cylGeo(0.35, 0.35, 0.35, 10), limeGlow, -0.75, 2.25, -0.65);
+      addPart(root, cylGeo(0.35, 0.35, 0.35, 10), limeGlow, -0.75, 2.25, 0.65);
+      const fan = addPart(root, boxGeo(0.18, 0.12, 1.15), limeGlow, -0.5, 2.35, 0);
+      root.userData.spinPivot = fan;
+
+      const turret = new THREE.Group();
+      turret.position.set(0.3, 1.9, 0);
+      const weaponPivot = new THREE.Group();
+      turret.add(weaponPivot);
+      addPart(weaponPivot, boxGeo(1.3, 0.75, 1.25), secMat, 0, 0.35, 0);
+      addPart(weaponPivot, cylGeo(0.16, 0.22, 1.85, 8), darkMetal, 1.15, 0.35, -0.35, 0, 0, Math.PI / 2);
+      addPart(weaponPivot, cylGeo(0.16, 0.22, 1.85, 8), darkMetal, 1.15, 0.35, 0.35, 0, 0, Math.PI / 2);
+      root.add(turret);
+      root.userData.turretPivot = turret;
+      root.userData.weaponPivot = weaponPivot;
+      root.userData.muzzleMesh = addMuzzleFlash(weaponPivot, 2.15, 0.35, 0, '#BEF264');
+      root.userData.muzzleLocal = new THREE.Vector3(2.45, 2.25, 0);
+      break;
+    }
+
+    case 'quad_flak_walker': {
+      // 4-legged brass/iron AA walker + quad-barrel flak cannon turret
+      addPart(root, cylGeo(1.85, 2.2, 0.35, 8), darkMetal, 0, 0.18, 0);
+      for (const [lx, lz] of [[1.15, -1.15], [1.15, 1.15], [-1.15, -1.15], [-1.15, 1.15]]) {
+        addPart(root, boxGeo(0.38, 1.65, 0.38), brassMat, lx, 0.9, lz, 0, 0, lx > 0 ? -0.25 : 0.25);
+        addPart(root, boxGeo(0.65, 0.25, 0.65), darkMetal, lx * 1.15, 0.22, lz * 1.15);
+      }
+      addPart(root, boxGeo(2.3, 0.8, 2.3), priMat, 0, 1.85, 0);
+      const turret = new THREE.Group();
+      turret.position.set(0, 2.35, 0);
+      const weaponPivot = new THREE.Group();
+      turret.add(weaponPivot);
+      addPart(weaponPivot, boxGeo(2.0, 1.15, 1.95), secMat, -0.1, 0.58, 0);
+      for (const my of [0.35, 0.85]) {
+        for (const mz of [-0.48, 0.48]) {
+          addPart(weaponPivot, cylGeo(0.14, 0.18, 2.6, 8), darkMetal, 1.55, my, mz, 0, 0, 1.25);
+        }
+      }
+      root.add(turret);
+      root.userData.turretPivot = turret;
+      root.userData.weaponPivot = weaponPivot;
+      root.userData.muzzleMesh = addMuzzleFlash(weaponPivot, 2.75, 0.8, 0, '#38BDF8');
+      root.userData.muzzleLocal = new THREE.Vector3(2.75, 3.15, 0);
+      break;
+    }
+
+    case 'soul_harbinger': {
+      // Gothic obsidian obelisk + floating rotating violet crystal
+      const violetGlow = getStdMat('#E879F9', { emissive: '#A855F7', emissiveIntensity: 1.75 });
+      addPart(root, cylGeo(1.85, 2.25, 0.6, 6), darkMetal, 0, 0.3, 0);
+      addPart(root, cylGeo(0.95, 1.45, 2.5, 6), priMat, 0, 1.8, 0);
+      const soulCrown = new THREE.Group();
+      soulCrown.position.set(0, 3.85, 0);
+      addPart(soulCrown, coneGeo(0.7, 1.7, 6), violetGlow, 0, 0.45, 0);
+      addPart(soulCrown, coneGeo(0.7, 1.3, 6), violetGlow, 0, -0.75, 0, Math.PI, 0, 0);
+      addPart(soulCrown, torusGeo(1.25, 0.09, 6, 18), secMat, 0, 0, 0, Math.PI / 2, 0, 0);
+      root.add(soulCrown);
+      root.userData.spinPivot = soulCrown;
+      root.userData.turretPivot = soulCrown;
+      root.userData.muzzleLocal = new THREE.Vector3(0, 3.85, 0);
+      break;
+    }
+
+    case 'thermal_mortar': {
+      // Braced molten coal howitzer with glowing furnace breech
+      const emberMat = getStdMat('#FF6B00', { emissive: '#FF5500', emissiveIntensity: 1.9 });
+      addPart(root, boxGeo(3.7, 0.55, 3.6), darkMetal, 0, 0.28, 0);
+      addPart(root, cylGeo(1.45, 1.7, 0.75, 10), priMat, 0, 0.92, 0);
+      const turret = new THREE.Group();
+      turret.position.set(0, 1.45, 0);
+      const weaponPivot = new THREE.Group();
+      turret.add(weaponPivot);
+      addPart(weaponPivot, boxGeo(2.2, 1.25, 2.0), secMat, -0.2, 0.6, 0);
+      addPart(weaponPivot, sphereGeo(0.68, 10, 8), emberMat, -0.95, 0.65, 0);
+      addPart(weaponPivot, cylGeo(0.36, 0.46, 2.8, 10), darkMetal, 1.15, 1.25, 0, 0, 0, 0.92);
+      addPart(weaponPivot, cylGeo(0.46, 0.46, 0.4, 10), accMat, 2.1, 1.9, 0, 0, 0, 0.92);
+      root.add(turret);
+      root.userData.turretPivot = turret;
+      root.userData.weaponPivot = weaponPivot;
+      root.userData.muzzleMesh = addMuzzleFlash(weaponPivot, 2.45, 2.1, 0, '#FB923C');
+      root.userData.muzzleLocal = new THREE.Vector3(2.45, 3.55, 0);
+      break;
+    }
+
+    case 'chrono_sentinel': {
+      // Golden-Cyan Temporal Spire with counter-rotating clockwork rings
+      const chronoGlow = getStdMat('#22D3EE', { emissive: '#06B6D4', emissiveIntensity: 1.8 });
+      const goldClock = getStdMat('#FACC15', { emissive: '#EAB308', emissiveIntensity: 1.2, metalness: 0.85 });
+      addPart(root, cylGeo(1.8, 2.2, 0.55, 10), darkMetal, 0, 0.28, 0);
+      addPart(root, cylGeo(0.8, 1.3, 2.3, 8), priMat, 0, 1.7, 0);
+      const clockGrp = new THREE.Group();
+      clockGrp.position.set(0, 3.8, 0);
+      addPart(clockGrp, sphereGeo(0.68, 12, 10), chronoGlow, 0, 0, 0);
+      addPart(clockGrp, torusGeo(1.35, 0.1, 8, 24), goldClock, 0, 0, 0, 0.45, 0.2, 0);
+      addPart(clockGrp, torusGeo(1.65, 0.08, 8, 24), secMat, 0, 0, 0, -0.5, 0.6, 0);
+      root.add(clockGrp);
+      root.userData.spinPivot = clockGrp;
+      root.userData.turretPivot = clockGrp;
+      root.userData.muzzleLocal = new THREE.Vector3(0, 3.8, 0);
+      break;
+    }
+
     case 'decoy':
     default: {
       addPart(root, cylGeo(1.1, 1.3, 0.35, 8), darkMetal, 0, 0.18, 0);
@@ -1215,7 +1324,18 @@ export function buildUnitMesh3D(unit: AlliedUnit): THREE.Group {
     return root;
   }
 
-  // 5) Armored Military Vehicles
+  // 5a) Armored Frostpunk Coal Sled Convoy
+  if (unit.isCoalSled) {
+    const emberMat = getStdMat('#FF6B00', { emissive: '#FF5500', emissiveIntensity: 1.8 });
+    addPart(root, boxGeo(2.8 * s, 0.28 * s, 0.28 * s), steelMat, 0, 0.16 * s, -0.78 * s);
+    addPart(root, boxGeo(2.8 * s, 0.28 * s, 0.28 * s), steelMat, 0, 0.16 * s, 0.78 * s);
+    addPart(root, boxGeo(2.5 * s, 0.85 * s, 1.65 * s), hullMat, 0, 0.72 * s, 0);
+    addPart(root, sphereGeo(0.55 * s, 8, 6), emberMat, -0.25 * s, 1.25 * s, 0);
+    addPart(root, sphereGeo(0.45 * s, 8, 6), glowMat, 0.45 * s, 1.2 * s, 0.2 * s);
+    return root;
+  }
+
+  // 5b) Armored Military Vehicles
   if (/tank|humvee|stryker|bradley|abrams|behemoth|jltv|ifv|scout/i.test(unit.name)) {
     addPart(root, boxGeo(2.6 * s, 0.55 * s, 1.75 * s), darkMat, 0, 0.35 * s, 0);
     addPart(root, boxGeo(2.3 * s, 0.65 * s, 1.45 * s), hullMat, 0, 0.85 * s, 0);
@@ -1294,6 +1414,20 @@ export function buildEnemyMesh3D(enemy: ActiveEnemy): THREE.Group {
   });
   const darkMat = getStdMat('#0F172A', { metalness: 0.6, roughness: 0.4 });
 
+  // Steampunk Zeppelins & Sky-Kaiser Dirigible Airships
+  if (enemy.archetypeId === 'steampunk_zeppelin' || enemy.archetypeId === 'boss_sky_kaiser') {
+    const zLen = isBoss ? 5.6 * s : 4.2 * s;
+    addPart(root, sphereGeo(1.35 * s, 12, 10), bodyMat, 0, 2.35 * s, 0).scale.set(zLen / (2.5 * s), 0.78, 0.85);
+    addPart(root, torusGeo(1.12 * s, 0.1 * s, 6, 16), accMat, 0, 2.35 * s, 0, 0, Math.PI / 2, 0);
+    addPart(root, boxGeo(2.1 * s, 0.8 * s, 1.0 * s), darkMat, 0, 0.85 * s, 0);
+    addPart(root, boxGeo(0.25 * s, 1.4 * s, 2.8 * s), accMat, -1.6 * s, 2.2 * s, 0);
+    if (isBoss) {
+      addPart(root, cylGeo(0.16 * s, 0.18 * s, 1.8 * s, 6), accMat, 1.2 * s, 0.8 * s, -0.75 * s, 0, 0, Math.PI / 2);
+      addPart(root, cylGeo(0.16 * s, 0.18 * s, 1.8 * s, 6), accMat, 1.2 * s, 0.8 * s, 0.75 * s, 0, 0, Math.PI / 2);
+    }
+    return root;
+  }
+
   const legL = addPart(root, boxGeo(0.5 * s, 0.9 * s, 0.44 * s), darkMat, 0, 0.45 * s, -0.28 * s);
   const legR = addPart(root, boxGeo(0.5 * s, 0.9 * s, 0.44 * s), darkMat, 0, 0.45 * s, 0.28 * s);
   root.userData.leftLeg = legL;
@@ -1322,6 +1456,19 @@ export function buildEnemyMesh3D(enemy: ActiveEnemy): THREE.Group {
     addPart(root, sphereGeo(0.34 * s, 10, 8), accMat, 0.38 * s, 1.45 * s, 0);
     addPart(root, coneGeo(0.16 * s, 0.75 * s, 5), accMat, 0, 2.85 * s, -0.28 * s, 0, 0, -0.2);
     addPart(root, coneGeo(0.16 * s, 0.75 * s, 5), accMat, 0, 2.85 * s, 0.28 * s, 0, 0, -0.2);
+
+    if (enemy.archetypeId === 'boss_general_fallout') {
+      const nukeMat = getStdMat('#84CC16', { emissive: '#84CC16', emissiveIntensity: 1.6 });
+      addPart(root, cylGeo(0.28 * s, 0.28 * s, 1.25 * s, 8), nukeMat, -0.45 * s, 1.95 * s, -0.55 * s);
+      addPart(root, cylGeo(0.28 * s, 0.28 * s, 1.25 * s, 8), nukeMat, -0.45 * s, 1.95 * s, 0.55 * s);
+    } else if (enemy.archetypeId === 'boss_chronos_apex') {
+      const halo = addPart(root, torusGeo(1.75 * s, 0.12 * s, 8, 24), accMat, -0.3 * s, 2.2 * s, 0, 0, Math.PI / 2, 0);
+      root.userData.chronoHalo = halo;
+    } else if (enemy.archetypeId === 'boss_permafrost_leviathan') {
+      addPart(root, coneGeo(0.32 * s, 1.35 * s, 5), accMat, -0.35 * s, 2.5 * s, 0, 0, 0, 0.35);
+    } else if (enemy.archetypeId === 'boss_hollow_warden') {
+      addPart(root, torusGeo(1.1 * s, 0.09 * s, 6, 18), accMat, 0, 2.85 * s, 0, Math.PI / 2, 0, 0);
+    }
   }
 
   return root;

@@ -17,8 +17,11 @@ export const TOWER_REGISTRY: Record<string, TowerDefinition> = Object.fromEntrie
   TOWER_LIST.map((tower) => [tower.id, tower])
 );
 
-// Isolated Frostpunk Roster
-export const FROSTPUNK_TOWER_LIST: TowerDefinition[] = [...FROSTPUNK_TOWERS];
+// Isolated Frostpunk Roster (plus Event Reward Thermal Mortar which is usable in BOTH realms)
+export const FROSTPUNK_TOWER_LIST: TowerDefinition[] = [
+  ...FROSTPUNK_TOWERS,
+  ...EVENT_TOWERS.filter((t) => t.usableInFrostpunk),
+];
 
 export const FROSTPUNK_TOWER_REGISTRY: Record<string, TowerDefinition> = Object.fromEntries(
   FROSTPUNK_TOWER_LIST.map((tower) => [tower.id, tower])

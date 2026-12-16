@@ -72,6 +72,8 @@ interface TowerEntry {
   key: string;
   shadow?: THREE.Mesh;
   iceShell?: THREE.Mesh;
+  timeBubbleMesh?: THREE.Mesh;
+  soulOrbGroup?: THREE.Group;
   lastShotTime: number;
   muzzleTimer: number;
   recoilVal: number;
@@ -112,7 +114,14 @@ interface HazardEntry {
   outerRing: THREE.Mesh;
   innerDisc: THREE.Mesh;
   bubbles: THREE.Mesh[];
-  kind: 'patrol_circle' | 'debuff_zone';
+  kind:
+    | 'patrol_circle'
+    | 'debuff_zone'
+    | 'slag_puddle'
+    | 'shrapnel_zone'
+    | 'radiation_cloud'
+    | 'time_haste'
+    | 'time_slow';
 }
 
 interface TinyParticle {
@@ -259,6 +268,9 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
     // 2. Scene, Sky & Atmospheric Fog
     const calmBg = new THREE.Color(isFrostpunk ? '#132238' : '#0B121D');
     const stormBg = new THREE.Color('#091322');
+    const eclipseBg = new THREE.Color('#1F0812');
+    const ww1Bg = new THREE.Color('#1C1712');
+    const cyberBg = new THREE.Color('#081726');
     const scene = new THREE.Scene();
     scene.background = calmBg.clone();
     const fog = new THREE.FogExp2(isFrostpunk ? '#132238' : '#0B121D', isFrostpunk ? 0.0048 : 0.0042);
@@ -353,6 +365,115 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
       roughness: 0.1,
       metalness: 0.25,
     });
+
+    // Time-Bubble & Soul Orb Shared Geometries/Materials
+    const timeBubbleGeo = new THREE.SphereGeometry(2.7, 14, 10);
+    const timeBubbleMat = new THREE.MeshStandardMaterial({
+      color: '#22D3EE',
+      emissive: '#06B6D4',
+      emissiveIntensity: 0.75,
+      transparent: true,
+      opacity: 0.36,
+      wireframe: true,
+    });
+    const soulOrbGeo = new THREE.SphereGeometry(0.24, 8, 6);
+    const soulOrbMat = new THREE.MeshBasicMaterial({ color: '#E879F9' });
+
+    // Ancient Lantern Pylons (Night of the Hollowed)
+    interface LanternVisual {
+      uid: string;
+      grp: THREE.Group;
+      bulbMat: THREE.MeshStandardMaterial;
+      radiusRing: THREE.Mesh;
+      radiusRingMat: THREE.MeshBasicMaterial;
+      pointLight: THREE.PointLight;
+    }
+    const lanternVisuals: LanternVisual[] = [];
+    const lanternPostGeo = new THREE.CylinderGeometry(0.18, 0.28, 3.6, 8);
+    const lanternBulbGeo = new THREE.SphereGeometry(0.52, 10, 8);
+    const lanternRingGeo = new THREE.RingGeometry(0.95, 1.0, 44);
+    lanternRingGeo.rotateX(-Math.PI / 2);
+
+    for (const lp of simRef.current.lanternPylons) {
+      const grp = new THREE.Group();
+      const gy = getGroundY(simRef.current.map, lp.x, lp.y);
+      grp.position.set(simToWorldX(lp.x), gy, simToWorldZ(lp.y));
+      grp.userData.lanternUid = lp.uid;
+
+      const post = new THREE.Mesh(
+        lanternPostGeo,
+        getStdMat('#1E1B4B', { metalness: 0.75, roughness: 0.35 })
+      );
+      post.position.y = 1.8;
+      post.castShadow = !isSoftwareGl;
+      post.userData.lanternUid = lp.uid;
+      grp.add(post);
+
+      const bulbMat = new THREE.MeshStandardMaterial({
+        color: '#A855F7',
+        emissive: '#7E22CE',
+        emissiveIntensity: 0.7,
+      });
+      const bulb = new THREE.Mesh(lanternBulbGeo, bulbMat);
+      bulb.position.y = 3.8;
+      bulb.userData.lanternUid = lp.uid;
+      grp.add(bulb);
+
+      const radiusRingMat = new THREE.MeshBasicMaterial({
+        color: '#F59E0B',
+        transparent: true,
+        opacity: 0.12,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const radiusRing = new THREE.Mesh(lanternRingGeo, radiusRingMat);
+      radiusRing.position.y = 0.16;
+      radiusRing.scale.setScalar(lp.radius * WORLD_SCALE);
+      grp.add(radiusRing);
+
+      const pointLight = new THREE.PointLight('#F59E0B', 0.4, 24, 1.5);
+      pointLight.position.y = 4.0;
+      grp.add(pointLight);
+
+      scene.add(grp);
+      lanternVisuals.push({ uid: lp.uid, grp, bulbMat, radiusRing, radiusRingMat, pointLight });
+    }
+
+    // General Fallout Mini-Nuke Target Reticle
+    const nukeReticleGroup = new THREE.Group();
+    nukeReticleGroup.visible = false;
+    const nukeOuterMat = new THREE.MeshBasicMaterial({
+      color: '#EF4444',
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const nukeInnerMat = new THREE.MeshBasicMaterial({
+      color: '#F97316',
+      transparent: true,
+      opacity: 0.32,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const nukeOuterRing = new THREE.Mesh(lanternRingGeo, nukeOuterMat);
+    const nukeShrinkRing = new THREE.Mesh(lanternRingGeo, nukeOuterMat);
+    const nukeFillDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2), nukeInnerMat);
+    nukeReticleGroup.add(nukeOuterRing, nukeShrinkRing, nukeFillDisc);
+    scene.add(nukeReticleGroup);
+
+    // Pooled Boss Attack Telegraph Warning Rings (2.0s–3.5s telegraphs)
+    const bossTelegraphFillGeo = new THREE.CircleGeometry(1, 32);
+    bossTelegraphFillGeo.rotateX(-Math.PI / 2);
+    interface BossTelegraphVisual {
+      grp: THREE.Group;
+      outerRing: THREE.Mesh;
+      shrinkRing: THREE.Mesh;
+      fillDisc: THREE.Mesh;
+      outerMat: THREE.MeshBasicMaterial;
+      fillMat: THREE.MeshBasicMaterial;
+    }
+    const bossTelegraphPool: BossTelegraphVisual[] = [];
 
     // Pooled Tiny 3D Particles (Brass Shell Casings, Steam/Smoke Puffs, Welding Sparks)
     const tinyParticles: TinyParticle[] = [];
@@ -600,10 +721,23 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
       const res = raycastArena(e.clientX, e.clientY);
       if (!res) return;
 
-      // Targeted Hangar Ability Execution
+      // Targeted Ability Execution
       if (targetingAbilityRef.current) {
         callbacksRef.current.onExecuteTargetedAbility?.(res.simX, res.simY);
         return;
+      }
+
+      // Clickable Ancient Lantern Pylons (Night of the Hollowed)
+      if (!placingIdRef.current && sRefHasLanterns()) {
+        const s = simRef.current;
+        for (const lp of s.lanternPylons) {
+          if (Math.hypot(lp.x - res.simX, lp.y - res.simY) <= 32) {
+            if (s.igniteLantern(lp.uid)) {
+              callbacksRef.current.onHudUpdate(s.getHUDState());
+            }
+            return;
+          }
+        }
       }
 
       if (placingIdRef.current) {
@@ -651,6 +785,8 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         callbacksRef.current.onSelectTower(closestUid);
       }
     };
+
+    const sRefHasLanterns = () => simRef.current.lanternPylons.length > 0;
 
     const onContextMenu = (e: MouseEvent) => {
       e.preventDefault();
@@ -731,13 +867,111 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         applyQualitySettings();
       }
 
-      // Weather & Coal Generator Animation (Frostpunk)
+      // Weather, Eclipse, Paradox Era & Coal Generator Animation
       const isStorm = s.isStormWave;
       if (isFrostpunk) {
         scene.background = isStorm ? stormBg : calmBg;
         fog.color.copy(isStorm ? stormBg : calmBg);
-        fog.density = isStorm ? 0.0086 : 0.0048;
+        const isDeepWhiteout = s.eventId === 'event_great_whiteout' && s.coldStageTemp <= -100;
+        fog.density = isDeepWhiteout ? 0.0098 : isStorm ? 0.0086 : 0.0048;
         sun.intensity = isStorm ? 0.95 : 1.55;
+      } else if (s.isBloodEclipse) {
+        scene.background = eclipseBg;
+        fog.color.copy(eclipseBg);
+        fog.density = 0.0068;
+        sun.intensity = 0.72;
+      } else if (s.eventId === 'event_paradox_protocol') {
+        const eraBg =
+          s.activeEra === 'WW1 Artillery Blitz'
+            ? ww1Bg
+            : s.activeEra === 'Future Cyber Rush'
+            ? cyberBg
+            : calmBg;
+        scene.background = eraBg;
+        fog.color.copy(eraBg);
+        fog.density = 0.0046;
+        sun.intensity = 1.65;
+      } else {
+        scene.background = calmBg;
+        fog.color.copy(calmBg);
+        fog.density = 0.0042;
+        sun.intensity = 1.85;
+      }
+
+      // Sync Ancient Lantern Pylons
+      for (let i = 0; i < lanternVisuals.length; i++) {
+        const lv = lanternVisuals[i];
+        const lp = s.lanternPylons.find((p) => p.uid === lv.uid);
+        if (!lp) continue;
+        const lit = lp.litTimer > 0;
+        lv.bulbMat.color.set(lit ? '#FDE047' : '#A855F7');
+        lv.bulbMat.emissive.set(lit ? '#F59E0B' : '#6B21A8');
+        lv.bulbMat.emissiveIntensity = lit ? 2.1 + Math.sin(nowSec * 6 + i) * 0.3 : 0.65;
+        lv.pointLight.intensity = lit ? 4.4 : 0.35;
+        lv.radiusRingMat.color.set(lit ? '#F59E0B' : '#9333EA');
+        lv.radiusRingMat.opacity = lit ? 0.36 : 0.1;
+      }
+
+      // Sync General Fallout 4s Mini-Nuke Target Reticle
+      if (s.nuclearTarget) {
+        const nt = s.nuclearTarget;
+        const gy = getGroundY(s.map, nt.x, nt.y);
+        const rWorld = nt.radius * WORLD_SCALE;
+        const frac = Math.max(0.05, nt.countdown / Math.max(0.1, nt.maxCountdown));
+        nukeReticleGroup.visible = true;
+        nukeReticleGroup.position.set(simToWorldX(nt.x), gy + 0.28, simToWorldZ(nt.y));
+        nukeOuterRing.scale.setScalar(rWorld);
+        nukeShrinkRing.scale.setScalar(rWorld * frac);
+        nukeFillDisc.scale.setScalar(rWorld * (0.95 + Math.sin(nowSec * 14) * 0.03));
+        nukeReticleGroup.rotation.y += rawDt * 2.4;
+      } else {
+        nukeReticleGroup.visible = false;
+      }
+
+      // Sync Boss Attack Telegraph Warning Rings
+      const activeTelegraphs = s.bossTelegraphs ?? [];
+      while (bossTelegraphPool.length < activeTelegraphs.length) {
+        const outerMat = new THREE.MeshBasicMaterial({
+          color: '#F43F5E',
+          transparent: true,
+          opacity: 0.88,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const fillMat = new THREE.MeshBasicMaterial({
+          color: '#FB7185',
+          transparent: true,
+          opacity: 0.24,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const grp = new THREE.Group();
+        const outerRing = new THREE.Mesh(lanternRingGeo, outerMat);
+        const shrinkRing = new THREE.Mesh(lanternRingGeo, outerMat);
+        const fillDisc = new THREE.Mesh(bossTelegraphFillGeo, fillMat);
+        grp.add(outerRing, shrinkRing, fillDisc);
+        grp.visible = false;
+        scene.add(grp);
+        bossTelegraphPool.push({ grp, outerRing, shrinkRing, fillDisc, outerMat, fillMat });
+      }
+      for (let i = 0; i < bossTelegraphPool.length; i++) {
+        const btVis = bossTelegraphPool[i];
+        if (i < activeTelegraphs.length) {
+          const bt = activeTelegraphs[i];
+          const gy = getGroundY(s.map, bt.x, bt.y);
+          const rWorld = bt.radius * WORLD_SCALE;
+          const frac = Math.max(0.05, Math.min(1, bt.countdown / Math.max(0.1, bt.maxCountdown)));
+          btVis.grp.visible = true;
+          btVis.grp.position.set(simToWorldX(bt.x), gy + 0.24, simToWorldZ(bt.y));
+          btVis.outerMat.color.set(bt.color);
+          btVis.fillMat.color.set(bt.color);
+          btVis.fillMat.opacity = 0.16 + (1 - frac) * 0.22 + Math.sin(nowSec * 12) * 0.04;
+          btVis.outerRing.scale.setScalar(rWorld);
+          btVis.shrinkRing.scale.setScalar(rWorld * (1 - frac * 0.85));
+          btVis.fillDisc.scale.setScalar(rWorld * 0.96);
+        } else {
+          btVis.grp.visible = false;
+        }
       }
 
       if (terrain.generatorRig) {
@@ -902,6 +1136,41 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           entry.iceShell.rotation.y += rawDt * 0.25;
         } else if (entry.iceShell) {
           entry.iceShell.visible = false;
+        }
+
+        // Chronos Apex Time-Bubble Stasis Dome
+        if ((t.timeBubbleTimer ?? 0) > 0 && t.rebuildTimer <= 0) {
+          if (!entry.timeBubbleMesh) {
+            entry.timeBubbleMesh = new THREE.Mesh(timeBubbleGeo, timeBubbleMat);
+            dynamicGroup.add(entry.timeBubbleMesh);
+          }
+          entry.timeBubbleMesh.visible = true;
+          entry.timeBubbleMesh.position.set(wx + windSway, wy + 1.8, wz);
+          entry.timeBubbleMesh.rotation.y += rawDt * 1.4;
+        } else if (entry.timeBubbleMesh) {
+          entry.timeBubbleMesh.visible = false;
+        }
+
+        // Soul Harbinger Orbiting Violet Soul Orbs
+        if (t.defId === 'soul_harbinger' && (t.souls ?? 0) > 0 && t.rebuildTimer <= 0) {
+          if (!entry.soulOrbGroup) {
+            entry.soulOrbGroup = new THREE.Group();
+            for (let k = 0; k < 6; k++) {
+              const orb = new THREE.Mesh(soulOrbGeo, soulOrbMat);
+              entry.soulOrbGroup.add(orb);
+            }
+            dynamicGroup.add(entry.soulOrbGroup);
+          }
+          entry.soulOrbGroup.visible = true;
+          entry.soulOrbGroup.position.set(wx, wy + 2.6, wz);
+          const visibleOrbs = Math.min(6, Math.ceil((t.souls ?? 0) / 8));
+          entry.soulOrbGroup.children.forEach((c, idx) => {
+            c.visible = idx < visibleOrbs;
+            const ang = nowSec * 2.6 + (idx * Math.PI * 2) / Math.max(1, visibleOrbs);
+            c.position.set(Math.cos(ang) * 1.75, Math.sin(nowSec * 3.4 + idx) * 0.35, Math.sin(ang) * 1.75);
+          });
+        } else if (entry.soulOrbGroup) {
+          entry.soulOrbGroup.visible = false;
         }
 
         // Detect new shot fired by tower
@@ -1091,6 +1360,8 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           dynamicGroup.remove(entry.mesh);
           if (entry.shadow) dynamicGroup.remove(entry.shadow);
           if (entry.iceShell) dynamicGroup.remove(entry.iceShell);
+          if (entry.timeBubbleMesh) dynamicGroup.remove(entry.timeBubbleMesh);
+          if (entry.soulOrbGroup) dynamicGroup.remove(entry.soulOrbGroup);
           towerEntries.delete(uid);
           const bm = beamMeshes.get(`beam:${uid}`);
           if (bm) {
@@ -1317,6 +1588,10 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           legL.rotation.z = moving ? Math.sin(entry.walkPhase) * 0.5 : 0;
           legR.rotation.z = moving ? -Math.sin(entry.walkPhase) * 0.5 : 0;
         }
+        const chronoHalo = entry.mesh.userData.chronoHalo as THREE.Object3D | undefined;
+        if (chronoHalo) {
+          chronoHalo.rotation.x += rawDt * ((e.rewindChannelTimer ?? 0) > 0 ? 7.5 : 1.6);
+        }
       }
       for (const [uid, entry] of enemyEntries) {
         if (!activeEnemyIds.has(uid)) {
@@ -1393,8 +1668,34 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         if (!entry) {
           const grp = new THREE.Group();
           grp.position.set(wx, gy + 0.18, wz);
-          const color = hz.kind === 'patrol_circle' ? '#22D3EE' : '#A855F7';
-          const discColor = hz.kind === 'patrol_circle' ? '#06B6D4' : '#22C55E';
+          const color =
+            hz.kind === 'patrol_circle'
+              ? '#22D3EE'
+              : hz.kind === 'slag_puddle'
+              ? '#FB923C'
+              : hz.kind === 'shrapnel_zone'
+              ? '#EF4444'
+              : hz.kind === 'radiation_cloud'
+              ? '#BEF264'
+              : hz.kind === 'time_haste'
+              ? '#FACC15'
+              : hz.kind === 'time_slow'
+              ? '#22D3EE'
+              : '#A855F7';
+          const discColor =
+            hz.kind === 'patrol_circle'
+              ? '#06B6D4'
+              : hz.kind === 'slag_puddle'
+              ? '#EA580C'
+              : hz.kind === 'shrapnel_zone'
+              ? '#991B1B'
+              : hz.kind === 'radiation_cloud'
+              ? '#65A30D'
+              : hz.kind === 'time_haste'
+              ? '#EAB308'
+              : hz.kind === 'time_slow'
+              ? '#0891B2'
+              : '#22C55E';
 
           const outerRing = new THREE.Mesh(
             unitRingGeo,
@@ -1414,7 +1715,7 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             new THREE.MeshBasicMaterial({
               color: discColor,
               transparent: true,
-              opacity: hz.kind === 'patrol_circle' ? 0.14 : 0.28,
+              opacity: hz.kind === 'patrol_circle' ? 0.14 : hz.kind === 'slag_puddle' ? 0.44 : 0.28,
               side: THREE.DoubleSide,
               depthWrite: false,
             })
@@ -1423,24 +1724,36 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           grp.add(innerDisc);
 
           const bubbles: THREE.Mesh[] = [];
-          if (hz.kind === 'debuff_zone') {
+          if (hz.kind === 'debuff_zone' || hz.kind === 'radiation_cloud' || hz.kind === 'slag_puddle') {
             for (let b = 0; b < 6; b++) {
+              const bColor =
+                hz.kind === 'radiation_cloud'
+                  ? b % 2 === 0
+                    ? '#84CC16'
+                    : '#BEF264'
+                  : hz.kind === 'slag_puddle'
+                  ? b % 2 === 0
+                    ? '#F97316'
+                    : '#FDE047'
+                  : b % 2 === 0
+                  ? '#A855F7'
+                  : '#4ADE80';
               const bMesh = new THREE.Mesh(
                 unitSphereGeo,
                 new THREE.MeshBasicMaterial({
-                  color: b % 2 === 0 ? '#A855F7' : '#4ADE80',
+                  color: bColor,
                   transparent: true,
-                  opacity: 0.72,
+                  opacity: hz.kind === 'radiation_cloud' ? 0.45 : 0.72,
                 })
               );
               const ang = (b / 6) * Math.PI * 2;
               const radFrac = 0.28 + (b % 3) * 0.22;
               bMesh.position.set(
                 Math.cos(ang) * rWorld * radFrac,
-                0.35,
+                hz.kind === 'radiation_cloud' ? 1.4 : 0.35,
                 Math.sin(ang) * rWorld * radFrac
               );
-              bMesh.scale.setScalar(0.35);
+              bMesh.scale.setScalar(hz.kind === 'radiation_cloud' ? 1.1 : 0.35);
               grp.add(bMesh);
               bubbles.push(bMesh);
             }
@@ -1484,12 +1797,27 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           const wx = simToWorldX(fx.x);
           const wz = simToWorldZ(fx.y);
 
-          if (fx.type === 'overdrive_explosion') {
-            camCtrl.triggerShake(1.75);
+          if (
+            fx.type === 'overdrive_explosion' ||
+            fx.type === 'nuclear_blast' ||
+            fx.type === 'soul_nova' ||
+            fx.type === 'solar_flare'
+          ) {
+            if (fx.type === 'overdrive_explosion' || fx.type === 'nuclear_blast') {
+              camCtrl.triggerShake(fx.type === 'nuclear_blast' ? 2.2 : 1.75);
+            }
+            const domeColor =
+              fx.type === 'nuclear_blast'
+                ? '#84CC16'
+                : fx.type === 'soul_nova'
+                ? '#A855F7'
+                : fx.type === 'solar_flare'
+                ? '#FDE047'
+                : '#F97316';
             const dome = new THREE.Mesh(
               unitSphereGeo,
               new THREE.MeshBasicMaterial({
-                color: '#F97316',
+                color: domeColor,
                 transparent: true,
                 opacity: 0.78,
                 wireframe: false,
@@ -1498,6 +1826,19 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             dome.position.set(wx, gy + 1.0, wz);
             dynamicGroup.add(dome);
             entry = { obj: dome, kind: 'explosion', maxLife: fx.maxLife, radius: fx.radius * WORLD_SCALE };
+          } else if (fx.type === 'temporal_rewind') {
+            const rng = new THREE.Mesh(
+              unitRingGeo,
+              new THREE.MeshBasicMaterial({
+                color: '#22D3EE',
+                transparent: true,
+                opacity: 0.9,
+                side: THREE.DoubleSide,
+              })
+            );
+            rng.position.set(wx, gy + 0.35, wz);
+            dynamicGroup.add(rng);
+            entry = { obj: rng, kind: 'ring', maxLife: fx.maxLife, radius: fx.radius * WORLD_SCALE };
           } else if (fx.type === 'drop_pod') {
             // Slams down from orbit onto the track
             const pod = new THREE.Mesh(
@@ -1809,8 +2150,20 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         let statusTag: string | undefined;
         let statusColor: string | undefined;
         if (t.disabledLockTimer > 0) {
-          statusTag = `LOCKED ${Math.ceil(t.disabledLockTimer)}s`;
+          const secs = Math.ceil(t.disabledLockTimer);
+          const mins = Math.floor(secs / 60);
+          const rem = secs % 60;
+          statusTag = `LOCKED: ${mins}:${rem.toString().padStart(2, '0')}`;
           statusColor = '#FB7185';
+        } else if ((t.timeBubbleTimer ?? 0) > 0) {
+          statusTag = `STASIS ${Math.ceil(t.timeBubbleTimer!)}s`;
+          statusColor = '#22D3EE';
+        } else if ((t.dreadCurseTimer ?? 0) > 0) {
+          statusTag = `CURSED -35%`;
+          statusColor = '#E879F9';
+        } else if ((t.radiationTimer ?? 0) > 0) {
+          statusTag = 'RADIATED';
+          statusColor = '#BEF264';
         } else if (t.engineerBoostTimer > 0) {
           statusTag = `ENG 4X ${Math.ceil(t.engineerBoostTimer)}s`;
           statusColor = '#FBBF24';
@@ -1823,6 +2176,9 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         } else if (t.lowMoraleTimer > 0) {
           statusTag = 'MORALE -25%';
           statusColor = '#F87171';
+        } else if (t.defId === 'soul_harbinger') {
+          statusTag = `SOULS ${t.souls ?? 0}`;
+          statusColor = '#E879F9';
         }
 
         if (t.hp < t.maxHp || t.shield > 0 || t.rebuildTimer > 0 || statusTag) {
@@ -1988,6 +2344,25 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
       iceCrystalGeo.dispose();
       chilledMat.dispose();
       frozenMat.dispose();
+      timeBubbleGeo.dispose();
+      timeBubbleMat.dispose();
+      soulOrbGeo.dispose();
+      soulOrbMat.dispose();
+      lanternPostGeo.dispose();
+      lanternBulbGeo.dispose();
+      lanternRingGeo.dispose();
+      for (const lv of lanternVisuals) {
+        lv.bulbMat.dispose();
+        lv.radiusRingMat.dispose();
+      }
+      nukeOuterMat.dispose();
+      nukeInnerMat.dispose();
+      nukeFillDisc.geometry.dispose();
+      bossTelegraphFillGeo.dispose();
+      for (const btv of bossTelegraphPool) {
+        btv.outerMat.dispose();
+        btv.fillMat.dispose();
+      }
       shellGeo.dispose();
       puffGeo.dispose();
       sparkGeo.dispose();
@@ -1998,9 +2373,12 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
       ringGeo.dispose();
       selectRangeMat.dispose();
       selectFootGeo.dispose();
+      (selectFootMesh.material as THREE.Material).dispose();
+      (hoverRingMesh.material as THREE.Material).dispose();
       abilityReticleMat.dispose();
       ghostRangeMat.dispose();
       ghostSphereMat.dispose();
+      ghostSphere.geometry.dispose();
       shadowCircleGeo.dispose();
       shadowMat.dispose();
       unitCylGeo.dispose();
@@ -2078,20 +2456,26 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           </div>
         ))}
 
-        {placementTooltip && (
-          <div
-            style={{
-              transform: `translate(${placementTooltip.x + 14}px, ${placementTooltip.y - 18}px)`,
-            }}
-            className={`absolute top-0 left-0 px-2.5 py-1 rounded text-xs font-mono font-semibold border whitespace-nowrap ${
-              placementTooltip.valid
-                ? 'bg-[#0F1724] border-emerald-500 text-emerald-300'
-                : 'bg-[#1A0D12] border-rose-500 text-rose-300'
-            }`}
-          >
-            {placementTooltip.text}
-          </div>
-        )}
+        {placementTooltip && (() => {
+          const boxW = mountRef.current?.clientWidth ?? 1280;
+          const boxH = mountRef.current?.clientHeight ?? 720;
+          const clampedX = Math.max(12, Math.min(boxW - 260, placementTooltip.x + 14));
+          const clampedY = Math.max(56, Math.min(boxH - 48, placementTooltip.y - 18));
+          return (
+            <div
+              style={{
+                transform: `translate(${clampedX}px, ${clampedY}px)`,
+              }}
+              className={`absolute top-0 left-0 px-2.5 py-1 rounded text-xs font-mono font-semibold border whitespace-nowrap max-w-[248px] truncate ${
+                placementTooltip.valid
+                  ? 'bg-[#0F1724] border-emerald-500 text-emerald-300'
+                  : 'bg-[#1A0D12] border-rose-500 text-rose-300'
+              }`}
+            >
+              {placementTooltip.text}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Mobile Touch Confirm / Cancel Placement Floating Controls */}

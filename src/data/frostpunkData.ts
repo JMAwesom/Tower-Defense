@@ -13,10 +13,29 @@ export const FROSTPUNK_MAPS: MapDefinition[] = [
     name: 'The Crater',
     realm: 'frostpunk',
     difficultyLabel: 'Intermediate',
+    hasRailroad: true,
     description:
-      'Circular snow bowl sheltering the central Coal Generator. Twin frozen roads spiral down from opposing glacier ridges directly toward the core.',
+      'Circular snow bowl sheltering the central Coal Generator. Twin frozen roads and supply rail tracks spiral toward the core.',
     trackWidth: 42,
     generatorPos: { x: 600, y: 360 },
+    railPaths: [
+      [
+        { x: 25, y: 215 },
+        { x: 180, y: 215 },
+        { x: 180, y: 605 },
+        { x: 525, y: 605 },
+        { x: 525, y: 425 },
+        { x: 600, y: 425 },
+      ],
+      [
+        { x: 1175, y: 505 },
+        { x: 1020, y: 505 },
+        { x: 1020, y: 120 },
+        { x: 675, y: 120 },
+        { x: 675, y: 295 },
+        { x: 600, y: 295 },
+      ],
+    ],
     paths: [
       [
         { x: -20, y: 150 },
@@ -71,10 +90,23 @@ export const FROSTPUNK_MAPS: MapDefinition[] = [
     name: 'Frozen Gorge',
     realm: 'frostpunk',
     difficultyLabel: 'Hard',
+    hasRailroad: true,
     description:
-      'Winding frostbite canyon carved through jagged ice shelves. Hold the choke points before Storm Waves freeze your defenses.',
+      'Winding frostbite canyon carved through jagged ice shelves with parallel Dreadnought supply rails. Hold the choke points before Storm Waves freeze your defenses.',
     trackWidth: 44,
     generatorPos: { x: 1090, y: 360 },
+    railPaths: [
+      [
+        { x: -10, y: 425 },
+        { x: 280, y: 425 },
+        { x: 280, y: 215 },
+        { x: 460, y: 215 },
+        { x: 460, y: 625 },
+        { x: 885, y: 625 },
+        { x: 885, y: 305 },
+        { x: 1030, y: 305 },
+      ],
+    ],
     paths: [
       [
         { x: -20, y: 360 },
@@ -126,46 +158,46 @@ export const FROSTPUNK_MODES: GameModeConfig[] = [
   {
     id: 'frost_standard',
     name: 'Frosthold',
-    subtitle: '20 Waves · Storm Waves Every 5 Rounds · Great Frost Lord',
-    startingCash: 1100,
+    subtitle: '30 Waves · Bosses Wave 25 & 30 · Great Frost Lord',
+    startingCash: 1150,
     startingBaseHp: 250,
-    totalWaves: 20,
+    totalWaves: 30,
     hpMultiplier: 1.0,
     speedMultiplier: 1.0,
-    goldReward: 950,
-    crystalReward: 80,
+    goldReward: 1100,
+    crystalReward: 95,
     description:
-      'Protect the Coal Generator from arctic raids and periodic Blizzard Storms ending with the Great Frost Lord.',
+      'Protect the Coal Generator from arctic raids and Blizzard Storms ending with the Great Frost Lord on Wave 30.',
     bossName: 'Great Frost Lord',
   },
   {
     id: 'frost_survival',
     name: 'Whiteout Crisis',
-    subtitle: '25 Waves · Severe Frost Armor & Whiteout Leviathan',
+    subtitle: '30 Waves · Bosses Wave 25 & 30 · Whiteout Leviathan',
     startingCash: 1650,
     startingBaseHp: 220,
-    totalWaves: 25,
-    hpMultiplier: 1.45,
-    speedMultiplier: 1.06,
-    goldReward: 2100,
-    crystalReward: 220,
+    totalWaves: 30,
+    hpMultiplier: 1.35,
+    speedMultiplier: 1.05,
+    goldReward: 2200,
+    crystalReward: 240,
     description:
-      'Brutal sub-zero expedition. Frequent Blizzards rapidly chill unheated towers while Leviathans assault the core.',
+      'Brutal sub-zero expedition. Frequent Blizzards chill unheated towers while Leviathans assault the core.',
     bossName: 'Whiteout Leviathan',
   },
   {
     id: 'frost_endless',
     name: 'Endless Winter',
-    subtitle: 'Infinite Storm Survival · Bosses Every 5 Waves',
+    subtitle: 'Infinite Storm Survival · Bosses Wave 25+',
     startingCash: 1850,
     startingBaseHp: 250,
     totalWaves: 0,
-    hpMultiplier: 1.3,
+    hpMultiplier: 1.25,
     speedMultiplier: 1.04,
     goldReward: 220,
     crystalReward: 30,
     description:
-      'Endless Frostpunk survival. Every 5th wave unleashes a Freezing Blizzard Storm and Frost Boss.',
+      'Endless Frostpunk survival. Periodic Blizzards chill defenses while Frost Bosses emerge starting Wave 25.',
     bossName: 'Escalating Frost Lords',
   },
 ];
@@ -321,7 +353,7 @@ export const FROSTPUNK_ENEMIES: Record<string, EnemyArchetype> = {
   boss_frost_colossus: {
     id: 'boss_frost_colossus',
     name: 'Frost Colossus',
-    hp: 14500,
+    hp: 9400,
     speed: 30,
     cashReward: 1400,
     baseDamage: 140,
@@ -331,16 +363,16 @@ export const FROSTPUNK_ENEMIES: Record<string, EnemyArchetype> = {
     traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'],
     resistances: { Bullet: 0.4, Ice: 0.2 },
     attackType: 'aoe',
-    attackDamage: 120,
+    attackDamage: 72,
     attackRange: 185,
-    attackCooldown: 2.7,
+    attackCooldown: 8.5,
     attackSplash: 105,
-    description: 'Storm mini-boss radiating severe Frost Chill onto nearby unheated towers.',
+    description: 'Storm sub-boss radiating telegraphed Frost Chill blasts onto nearby unheated towers.',
   },
   boss_great_frost_lord: {
     id: 'boss_great_frost_lord',
     name: 'Great Frost Lord',
-    hp: 62000,
+    hp: 40000,
     speed: 28,
     cashReward: 4200,
     baseDamage: 350,
@@ -350,17 +382,17 @@ export const FROSTPUNK_ENEMIES: Record<string, EnemyArchetype> = {
     traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'],
     resistances: { Bullet: 0.3, Explosive: 0.5, Ice: 0.15 },
     attackType: 'stun',
-    attackDamage: 240,
+    attackDamage: 145,
     attackRange: 230,
-    attackCooldown: 2.4,
+    attackCooldown: 9.5,
     attackSplash: 130,
-    attackStun: 1.6,
-    description: 'Sovereign of the Endless Storm firing freezing shockwaves across the Crater.',
+    attackStun: 1.4,
+    description: 'Sovereign of the Endless Storm firing telegraphed freezing shockwaves across the Crater.',
   },
   boss_whiteout_leviathan: {
     id: 'boss_whiteout_leviathan',
     name: 'Whiteout Leviathan',
-    hp: 155000,
+    hp: 98000,
     speed: 27,
     cashReward: 9500,
     baseDamage: 999,
@@ -370,12 +402,12 @@ export const FROSTPUNK_ENEMIES: Record<string, EnemyArchetype> = {
     traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'],
     resistances: { Bullet: 0.22, Explosive: 0.42, Ice: 0.1, Laser: 0.65 },
     attackType: 'aoe',
-    attackDamage: 410,
+    attackDamage: 245,
     attackRange: 265,
-    attackCooldown: 2.1,
+    attackCooldown: 11.0,
     attackSplash: 155,
-    attackStun: 1.5,
-    description: 'Colossal apocalyptic Frost Beast freezing unshielded towers in a single roar.',
+    attackStun: 1.4,
+    description: 'Colossal apocalyptic Frost Beast unleashing telegraphed cryo-slams against defense clusters.',
   },
 };
 
@@ -470,26 +502,41 @@ export function generateFrostpunkWave(
   }
 
   let bossAnnouncement: string | undefined;
-  const mode = FROSTPUNK_MODES.find((m) => m.id === modeId) ?? FROSTPUNK_MODES[0];
 
-  if (modeId !== 'frost_endless' && waveNumber === mode.totalWaves) {
-    const finalBoss =
-      modeId === 'frost_survival' ? 'boss_whiteout_leviathan' : 'boss_great_frost_lord';
-    groups.push({ enemyId: finalBoss, count: 1, interval: 1, delay: 5, pathIndex: 0 });
-    bossAnnouncement = `BLIZZARD FINALE: ${FROSTPUNK_ENEMIES[finalBoss].name} Descending!`;
-  } else if (isStormWave) {
+  if (modeId !== 'frost_endless') {
+    if (waveNumber === 25) {
+      const subBoss =
+        modeId === 'frost_survival' ? 'boss_great_frost_lord' : 'boss_frost_colossus';
+      groups.push({ enemyId: subBoss, count: 1, interval: 1, delay: 5, pathIndex: 0 });
+      bossAnnouncement = `WAVE 25 — SUB-BOSS APPROACHING: ${FROSTPUNK_ENEMIES[subBoss].name}!`;
+    } else if (waveNumber === 30) {
+      const finalBoss =
+        modeId === 'frost_survival' ? 'boss_whiteout_leviathan' : 'boss_great_frost_lord';
+      groups.push({ enemyId: finalBoss, count: 1, interval: 1, delay: 5.5, pathIndex: 0 });
+      bossAnnouncement = `WAVE 30 — FINAL BOSS: ${FROSTPUNK_ENEMIES[finalBoss].name}!`;
+    } else if (isStormWave) {
+      bossAnnouncement = `STORM WAVE ${waveNumber} · -90°C BLIZZARD INBOUND!`;
+    }
+  } else if (waveNumber >= 25 && isStormWave) {
     let stormBoss = 'boss_frost_colossus';
-    if (waveNumber >= 25) stormBoss = 'boss_whiteout_leviathan';
-    else if (waveNumber >= 15) stormBoss = 'boss_great_frost_lord';
+    if (waveNumber >= 35) stormBoss = 'boss_whiteout_leviathan';
+    else if (waveNumber >= 30) stormBoss = 'boss_great_frost_lord';
 
-    groups.push({ enemyId: stormBoss, count: 1, interval: 1, delay: 5, pathIndex: 0 });
-    bossAnnouncement = `STORM WAVE ${waveNumber} · -90°C WHITEOUT · ${FROSTPUNK_ENEMIES[stormBoss].name}!`;
+    groups.push({ enemyId: stormBoss, count: 1, interval: 1, delay: 5.5, pathIndex: 0 });
+    bossAnnouncement =
+      waveNumber === 25
+        ? `WAVE 25 — SUB-BOSS APPROACHING: ${FROSTPUNK_ENEMIES[stormBoss].name}!`
+        : waveNumber === 30
+          ? `WAVE 30 — FINAL BOSS: ${FROSTPUNK_ENEMIES[stormBoss].name}!`
+          : `STORM WAVE ${waveNumber} · -90°C BOSS: ${FROSTPUNK_ENEMIES[stormBoss].name}!`;
+  } else if (isStormWave) {
+    bossAnnouncement = `STORM WAVE ${waveNumber} · -90°C BLIZZARD INBOUND!`;
   }
 
   return {
     waveNumber,
     groups,
-    waveBonusCash: 160 + waveNumber * 45,
+    waveBonusCash: 165 + waveNumber * 45,
     bossAnnouncement,
   };
 }

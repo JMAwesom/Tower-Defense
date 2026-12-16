@@ -482,49 +482,80 @@ export function buildTerrain3D(map: MapDefinition): BuiltTerrain3D {
         const curb = new THREE.Mesh(curbGeo, curbMat);
         const offsetX = Math.cos(angle) * side * (roadW / 2 + 0.18);
         const offsetZ = -Math.sin(angle) * side * (roadW / 2 + 0.18);
-        curb.position.set(midX + offsetX, 0.1, midZ + offsetZ);
-        curb.rotation.y = angle;
-        curb.receiveShadow = true;
-        curb.castShadow = true;
-        root.add(curb);
-      }
-
-      const railGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.08, len));
-      for (const side of [-1, 1]) {
-        const rail = new THREE.Mesh(railGeo, railMat);
-        const offsetX = Math.cos(angle) * side * 0.72;
-        const offsetZ = -Math.sin(angle) * side * 0.72;
-        rail.position.set(midX + offsetX, ROAD_HEIGHT + 0.06, midZ + offsetZ);
-        rail.rotation.y = angle;
-        railGroup.add(rail);
-      }
-
-      const tieSteps = Math.max(2, Math.floor(len / 1.15));
-      for (let s = 0; s <= tieSteps; s++) {
-        const t = s / tieSteps;
-        railTiePositions.push({
-          x: ax + dx * t,
-          z: az + dz * t,
-          angle,
-        });
-      }
+      curb.position.set(midX + offsetX, 0.1, midZ + offsetZ);
+      curb.rotation.y = angle;
+      curb.receiveShadow = true;
+      curb.castShadow = true;
+      root.add(curb);
     }
   }
+}
 
-  if (railTiePositions.length > 0) {
-    const tieGeo = trackGeo(new THREE.BoxGeometry(2.1, 0.06, 0.3));
-    const tieMat = getStdMat('#5C3A21', { roughness: 0.9, metalness: 0.05 });
-    const tieInst = new THREE.InstancedMesh(tieGeo, tieMat, railTiePositions.length);
-    const dummy = new THREE.Object3D();
-    railTiePositions.forEach((tp, idx) => {
-      dummy.position.set(tp.x, ROAD_HEIGHT + 0.025, tp.z);
-      dummy.rotation.set(0, tp.angle, 0);
-      dummy.updateMatrix();
-      tieInst.setMatrixAt(idx, dummy.matrix);
-    });
-    tieInst.instanceMatrix.needsUpdate = true;
-    tieInst.computeBoundingSphere();
-    railGroup.add(tieInst);
+  // Dedicated Railroad Tracks (strictly on maps with hasRailroad === true)
+  if (map.hasRailroad) {
+    const railTracks = map.railPaths && map.railPaths.length > 0 ? map.railPaths : map.paths;
+    const ballastMat = getStdMat('#3B3632', { roughness: 0.95, metalness: 0.08 });
+    for (const rPath of railTracks) {
+      for (let i = 0; i < rPath.length - 1; i++) {
+        const a = rPath[i];
+        const b = rPath[i + 1];
+        const ax = simToWorldX(a.x);
+        const az = simToWorldZ(a.y);
+        const bx = simToWorldX(b.x);
+        const bz = simToWorldZ(b.y);
+        const dx = bx - ax;
+        const dz = bz - az;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.1) continue;
+
+        const angle = Math.atan2(dx, dz);
+        const midX = (ax + bx) / 2;
+        const midZ = (az + bz) / 2;
+
+        // Crushed gravel ballast strip
+        const ballast = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 0.08, len + 0.8)), ballastMat);
+        ballast.position.set(midX, ROAD_HEIGHT + 0.01, midZ);
+        ballast.rotation.y = angle;
+        ballast.receiveShadow = true;
+        railGroup.add(ballast);
+
+        const railGeo = trackGeo(new THREE.BoxGeometry(0.15, 0.1, len));
+        for (const side of [-1, 1]) {
+          const rail = new THREE.Mesh(railGeo, railMat);
+          const offsetX = Math.cos(angle) * side * 0.72;
+          const offsetZ = -Math.sin(angle) * side * 0.72;
+          rail.position.set(midX + offsetX, ROAD_HEIGHT + 0.09, midZ + offsetZ);
+          rail.rotation.y = angle;
+          railGroup.add(rail);
+        }
+
+        const tieSteps = Math.max(2, Math.floor(len / 1.15));
+        for (let s = 0; s <= tieSteps; s++) {
+          const t = s / tieSteps;
+          railTiePositions.push({
+            x: ax + dx * t,
+            z: az + dz * t,
+            angle,
+          });
+        }
+      }
+    }
+
+    if (railTiePositions.length > 0) {
+      const tieGeo = trackGeo(new THREE.BoxGeometry(2.15, 0.06, 0.3));
+      const tieMat = getStdMat('#5C3A21', { roughness: 0.9, metalness: 0.05 });
+      const tieInst = new THREE.InstancedMesh(tieGeo, tieMat, railTiePositions.length);
+      const dummy = new THREE.Object3D();
+      railTiePositions.forEach((tp, idx) => {
+        dummy.position.set(tp.x, ROAD_HEIGHT + 0.05, tp.z);
+        dummy.rotation.set(0, tp.angle, 0);
+        dummy.updateMatrix();
+        tieInst.setMatrixAt(idx, dummy.matrix);
+      });
+      tieInst.instanceMatrix.needsUpdate = true;
+      tieInst.computeBoundingSphere();
+      railGroup.add(tieInst);
+    }
   }
   root.add(railGroup);
 
@@ -743,6 +774,108 @@ export function buildTerrain3D(map: MapDefinition): BuiltTerrain3D {
   if (isFrostpunk) {
     snowSystem = buildSnowSystem(geometries, materials);
     root.add(snowSystem.points);
+  }
+
+  // 9. Event Map & Railroad Landmarks
+  if (map.eventId === 'event_red_dawn') {
+    const radGlowMat = getStdMat('#84CC16', { emissive: '#65A30D', emissiveIntensity: 1.5, roughness: 0.25 });
+    const concreteMat = getStdMat('#3F3F46', { roughness: 0.88, metalness: 0.2 });
+    const craterPts = [
+      { x: 150, y: 420 },
+      { x: 460, y: 120 },
+      { x: 1020, y: 580 },
+    ];
+    for (const cp of craterPts) {
+      const cx = simToWorldX(cp.x);
+      const cz = simToWorldZ(cp.y);
+      const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(2.6, 0.45, 7, 16)), concreteMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(cx, 0.15, cz);
+      const pool = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(2.3, 16)), radGlowMat);
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(cx, 0.12, cz);
+      root.add(rim, pool);
+    }
+    // GDA Missile Silo Hatch Spire
+    const sx = simToWorldX(1110);
+    const sz = simToWorldZ(600);
+    const silo = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.2, 3.8, 1.4, 12)), concreteMat);
+    silo.position.set(sx, 0.7, sz);
+    const warhead = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.1, 4.2, 10)), getStdMat('#EF4444', { emissive: '#DC2626', emissiveIntensity: 0.8 }));
+    warhead.position.set(sx, 2.6, sz);
+    root.add(silo, warhead);
+  } else if (map.eventId === 'event_iron_empire') {
+    // Cloud sea layers & Brass Sky-Arch Trusses
+    const cloudMat = getStdMat('#E2E8F0', { transparent: true, opacity: 0.22, roughness: 1 });
+    const cloudFloor = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(360, 360)), cloudMat);
+    cloudFloor.rotation.x = -Math.PI / 2;
+    cloudFloor.position.y = -4.2;
+    root.add(cloudFloor);
+    const brassMat = getStdMat('#D97706', { metalness: 0.8, roughness: 0.28 });
+    for (const px of [250, 600, 930]) {
+      const wx = simToWorldX(px);
+      const wz = simToWorldZ(360);
+      const stack = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.42, 0.55, 6.2, 8)), brassMat);
+      stack.position.set(wx, 2.8, wz - 6.5);
+      stack.castShadow = true;
+      root.add(stack);
+    }
+  } else if (map.eventId === 'event_hollowed') {
+    const stoneMat = getStdMat('#2E293B', { roughness: 0.9, metalness: 0.15 });
+    const spectralMat = getStdMat('#A855F7', { emissive: '#9333EA', emissiveIntensity: 1.1 });
+    const graves = [
+      { x: 105, y: 240 },
+      { x: 135, y: 310 },
+      { x: 375, y: 605 },
+      { x: 675, y: 615 },
+      { x: 965, y: 95 },
+      { x: 1105, y: 590 },
+    ];
+    for (const g of graves) {
+      const gx = simToWorldX(g.x);
+      const gz = simToWorldZ(g.y);
+      const stone = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 1.8, 0.45)), stoneMat);
+      stone.position.set(gx, 0.9, gz);
+      stone.castShadow = true;
+      const rune = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.35, 0.5, 0.5)), spectralMat);
+      rune.position.set(gx, 1.0, gz);
+      root.add(stone, rune);
+    }
+    // Cathedral Spire Framing Exit
+    const spX = simToWorldX(1135);
+    const spZ = simToWorldZ(215);
+    const spire = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.1, 9.5, 6)), stoneMat);
+    spire.position.set(spX, 4.75, spZ);
+    spire.castShadow = true;
+    root.add(spire);
+  } else if (map.eventId === 'event_great_whiteout') {
+    // Perimeter Glacial Ice Walls
+    const iceMat = getStdMat('#BAE6FD', { emissive: '#0284C7', emissiveIntensity: 0.35, roughness: 0.25, transparent: true, opacity: 0.85 });
+    for (let i = 0; i < 8; i++) {
+      const wx = -HALF_W + 10 + i * 14;
+      const spikeN = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.6, 7.5 + (i % 3) * 2.5, 5)), iceMat);
+      spikeN.position.set(wx, 3.6, -HALF_H - 3.5);
+      const spikeS = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.6, 7.5 + ((i + 1) % 3) * 2.5, 5)), iceMat);
+      spikeS.position.set(wx, 3.6, HALF_H + 3.5);
+      root.add(spikeN, spikeS);
+    }
+  } else if (map.eventId === 'event_paradox_protocol') {
+    // 3 Colliding Eras: Metro Skyscrapers (Left), WW1 Trenches (Center), Neon Cyber Grid Pillars (Right)
+    const cityMat = getStdMat('#334155', { roughness: 0.65, metalness: 0.35 });
+    const winMat = getStdMat('#FACC15', { emissive: '#F59E0B', emissiveIntensity: 0.9 });
+    for (const [cx, cz, h] of [[-54, -26, 8], [-50, 26, 10]]) {
+      const bldg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.5, h, 4.5)), cityMat);
+      bldg.position.set(cx, h / 2, cz);
+      const crown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.6, 0.5, 4.6)), winMat);
+      crown.position.set(cx, h - 0.8, cz);
+      root.add(bldg, crown);
+    }
+    const neonMat = getStdMat('#22D3EE', { emissive: '#06B6D4', emissiveIntensity: 1.8 });
+    for (const [nx, nz] of [[48, -28], [54, 4], [48, 29]]) {
+      const pylon = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 7.5, 1.1)), neonMat);
+      pylon.position.set(nx, 3.75, nz);
+      root.add(pylon);
+    }
   }
 
   return {

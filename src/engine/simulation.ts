@@ -13,17 +13,29 @@ import {
   FROSTPUNK_MODES,
   generateFrostpunkWave,
 } from '../data/frostpunkData';
+import {
+  EVENT_ENEMIES,
+  EVENTS_LIST,
+  generateEventWave,
+  getEventById,
+} from '../data/eventsData';
 import { ARENA_HEIGHT, ARENA_WIDTH } from '../data/maps';
 import {
   ActiveEnemy,
   AlliedUnit,
+  BossTelegraphWarning,
+  EventDifficulty,
+  EventId,
   FloatingText,
   GameModeConfig,
   GameModeId,
   GameRealm,
   HazardZone,
+  LanternPylon,
   MapDefinition,
   MatchHUDState,
+  NuclearTargetWarning,
+  ParadoxEra,
   PlacedTower,
   Projectile,
   TrackMine,
@@ -70,40 +82,122 @@ export class GameSimulation {
   public bannerMessage: string | null = null;
   private bannerTimer = 0;
 
-  // Frostpunk state
+  // Frostpunk & Event state
+  public eventId?: EventId;
+  public eventDifficulty?: EventDifficulty;
   public overdriveCooldown = 0;
   public overdriveActiveTimer = 0;
   public readonly overdriveCost = 500;
+  public overdriveRiskPct = 0.25;
+  public lanternPylons: LanternPylon[] = [];
+  public isBloodEclipse = false;
+  public bloodEclipseTimer = 0;
+  public nuclearTarget: NuclearTargetWarning | null = null;
+  public bossTelegraphs: BossTelegraphWarning[] = [];
+  public activeEra: ParadoxEra = 'Industrial Surge';
+  private coalSledTimer = 14;
+  private snapshotTimer = 0;
 
   private waveElapsed = 0;
   private pendingSpawns: PendingSpawn[] = [];
   private currentWaveDef: WaveDefinition | null = null;
-  private betweenWaveTimer = 4.0;
+  private betweenWaveTimer = 5.0;
   private simTime = 0;
 
-  constructor(map: MapDefinition, modeId: GameModeId) {
+  constructor(
+    map: MapDefinition,
+    modeId: GameModeId,
+    eventId?: EventId,
+    eventDifficulty: EventDifficulty = 'normal'
+  ) {
     this.map = map;
+    this.eventId = eventId ?? map.eventId;
+    this.eventDifficulty = this.eventId ? eventDifficulty : undefined;
     this.realm = map.realm ?? 'standard';
-    const modeList = this.realm === 'frostpunk' ? FROSTPUNK_MODES : GAME_MODES;
-    this.mode = modeList.find((m) => m.id === modeId) ?? modeList[0];
+
+    if (this.eventId) {
+      const ev = getEventById(this.eventId) ?? EVENTS_LIST[0];
+      const isNm = this.eventDifficulty === 'nightmare';
+      this.mode = {
+        id: isNm ? 'event_nightmare' : 'event_normal',
+        name: `${ev.name} (${isNm ? 'Nightmare' : 'Normal'})`,
+        subtitle: ev.subtitle,
+        startingCash: isNm ? 1950 : 1550,
+        startingBaseHp: isNm ? 200 : 250,
+        totalWaves: ev.totalWaves,
+        hpMultiplier: isNm ? 1.75 : 1.25,
+        speedMultiplier: isNm ? 1.09 : 1.02,
+        goldReward: isNm ? ev.nightmareRewards.gold : ev.normalRewards.gold,
+        crystalReward: isNm ? ev.nightmareRewards.crystals : ev.normalRewards.crystals,
+        description: ev.description,
+        bossName: ev.bossName,
+      };
+    } else {
+      const modeList = this.realm === 'frostpunk' ? FROSTPUNK_MODES : GAME_MODES;
+      this.mode = modeList.find((m) => m.id === modeId) ?? modeList[0];
+    }
+
     this.baseHp = this.mode.startingBaseHp;
     this.maxBaseHp = this.mode.startingBaseHp;
     this.cash = this.mode.startingCash;
+
+    if (map.lanternPylons && map.lanternPylons.length > 0) {
+      this.lanternPylons = map.lanternPylons.map((pt, idx) => ({
+        uid: `pylon_${idx}`,
+        x: pt.x,
+        y: pt.y,
+        litTimer: idx === 0 ? 35 : 0,
+        maxLitTime: 45,
+        cost: 350,
+        radius: 215,
+      }));
+    }
+
     this.setBanner(
-      this.realm === 'frostpunk'
-        ? `Generator Lit: ${this.map.name} · ${this.mode.name}`
-        : `Mission Ready: ${this.map.name} · ${this.mode.name}`,
+      this.eventId
+        ? `EVENT ACTIVE: ${this.mode.name}`
+        : this.realm === 'frostpunk'
+          ? `Generator Lit: ${this.map.name} · ${this.mode.name}`
+          : `Mission Ready: ${this.map.name} · ${this.mode.name}`,
       4.5
     );
   }
 
   public get isStormWave(): boolean {
+    if (this.eventId === 'event_great_whiteout') {
+      return this.wave >= 10 && (this.wave % 5 === 0 || this.wave >= 20);
+    }
     return this.realm === 'frostpunk' && this.wave > 0 && this.wave % 5 === 0;
+  }
+
+  public get coldStageTemp(): number {
+    if (this.eventId !== 'event_great_whiteout') return this.isStormWave ? -90 : -40;
+    if (this.wave >= 20) return -120;
+    if (this.wave >= 10) return -80;
+    return -40;
   }
 
   public setBanner(msg: string, duration = 3.5) {
     this.bannerMessage = msg;
     this.bannerTimer = duration;
+  }
+
+  public igniteLantern(pylonUid?: string): boolean {
+    const target = pylonUid
+      ? this.lanternPylons.find((p) => p.uid === pylonUid)
+      : this.lanternPylons.find((p) => p.litTimer <= 8) ?? this.lanternPylons[0];
+    if (!target) return false;
+    if (this.cash < target.cost) {
+      this.addFloatingText(target.x, target.y - 20, `NEED $${target.cost}`, '#F43F5E');
+      soundEngine.playAlert();
+      return false;
+    }
+    this.cash -= target.cost;
+    target.litTimer = target.maxLitTime;
+    this.spawnRing(target.x, target.y, target.radius, '#F59E0B');
+    this.addFloatingText(target.x, target.y - 24, 'LANTERN IGNITED (45s)', '#FDE047');
+    soundEngine.playAbility();
+    return true;
   }
 
   public startNextWave() {
@@ -113,10 +207,22 @@ export class GameSimulation {
     this.wave += 1;
     this.phase = 'WAVE_ACTIVE';
     this.waveElapsed = 0;
-    this.currentWaveDef =
-      this.realm === 'frostpunk'
-        ? generateFrostpunkWave(this.wave, this.mode.id, this.map.paths.length)
-        : generateWave(this.wave, this.mode.id, this.map.paths.length);
+
+    if (this.eventId) {
+      this.currentWaveDef = generateEventWave(
+        this.eventId,
+        this.wave,
+        this.eventDifficulty ?? 'normal',
+        this.map.paths.length
+      );
+      this.triggerEventWaveHazards();
+    } else {
+      this.currentWaveDef =
+        this.realm === 'frostpunk'
+          ? generateFrostpunkWave(this.wave, this.mode.id, this.map.paths.length)
+          : generateWave(this.wave, this.mode.id, this.map.paths.length);
+    }
+
     this.pendingSpawns = [];
 
     for (const grp of this.currentWaveDef.groups) {
@@ -139,16 +245,78 @@ export class GameSimulation {
     }
   }
 
+  private triggerEventWaveHazards() {
+    if (this.eventId === 'event_red_dawn' && this.wave >= 2) {
+      const cloudCount = this.wave >= 10 ? 2 : 1;
+      for (let k = 0; k < cloudCount; k++) {
+        const y = 140 + Math.random() * (ARENA_HEIGHT - 280);
+        const fromLeft = k % 2 === 0;
+        this.hazardZones.push({
+          uid: nextUid('rad'),
+          kind: 'radiation_cloud',
+          x: fromLeft ? 60 : ARENA_WIDTH - 60,
+          y,
+          vx: (fromLeft ? 1 : -1) * (36 + Math.random() * 18),
+          vy: (Math.random() - 0.5) * 24,
+          radius: 92,
+          life: 26,
+          maxLife: 26,
+          damagePerSec: this.eventDifficulty === 'nightmare' ? 42 : 28,
+          slowPct: 0,
+          resistanceStripPct: 0,
+          ownerTowerUid: 'env',
+        });
+      }
+    } else if (this.eventId === 'event_hollowed') {
+      if (this.wave >= 4 && (this.wave % 3 === 1 || this.wave >= 15)) {
+        this.isBloodEclipse = true;
+        this.bloodEclipseTimer = 22;
+        this.setBanner('BLOOD ECLIPSE! Ignite Lantern Pylons (-30% Range outside light)', 4.5);
+      }
+    } else if (this.eventId === 'event_paradox_protocol') {
+      const eraIdx = Math.floor((this.wave - 1) / 5) % 3;
+      const eras: ParadoxEra[] = ['Industrial Surge', 'WW1 Artillery Blitz', 'Future Cyber Rush'];
+      this.activeEra = eras[eraIdx];
+      if (this.wave % 5 === 1 || this.wave % 4 === 0) {
+        const sample = getTrackPointsSample(this.map, ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5, 520);
+        if (sample) {
+          const isHaste = Math.random() < 0.5;
+          this.hazardZones.push({
+            uid: nextUid('time'),
+            kind: isHaste ? 'time_haste' : 'time_slow',
+            x: sample.x,
+            y: sample.y,
+            radius: 105,
+            life: 24,
+            maxLife: 24,
+            damagePerSec: 0,
+            slowPct: isHaste ? -0.3 : 0.38,
+            resistanceStripPct: 0,
+            ownerTowerUid: 'env',
+          });
+        }
+      }
+    }
+  }
+
   public skipWave() {
     if (this.phase === 'VICTORY' || this.phase === 'DEFEAT') return;
     if (this.phase === 'PREPARING') {
-      this.startNextWave();
+      // Only allow manual start on Wave 0; once intermission countdown is active, prevent double-skipping
+      if (this.wave === 0) {
+        this.startNextWave();
+      }
       return;
     }
-    // Allow early skip once all current wave spawns have finished or after 8s
+    // Allow early skip once spawns finish or after 8s -> transitions cleanly into 5.0s prep countdown
     if (this.pendingSpawns.length === 0 || this.waveElapsed > 8) {
-      this.cash += 75 + this.wave * 15;
-      this.startNextWave();
+      if (this.mode.totalWaves > 0 && this.wave >= this.mode.totalWaves) return;
+      const bonus = 75 + this.wave * 15;
+      this.cash += bonus;
+      soundEngine.playCash();
+      this.phase = 'PREPARING';
+      this.betweenWaveTimer = 5.0;
+      this.setBanner(`Wave Skipped (+$${bonus}) · Next Wave in 5.0s`, 3.5);
     }
   }
 
@@ -216,6 +384,9 @@ export class GameSimulation {
       patrolAngle: Math.random() * Math.PI * 2,
       orbitCenterX: x,
       orbitCenterY: y,
+      souls: 0,
+      shotCounter: 0,
+      hpHistory: [stats.maxHp],
     };
 
     this.towers.push(tower);
@@ -347,7 +518,14 @@ export class GameSimulation {
       });
     }
     for (const t of this.towers) {
-      if (t.rebuildTimer > 0 || t.disabledLockTimer > 0 || t.chillLevel >= 100) continue;
+      if (
+        t.rebuildTimer > 0 ||
+        t.disabledLockTimer > 0 ||
+        t.chillLevel >= 100 ||
+        (t.steamExtinguishTimer && t.steamExtinguishTimer > 0)
+      ) {
+        continue;
+      }
       const def = getTowerById(t.defId);
       if (!def) continue;
       const stats = computeTowerStats(def, t.topLevel, t.bottomLevel);
@@ -358,6 +536,11 @@ export class GameSimulation {
     for (const u of this.units) {
       if (u.warmthRadius && u.warmthRadius > 0) {
         zones.push({ x: u.x, y: u.y, radius: u.warmthRadius });
+      }
+    }
+    for (const hz of this.hazardZones) {
+      if (hz.kind === 'slag_puddle') {
+        zones.push({ x: hz.x, y: hz.y, radius: hz.radius });
       }
     }
     return zones;
@@ -389,8 +572,8 @@ export class GameSimulation {
     const gen = this.map.generatorPos ?? { x: ARENA_WIDTH / 2, y: ARENA_HEIGHT / 2 };
     this.spawnRing(gen.x, gen.y, 260, '#F97316');
 
-    // 25% explosion risk
-    const exploded = Math.random() < 0.25;
+    // Explosion risk (25% baseline, lowered by Coal Sleds in Great Whiteout down to 10%)
+    const exploded = Math.random() < this.overdriveRiskPct;
     if (exploded) {
       const cap75 = Math.round(this.maxBaseHp * 0.75);
       this.baseHp =
@@ -475,8 +658,19 @@ export class GameSimulation {
     // Cliff High-Ground bonus (+15% range)
     const cliffMult = tower.terrainPlacedOn === 'Cliff' ? 1.15 : 1.0;
 
+    // Blood Eclipse range penalty (-30% unless near a lit Ancient Lantern Pylon)
+    let eclipseMult = 1.0;
+    if (this.isBloodEclipse) {
+      const litNear = this.lanternPylons.some(
+        (p) => p.litTimer > 0 && Math.hypot(tower.x - p.x, tower.y - p.y) <= p.radius
+      );
+      if (!litNear) eclipseMult = 0.7;
+    }
+
     // Buff multipliers (unless tower rejects friendly buffs like Jet Trooper)
-    const rangeMult = cliffMult + (stats.noFriendlyBuffs ? 0 : tower.activeBuffs.rangePct + (tower.activeBuffs.encoreTimer > 0 ? 0.15 : 0));
+    const rangeMult =
+      (cliffMult + (stats.noFriendlyBuffs ? 0 : tower.activeBuffs.rangePct + (tower.activeBuffs.encoreTimer > 0 ? 0.15 : 0))) *
+      eclipseMult;
     const dmgMult = 1 + (stats.noFriendlyBuffs ? 0 : tower.activeBuffs.damagePct + (tower.activeBuffs.rageTimer > 0 ? 0.5 : 0));
     let rateMult =
       1 +
@@ -490,11 +684,24 @@ export class GameSimulation {
     if (this.overdriveActiveTimer > 0) {
       rateMult += 0.25;
     }
+    if (tower.barrageLockdownTimer && tower.barrageLockdownTimer > 0) {
+      rateMult *= 2.0;
+    }
     if (tower.chillLevel >= 40) {
       rateMult *= 0.7; // Chilled -30% fire rate
     }
     if (tower.lowMoraleTimer > 0) {
       rateMult *= 0.75; // Low Morale -25% fire rate
+    }
+    if (tower.dreadCurseTimer && tower.dreadCurseTimer > 0) {
+      rateMult *= 0.72; // Dread Curse -28% fire rate
+    }
+    if (
+      this.hazardZones.some(
+        (hz) => hz.kind === 'time_haste' && Math.hypot(tower.x - hz.x, tower.y - hz.y) <= hz.radius
+      )
+    ) {
+      rateMult *= 1.35; // Paradox Time Haste field!
     }
 
     stats.range = Math.round(stats.range * rangeMult);
@@ -1114,6 +1321,161 @@ export class GameSimulation {
         this.addFloatingText(trackPt.x, trackPt.y - 26, 'AIRLIFTING IRONCLAD MK III!', '#FACC15');
         break;
       }
+      case 'purge_canister': {
+        const cx = tx;
+        const cy = ty;
+        for (const t of this.towers) {
+          if (Math.hypot(t.x - cx, t.y - cy) <= rad) {
+            t.radiationTimer = 0;
+            t.burnTimer = 0;
+            t.stunTimer = 0;
+            t.dreadCurseTimer = 0;
+            t.hp = Math.min(t.maxHp, t.hp + Math.round(t.maxHp * 0.45));
+          }
+        }
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - cx, e.y - cy) <= rad + e.radius) {
+            this.damageEnemy(e, ability.power, 'Fire', true, source);
+            e.antiHealTimer = Math.max(e.antiHealTimer ?? 0, 8.0);
+            e.poisonDps = Math.max(e.poisonDps, 280);
+            e.poisonTimer = Math.max(e.poisonTimer, 6.0);
+          }
+        }
+        this.spawnRing(cx, cy, rad, '#84CC16');
+        this.addFloatingText(cx, cy - 22, 'PURGE CANISTER!', '#BEF264');
+        soundEngine.playExplosion();
+        break;
+      }
+      case 'barrage_lockdown': {
+        source.barrageLockdownTimer = ability.duration || 12;
+        this.spawnRing(source.x, source.y, 75, '#F59E0B');
+        this.addFloatingText(source.x, source.y - 24, 'BARRAGE LOCKDOWN (2X RATE)', '#FBBF24');
+        soundEngine.playAbility();
+        break;
+      }
+      case 'raise_fallen': {
+        const spent = Math.min(source.souls ?? 0, 24);
+        source.souls = Math.max(0, (source.souls ?? 0) - spent);
+        const count = Math.max(2, 2 + Math.floor(spent / 5));
+        const pIdx = 0;
+        const path = this.map.paths[pIdx];
+        const exitPt = path[path.length - 1];
+        for (let k = 0; k < count; k++) {
+          this.units.push({
+            uid: nextUid('unit'),
+            ownerTowerUid: source.uid,
+            name: source.bottomLevel >= 5 ? 'Dread Lich Colossus' : 'Wraith Paladin',
+            x: exitPt.x + (k - count / 2) * 10,
+            y: exitPt.y,
+            hp: source.bottomLevel >= 5 ? 6200 : 2200,
+            maxHp: source.bottomLevel >= 5 ? 6200 : 2200,
+            speed: 58,
+            damage: source.bottomLevel >= 5 ? 420 : 185,
+            fireRate: 2.5,
+            fireCooldown: 0,
+            range: 175,
+            splashRadius: 48,
+            damageType: source.bottomLevel >= 5 ? 'Golden' : 'Laser',
+            stealthDetection: true,
+            airTargeting: true,
+            ignoreResistances: true,
+            stunDuration: 0.5,
+            isFlying: false,
+            isSpectralUnit: true,
+            lastShotTime: -10,
+            pathIndex: pIdx,
+            waypointIndex: path.length - 2,
+            color: '#E879F9',
+            size: source.bottomLevel >= 5 ? 16 : 14,
+            angle: Math.PI,
+          });
+        }
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'soul_nova',
+          x: source.x,
+          y: source.y,
+          radius: 170,
+          color: '#A855F7',
+          life: 0.55,
+          maxLife: 0.55,
+        });
+        this.addFloatingText(source.x, source.y - 24, `RAISED ${count} SPECTERS!`, '#E879F9');
+        break;
+      }
+      case 'solar_flare_shell': {
+        for (const t of this.towers) {
+          if (Math.hypot(t.x - source.x, t.y - source.y) <= rad || rad >= 320) {
+            t.chillLevel = 0;
+            t.lowMoraleTimer = 0;
+            t.steamExtinguishTimer = 0;
+            t.isWarm = true;
+          }
+        }
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - source.x, e.y - source.y) <= rad || rad >= 320) {
+            e.revealedTimer = Math.max(e.revealedTimer, 10);
+            e.burnDps = Math.max(e.burnDps, 260);
+            e.burnTimer = Math.max(e.burnTimer, 6);
+            e.resistanceStripPct = Math.max(e.resistanceStripPct, 0.35);
+            this.damageEnemy(e, ability.power * 0.45, 'Fire', true, source);
+          }
+        }
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'solar_flare',
+          x: source.x,
+          y: source.y,
+          radius: rad,
+          color: '#FDE047',
+          life: 0.75,
+          maxLife: 0.75,
+        });
+        this.addFloatingText(source.x, source.y - 26, 'SOLAR FLARE SHELL!', '#FDE047');
+        soundEngine.playExplosion();
+        break;
+      }
+      case 'temporal_rewind': {
+        for (const t of this.towers) {
+          if (t.rebuildTimer <= 0 && Math.hypot(t.x - tx, t.y - ty) <= rad) {
+            const pastHp = t.hpHistory && t.hpHistory.length > 0 ? t.hpHistory[0] : t.maxHp;
+            const restored = Math.max(t.hp, pastHp);
+            if (restored > t.hp) {
+              t.hp = Math.min(t.maxHp, restored);
+              this.addFloatingText(t.x, t.y - 16, 'HP REWOUND!', '#22D3EE');
+            }
+            t.stunTimer = 0;
+            t.timeBubbleTimer = 0;
+            t.radiationTimer = 0;
+          }
+        }
+        for (const e of this.enemies) {
+          if (!e.traits.includes('Boss') && Math.hypot(e.x - tx, e.y - ty) <= rad + e.radius) {
+            const snap = e.rewindHistory && e.rewindHistory.length > 0 ? e.rewindHistory[0] : null;
+            if (snap) {
+              e.x = snap.x;
+              e.y = snap.y;
+              e.waypointIndex = snap.waypointIndex;
+              e.distanceTraveled = snap.distanceTraveled;
+            }
+            e.slowPct = Math.max(e.slowPct, 0.45);
+            e.slowTimer = Math.max(e.slowTimer, 3.0);
+          }
+        }
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'temporal_rewind',
+          x: tx,
+          y: ty,
+          radius: rad,
+          color: '#22D3EE',
+          life: 0.75,
+          maxLife: 0.75,
+        });
+        this.addFloatingText(tx, ty - 24, 'TEMPORAL REWIND!', '#FACC15');
+        soundEngine.playAbility();
+        break;
+      }
     }
   }
 
@@ -1269,21 +1631,164 @@ export class GameSimulation {
     if (this.overdriveCooldown > 0) this.overdriveCooldown = Math.max(0, this.overdriveCooldown - dt);
     if (this.overdriveActiveTimer > 0) this.overdriveActiveTimer = Math.max(0, this.overdriveActiveTimer - dt);
 
-    // 1. Wave Spawning / Auto-Start
-    if (this.phase === 'PREPARING') {
-      if (this.autoSkip && this.wave > 0) {
-        this.betweenWaveTimer -= dt;
-        if (this.betweenWaveTimer <= 0) {
-          this.startNextWave();
-        }
+    // Event Timers: Lantern Pylons, Blood Eclipse, Nuclear Reticle, Coal Sleds, 5s Rewind Snapshots
+    for (const p of this.lanternPylons) {
+      if (p.litTimer > 0) p.litTimer = Math.max(0, p.litTimer - dt);
+    }
+    if (this.bloodEclipseTimer > 0) {
+      this.bloodEclipseTimer -= dt;
+      if (this.bloodEclipseTimer <= 0) {
+        this.isBloodEclipse = false;
       }
-    } else if (this.phase === 'WAVE_ACTIVE') {
+    }
+    if (this.nuclearTarget) {
+      this.nuclearTarget.countdown -= dt;
+      if (this.nuclearTarget.countdown <= 0) {
+        const nt = this.nuclearTarget;
+        this.nuclearTarget = null;
+        for (let i = this.towers.length - 1; i >= 0; i--) {
+          const t = this.towers[i];
+          if (t.rebuildTimer > 0 || t.activeBuffs.uberTimer > 0) continue;
+          if (Math.hypot(t.x - nt.x, t.y - nt.y) <= nt.radius) {
+            this.applyDamageToTower(t, nt.damage);
+            t.radiationTimer = Math.max(t.radiationTimer ?? 0, 4.5);
+            if (t.hp <= 0) this.handleTowerDowned(t, i);
+          }
+        }
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'nuclear_blast',
+          x: nt.x,
+          y: nt.y,
+          radius: nt.radius,
+          color: '#EF4444',
+          life: 0.9,
+          maxLife: 0.9,
+        });
+        soundEngine.playExplosion();
+        this.setBanner('MINI-NUKE IMPACT!', 2.6);
+      }
+    }
+
+    // Resolve Boss Attack Telegraph Warning Rings (2.0s–3.5s warning before landing)
+    for (let i = this.bossTelegraphs.length - 1; i >= 0; i--) {
+      const bt = this.bossTelegraphs[i];
+      bt.countdown -= dt;
+      if (bt.countdown <= 0) {
+        this.bossTelegraphs.splice(i, 1);
+        for (let ti = this.towers.length - 1; ti >= 0; ti--) {
+          const t = this.towers[ti];
+          if (t.rebuildTimer > 0 || t.activeBuffs.uberTimer > 0 || t.isCloakedTimer > 0) continue;
+          if (Math.hypot(t.x - bt.x, t.y - bt.y) <= bt.radius) {
+            const tDef = getTowerById(t.defId);
+            const tStats = tDef ? computeTowerStats(tDef, t.topLevel, t.bottomLevel) : null;
+            const resist = tStats?.debuffResistPct ?? 0;
+            this.applyDamageToTower(t, bt.damage);
+            if (bt.stunDuration && bt.stunDuration > 0) {
+              t.stunTimer = Math.max(t.stunTimer, bt.stunDuration * (1 - resist));
+            }
+            if (bt.burnDps && bt.burnDps > 0) {
+              t.burnDps = Math.max(t.burnDps, bt.burnDps * (1 - resist));
+              t.burnTimer = Math.max(t.burnTimer, 3.0 * (1 - resist));
+            }
+            if (bt.inflictChill && bt.inflictChill > 0 && !t.isWarm) {
+              t.chillLevel = Math.min(100, t.chillLevel + bt.inflictChill * (1 - resist));
+            }
+            if (t.hp <= 0) this.handleTowerDowned(t, ti);
+          }
+        }
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'explosion',
+          x: bt.x,
+          y: bt.y,
+          radius: bt.radius,
+          color: bt.color,
+          life: 0.55,
+          maxLife: 0.55,
+        });
+        soundEngine.playExplosion();
+      }
+    }
+
+    if (this.eventId === 'event_great_whiteout' && this.phase === 'WAVE_ACTIVE') {
+      this.coalSledTimer -= dt;
+      const activeSleds = this.units.filter((u) => u.isCoalSled).length;
+      if (this.coalSledTimer <= 0 && activeSleds < 1) {
+        this.coalSledTimer = 24;
+        const pIdx = Math.floor(Math.random() * this.map.paths.length);
+        const path = this.map.paths[pIdx];
+        const start = path[0];
+        this.units.push({
+          uid: nextUid('sled'),
+          ownerTowerUid: 'env_convoy',
+          name: 'Allied Coal Sled Convoy',
+          x: start.x,
+          y: start.y,
+          hp: 1600,
+          maxHp: 1600,
+          speed: 55,
+          damage: 0,
+          fireRate: 0,
+          fireCooldown: 0,
+          range: 0,
+          splashRadius: 0,
+          damageType: 'Fire',
+          stealthDetection: false,
+          airTargeting: false,
+          ignoreResistances: false,
+          stunDuration: 0,
+          isFlying: false,
+          isCoalSled: true,
+          warmthRadius: 110,
+          pathIndex: pIdx,
+          waypointIndex: 1,
+          color: '#F59E0B',
+          size: 16,
+          angle: 0,
+        });
+        this.setBanner('ALLIED COAL SLED CONVOY EN ROUTE TO GENERATOR!', 3.2);
+      }
+    }
+
+    // Record 1s snapshots (up to 6 = 5s history) for Temporal Rewind
+    this.snapshotTimer += dt;
+    if (this.snapshotTimer >= 1.0) {
+      this.snapshotTimer -= 1.0;
+      for (const t of this.towers) {
+        if (!t.hpHistory) t.hpHistory = [];
+        t.hpHistory.push(t.hp);
+        if (t.hpHistory.length > 6) t.hpHistory.shift();
+      }
+      for (const e of this.enemies) {
+        if (!e.rewindHistory) e.rewindHistory = [];
+        e.rewindHistory.push({
+          x: e.x,
+          y: e.y,
+          waypointIndex: e.waypointIndex,
+          distanceTraveled: e.distanceTraveled,
+        });
+        if (e.rewindHistory.length > 6) e.rewindHistory.shift();
+      }
+    }
+
+    // 1. Wave Spawning & Consistent 5.0s Prep Countdown
+    if (this.pendingSpawns.length > 0) {
       this.waveElapsed += dt;
       while (this.pendingSpawns.length > 0 && this.pendingSpawns[0].triggerTime <= this.waveElapsed) {
         const next = this.pendingSpawns.shift()!;
         this.spawnEnemy(next.enemyId, next.pathIndex);
       }
+    }
 
+    if (this.phase === 'PREPARING') {
+      if (this.wave > 0) {
+        this.betweenWaveTimer = Math.max(0, this.betweenWaveTimer - dt);
+        if (this.betweenWaveTimer <= 0) {
+          this.startNextWave();
+        }
+      }
+    } else if (this.phase === 'WAVE_ACTIVE') {
       if (this.pendingSpawns.length === 0 && this.enemies.length === 0) {
         this.onWaveCleared();
       }
@@ -1307,7 +1812,7 @@ export class GameSimulation {
     // 7. Update Projectiles
     this.updateProjectiles(dt);
 
-    // 8. Update Hazard Zones (Circle Patrols & Paid Debuff Strike Zones)
+    // 8. Update Hazard Zones (Patrols, Debuff Zones, Slag Puddles, Shrapnel, Radiation Clouds, Time Fields)
     for (let i = this.hazardZones.length - 1; i >= 0; i--) {
       const hz = this.hazardZones[i];
       hz.life -= dt;
@@ -1315,8 +1820,25 @@ export class GameSimulation {
         this.hazardZones.splice(i, 1);
         continue;
       }
-      if (hz.kind === 'debuff_zone') {
+      if (hz.vx || hz.vy) {
+        hz.x += (hz.vx ?? 0) * dt;
+        hz.y += (hz.vy ?? 0) * dt;
+        if (hz.y < 90 || hz.y > ARENA_HEIGHT - 90) hz.vy = -(hz.vy ?? 0);
+      }
+      if (hz.kind === 'radiation_cloud') {
+        for (let ti = this.towers.length - 1; ti >= 0; ti--) {
+          const t = this.towers[ti];
+          if (t.rebuildTimer > 0 || t.activeBuffs.uberTimer > 0) continue;
+          if (Math.hypot(t.x - hz.x, t.y - hz.y) <= hz.radius) {
+            const tDef = getTowerById(t.defId);
+            const tStats = tDef ? computeTowerStats(tDef, t.topLevel, t.bottomLevel) : null;
+            const resist = tStats?.debuffResistPct ?? 0;
+            t.radiationTimer = Math.max(t.radiationTimer ?? 0, 1.5 * (1 - resist));
+          }
+        }
+      } else if (hz.kind === 'debuff_zone' || hz.kind === 'slag_puddle' || hz.kind === 'shrapnel_zone') {
         const owner = this.towers.find((t) => t.uid === hz.ownerTowerUid);
+        const dmgType: DamageType = hz.kind === 'slag_puddle' ? 'Fire' : hz.kind === 'shrapnel_zone' ? 'Melee' : 'Laser';
         for (const e of this.enemies) {
           if (Math.hypot(e.x - hz.x, e.y - hz.y) <= hz.radius + e.radius) {
             if (hz.slowPct > 0) {
@@ -1326,9 +1848,14 @@ export class GameSimulation {
             if (hz.resistanceStripPct > 0) {
               e.resistanceStripPct = Math.max(e.resistanceStripPct, hz.resistanceStripPct);
             }
-            e.revealedTimer = Math.max(e.revealedTimer, 0.75);
+            if (hz.kind === 'debuff_zone') {
+              e.revealedTimer = Math.max(e.revealedTimer, 0.75);
+            }
+            if (hz.kind === 'slag_puddle') {
+              e.antiHealTimer = Math.max(e.antiHealTimer ?? 0, 1.0);
+            }
             if (hz.damagePerSec > 0) {
-              this.damageEnemy(e, hz.damagePerSec * dt, 'Laser', true, owner, true);
+              this.damageEnemy(e, hz.damagePerSec * dt, dmgType, hz.kind !== 'shrapnel_zone', owner, true);
             }
           }
         }
@@ -1370,19 +1897,20 @@ export class GameSimulation {
     }
 
     this.phase = 'PREPARING';
-    this.betweenWaveTimer = this.autoSkip ? 2.5 : 4.0;
+    this.betweenWaveTimer = 5.0;
     this.setBanner(`Wave ${this.wave} Cleared · +$${totalPayout.toLocaleString()}`, 3.0);
   }
 
-  private spawnEnemy(archetypeId: string, pathIndex: number) {
+  private spawnEnemy(archetypeId: string, pathIndex: number, overridePos?: { x: number; y: number; waypointIndex: number; distanceTraveled: number }) {
     const arch =
-      this.realm === 'frostpunk'
+      EVENT_ENEMIES[archetypeId] ??
+      (this.realm === 'frostpunk'
         ? FROSTPUNK_ENEMIES[archetypeId] ?? ENEMY_ARCHETYPES[archetypeId]
-        : ENEMY_ARCHETYPES[archetypeId];
+        : ENEMY_ARCHETYPES[archetypeId]);
     if (!arch) return;
 
     const pIdx = pathIndex % this.map.paths.length;
-    const startPt = this.map.paths[pIdx][0];
+    const startPt = overridePos ?? this.map.paths[pIdx][0];
     const isEndless = this.mode.id === 'endless' || this.mode.id === 'frost_endless';
     const endlessMult =
       isEndless && this.wave > 20 ? Math.pow(1.09, this.wave - 20) : 1.0;
@@ -1401,8 +1929,8 @@ export class GameSimulation {
       maxHp: scaledHp,
       speed: scaledSpeed,
       pathIndex: pIdx,
-      waypointIndex: 1,
-      distanceTraveled: 0,
+      waypointIndex: overridePos ? overridePos.waypointIndex : 1,
+      distanceTraveled: overridePos ? overridePos.distanceTraveled : 0,
       radius: arch.radius,
       color: arch.color,
       accentColor: arch.accentColor,
@@ -1443,6 +1971,7 @@ export class GameSimulation {
       t.activeBuffs.stealthDetectGranted = false;
       t.activeBuffs.moraleClearRate = 0;
       t.activeBuffs.holdTheLine = false;
+      t.activeBuffs.cooldownSpeedPct = 0;
       t.maxShield = 0;
 
       if (t.activeBuffs.uberTimer > 0) t.activeBuffs.uberTimer = Math.max(0, t.activeBuffs.uberTimer - dt);
@@ -1478,11 +2007,22 @@ export class GameSimulation {
           if (aura.discountPct) ally.activeBuffs.discountPct = Math.max(ally.activeBuffs.discountPct, aura.discountPct);
           if (aura.shieldAmount) ally.maxShield = Math.max(ally.maxShield, aura.shieldAmount);
           if (aura.grantsStealthDetection) ally.activeBuffs.stealthDetectGranted = true;
+          if (aura.cooldownSpeedAuraPct) {
+            ally.activeBuffs.cooldownSpeedPct = Math.max(ally.activeBuffs.cooldownSpeedPct ?? 0, aura.cooldownSpeedAuraPct);
+          }
           if (aura.moraleClearRate) {
             ally.activeBuffs.moraleClearRate = Math.max(ally.activeBuffs.moraleClearRate ?? 0, aura.moraleClearRate);
           }
           if (aura.healPerSec && ally.hp < ally.maxHp) {
             ally.hp = Math.min(ally.maxHp, ally.hp + aura.healPerSec * dt);
+          }
+          if (aura.cleanseDebuffs || src.defId === 'medic' || src.defId === 'combat_medic' || src.defId === 'shield_tower') {
+            ally.radiationTimer = 0;
+            ally.dreadCurseTimer = 0;
+            if (aura.cleanseDebuffs) {
+              ally.burnTimer = 0;
+              ally.stunTimer = Math.min(ally.stunTimer, 0.25);
+            }
           }
         }
         if (aura.holdTheLineRadius && dist <= aura.holdTheLineRadius) {
@@ -1508,14 +2048,24 @@ export class GameSimulation {
       const t = this.towers[i];
       const def = getTowerById(t.defId)!;
 
-      // Ability cooldowns
+      // Ability cooldowns (accelerated by Chronosphere aura)
+      const cdSpeed = 1 + (t.activeBuffs.cooldownSpeedPct ?? 0);
       for (const k of Object.keys(t.abilityCooldowns)) {
         if (t.abilityCooldowns[k] > 0) {
-          t.abilityCooldowns[k] = Math.max(0, t.abilityCooldowns[k] - dt);
+          t.abilityCooldowns[k] = Math.max(0, t.abilityCooldowns[k] - dt * cdSpeed);
         }
       }
 
       if (t.isCloakedTimer > 0) t.isCloakedTimer = Math.max(0, t.isCloakedTimer - dt);
+      if (t.barrageLockdownTimer && t.barrageLockdownTimer > 0) {
+        t.barrageLockdownTimer = Math.max(0, t.barrageLockdownTimer - dt);
+      }
+      if (t.dreadCurseTimer && t.dreadCurseTimer > 0) {
+        t.dreadCurseTimer = Math.max(0, t.dreadCurseTimer - dt);
+      }
+      if (t.steamExtinguishTimer && t.steamExtinguishTimer > 0) {
+        t.steamExtinguishTimer = Math.max(0, t.steamExtinguishTimer - dt);
+      }
 
       // Chief Engineer boost -> 120s Disabled Lockout
       if (t.engineerBoostTimer > 0) {
@@ -1550,20 +2100,35 @@ export class GameSimulation {
         continue;
       }
 
-      // Frostpunk Cold / Blizzard Chill
+      // Frostpunk Cold / Blizzard Chill (scaled by Great Whiteout -40°C / -80°C / -120°C)
       if (this.realm === 'frostpunk') {
-        const freezeImmune = def.id === 'automaton_factory' || def.id === 'steam_hub';
+        const freezeImmune =
+          def.id === 'automaton_factory' ||
+          def.id === 'steam_hub' ||
+          (def.id === 'thermal_mortar' && t.bottomLevel >= 3);
         if (t.isWarm || this.overdriveActiveTimer > 0 || freezeImmune) {
           t.chillLevel = Math.max(0, t.chillLevel - 38 * dt);
         } else if (this.phase === 'WAVE_ACTIVE') {
-          const chillRate = this.isStormWave ? 10.5 : 2.1;
+          const temp = this.coldStageTemp;
+          const chillRate =
+            temp <= -120 ? 11.5 : temp <= -80 ? 6.0 : this.isStormWave ? 10.5 : 2.1;
           t.chillLevel = Math.min(100, t.chillLevel + chillRate * dt);
         } else {
           t.chillLevel = Math.max(0, t.chillLevel - 8 * dt);
         }
       }
 
-      // Burn DoT on tower
+      // Radiation Cloud DoT & Burn DoT on tower
+      if (t.radiationTimer && t.radiationTimer > 0) {
+        t.radiationTimer = Math.max(0, t.radiationTimer - dt);
+        if (t.activeBuffs.uberTimer <= 0) {
+          this.applyDamageToTower(t, Math.max(25, t.maxHp * 0.032) * dt);
+          if (t.hp <= 0 && t.rebuildTimer <= 0) {
+            this.handleTowerDowned(t, i);
+            continue;
+          }
+        }
+      }
       if (t.burnTimer > 0) {
         t.burnTimer -= dt;
         if (t.activeBuffs.uberTimer <= 0) {
@@ -1576,6 +2141,13 @@ export class GameSimulation {
       }
 
       if (t.chillLevel >= 100) {
+        t.beamTargetId = null;
+        t.beamRampTime = 0;
+        continue;
+      }
+
+      if (t.timeBubbleTimer && t.timeBubbleTimer > 0) {
+        t.timeBubbleTimer = Math.max(0, t.timeBubbleTimer - dt);
         t.beamTargetId = null;
         t.beamRampTime = 0;
         continue;
@@ -1645,13 +2217,18 @@ export class GameSimulation {
         }
       }
 
-      // Spawner logic
+      // Spawner logic (Soul Harbinger accelerates & spends Souls on spawns!)
       if (stats.spawnsUnit && this.phase === 'WAVE_ACTIVE') {
-        t.spawnTimer -= dt;
+        const soulBoost =
+          stats.isSoulHarvester && (t.souls ?? 0) >= 2 ? 1.75 : 1.0;
+        t.spawnTimer -= dt * soulBoost;
         const activeOwned = this.units.filter(
           (u) => u.ownerTowerUid === t.uid && (!u.lifeTimer || u.lifeTimer <= 0)
         ).length;
         if (t.spawnTimer <= 0 && activeOwned < stats.spawnsUnit.maxActiveUnits) {
+          if (stats.isSoulHarvester && (t.souls ?? 0) >= 2) {
+            t.souls = (t.souls ?? 0) - 2;
+          }
           this.spawnAlliedUnit(t, stats.spawnsUnit);
           t.spawnTimer = stats.spawnsUnit.spawnInterval;
         }
@@ -1696,7 +2273,7 @@ export class GameSimulation {
 
       t.angle = Math.atan2(target.y - t.y, target.x - t.x);
 
-      // Continuous beam (Refractor, Phaser, Golden Juggernaut top path)
+      // Continuous beam (Refractor, Phaser, Golden Juggernaut top path, Soul Harbinger)
       if (stats.isContinuousBeam) {
         if (t.beamTargetId === target.uid) {
           t.beamRampTime += dt;
@@ -1710,25 +2287,52 @@ export class GameSimulation {
         t.fireCooldown -= dt;
         if (t.fireCooldown <= 0) {
           t.fireCooldown = 1 / stats.fireRate;
-          const tickDmg = Math.round(stats.damage * mult);
+          const soulBonus =
+            stats.isSoulHarvester && (t.souls ?? 0) > 0
+              ? 1 + Math.min(1.0, (t.souls ?? 0) * 0.02)
+              : 1.0;
+          const tickDmg = Math.round(stats.damage * mult * soulBonus);
           this.damageEnemy(target, tickDmg, stats.damageType, stats.ignoreResistances, t);
+          this.applyOnHitDebuffs(target, stats);
+          // Chain siphon (Soul Harbinger 3-0+)
+          if (stats.pierceCount > 1) {
+            let chains = 0;
+            for (const other of this.enemies) {
+              if (
+                other.uid !== target.uid &&
+                Math.hypot(other.x - target.x, other.y - target.y) <= 135 &&
+                chains < stats.pierceCount - 1
+              ) {
+                chains++;
+                this.damageEnemy(other, Math.round(tickDmg * 0.65), stats.damageType, stats.ignoreResistances, t);
+                this.applyOnHitDebuffs(other, stats);
+              }
+            }
+          }
+          // Soul Nova burst at 25+ Souls
+          if (stats.isSoulHarvester && (t.souls ?? 0) >= 25 && Math.random() < 0.25) {
+            for (const other of this.enemies) {
+              if (Math.hypot(other.x - target.x, other.y - target.y) <= 95) {
+                this.damageEnemy(other, Math.round(tickDmg * 1.4), stats.damageType, true, t);
+              }
+            }
+            this.effects.push({
+              uid: nextUid('fx'),
+              type: 'soul_nova',
+              x: target.x,
+              y: target.y,
+              radius: 95,
+              color: '#E879F9',
+              life: 0.4,
+              maxLife: 0.4,
+            });
+          }
           if (stats.splashRadius > 0) {
             for (const other of this.enemies) {
               if (other.uid !== target.uid && Math.hypot(other.x - target.x, other.y - target.y) <= stats.splashRadius) {
                 this.damageEnemy(other, Math.round(tickDmg * 0.55), stats.damageType, stats.ignoreResistances, t);
               }
             }
-          }
-          if (stats.burnDps > 0) {
-            target.burnDps = Math.max(target.burnDps, stats.burnDps);
-            target.burnTimer = 2.5;
-          }
-          if (stats.slowPct > 0) {
-            target.slowPct = Math.max(target.slowPct, stats.slowPct);
-            target.slowTimer = Math.max(target.slowTimer, 1.0);
-          }
-          if (stats.resistanceStripPct > 0) {
-            target.resistanceStripPct = Math.max(target.resistanceStripPct, stats.resistanceStripPct);
           }
           soundEngine.playLaser();
         }
@@ -1742,11 +2346,15 @@ export class GameSimulation {
         t.lastShotTime = this.simTime;
         t.lastTargetX = target.x;
         t.lastTargetY = target.y;
+        t.shotCounter = (t.shotCounter ?? 0) + 1;
 
-        const shotDmg =
+        let shotDmg =
           stats.bossDamageMult > 1 && target.traits.includes('Boss')
             ? Math.round(stats.damage * stats.bossDamageMult)
             : stats.damage;
+        if (stats.flyerDamageMult > 1 && target.traits.includes('Flying')) {
+          shotDmg = Math.round(shotDmg * stats.flyerDamageMult);
+        }
 
         if (stats.isMelee) {
           this.damageEnemy(target, shotDmg, stats.damageType, stats.ignoreResistances, t);
@@ -1832,7 +2440,6 @@ export class GameSimulation {
             const aimX = t.x + Math.cos(t.angle + spreadAngle) * dist;
             const aimY = t.y + Math.sin(t.angle + spreadAngle) * dist;
 
-            // Instant laser / sniper tracer feel or fast projectile
             const isLaser = stats.damageType === 'Laser' || stats.damageType === 'Golden';
             if (isLaser && stats.splashRadius === 0) {
               this.damageEnemy(target, shotDmg, stats.damageType, stats.ignoreResistances, t);
@@ -1851,6 +2458,8 @@ export class GameSimulation {
               });
               soundEngine.playLaser();
             } else {
+              // Chrono-Sentinel 5-0 Time Fracture every 4th shot
+              const isFracture = t.defId === 'chrono_sentinel' && t.topLevel >= 5 && (t.shotCounter ?? 0) % 4 === 0;
               this.projectiles.push({
                 uid: nextUid('prj'),
                 fromX: t.x,
@@ -1860,14 +2469,14 @@ export class GameSimulation {
                 targetId: target.uid,
                 targetX: aimX,
                 targetY: aimY,
-                speed: stats.damageType === 'Explosive' ? 420 : 650,
-                damage: shotDmg,
+                speed: stats.damageType === 'Explosive' ? 420 : t.defId === 'thermal_mortar' ? 340 : 650,
+                damage: isFracture ? shotDmg * 2 : shotDmg,
                 damageType: stats.damageType,
                 splashRadius: stats.splashRadius,
                 ignoreResistances: stats.ignoreResistances,
                 ownerTowerUid: t.uid,
                 color: def.visualConfig.accentColor,
-                radius: stats.damageType === 'Explosive' ? 5 : 3.5,
+                radius: stats.damageType === 'Explosive' || t.defId === 'thermal_mortar' ? 5.5 : 3.5,
                 slowPct: stats.slowPct,
                 slowDuration: stats.slowDuration,
                 freezeDuration: stats.freezeDuration,
@@ -1878,11 +2487,18 @@ export class GameSimulation {
                 poisonDuration: stats.poisonDuration || 4.0,
                 resistanceStripPct: stats.resistanceStripPct,
                 bountyPerKill: stats.bountyPerKill,
+                antiHealDuration: stats.antiHealDuration,
+                flyerDamageMult: stats.flyerDamageMult,
+                slowsEnemyAttackPct: stats.slowsEnemyAttackPct,
+                microRewindChance: stats.microRewindChance,
+                pausesEnemyRegen: stats.pausesEnemyRegen,
+                parabolicSlagDuration: stats.parabolicSlagDuration,
+                shrapnelZoneDuration: stats.shrapnelZoneDuration,
               });
               if (stats.fireRate >= 8) {
                 soundEngine.playMinigun();
               } else {
-                soundEngine.playShoot(stats.damageType === 'Explosive');
+                soundEngine.playShoot(stats.damageType === 'Explosive' || t.defId === 'thermal_mortar');
               }
             }
           }
@@ -2331,7 +2947,30 @@ export class GameSimulation {
 
         u.isHoldingLine = Boolean(this.realm === 'frostpunk' && hasHoldBuff && targetInRange);
 
-        if (u.isHoldingLine && targetInRange) {
+        if (u.isCoalSled) {
+          if (u.waypointIndex < path.length) {
+            const wp = path[u.waypointIndex];
+            const dx = wp.x - u.x;
+            const dy = wp.y - u.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist <= u.speed * dt + 3) {
+              u.x = wp.x;
+              u.y = wp.y;
+              u.waypointIndex += 1;
+            } else {
+              u.x += (dx / dist) * u.speed * dt;
+              u.y += (dy / dist) * u.speed * dt;
+              u.angle = Math.atan2(dy, dx);
+            }
+          } else {
+            this.cash += 450;
+            this.overdriveRiskPct = Math.max(0.1, Number((this.overdriveRiskPct - 0.05).toFixed(2)));
+            this.addFloatingText(u.x, u.y - 24, `COAL DELIVERED +$450 (${Math.round(this.overdriveRiskPct * 100)}% RISK)`, '#FBBF24');
+            soundEngine.playCash();
+            this.units.splice(i, 1);
+            continue;
+          }
+        } else if (u.isHoldingLine && targetInRange) {
           u.angle = Math.atan2(targetInRange.y - u.y, targetInRange.x - u.x);
         } else {
           if (u.waypointIndex >= 0) {
@@ -2440,12 +3079,151 @@ export class GameSimulation {
         e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
       }
       if (e.revealedTimer > 0) e.revealedTimer = Math.max(0, e.revealedTimer - dt);
+      if (e.antiHealTimer && e.antiHealTimer > 0) e.antiHealTimer = Math.max(0, e.antiHealTimer - dt);
+      if (e.regenPausedTimer && e.regenPausedTimer > 0) e.regenPausedTimer = Math.max(0, e.regenPausedTimer - dt);
+      if (e.soulShackleTimer && e.soulShackleTimer > 0) e.soulShackleTimer = Math.max(0, e.soulShackleTimer - dt);
+      if (e.attackSlowTimer && e.attackSlowTimer > 0) {
+        e.attackSlowTimer -= dt;
+        if (e.attackSlowTimer <= 0) e.attackSlowPct = 0;
+      }
       if (e.slowTimer > 0) {
         e.slowTimer -= dt;
         if (e.slowTimer <= 0) e.slowPct = 0;
       }
       if (e.freezeTimer > 0) e.freezeTimer = Math.max(0, e.freezeTimer - dt);
       if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
+
+      // Enemy Regeneration (blocked by Fire/Anti-Heal/Chrono Entropy Lock)
+      const arch = EVENT_ENEMIES[e.archetypeId] ?? FROSTPUNK_ENEMIES[e.archetypeId] ?? ENEMY_ARCHETYPES[e.archetypeId];
+      if (
+        arch?.regenPerSec &&
+        arch.regenPerSec > 0 &&
+        (e.antiHealTimer ?? 0) <= 0 &&
+        (e.regenPausedTimer ?? 0) <= 0 &&
+        e.burnTimer <= 0 &&
+        e.hp < e.maxHp
+      ) {
+        e.hp = Math.min(e.maxHp, e.hp + arch.regenPerSec * dt);
+      }
+
+      // Event Boss & Elite Special Mechanics
+      if (e.archetypeId === 'steampunk_zeppelin') {
+        e.paratrooperDropCooldown = (e.paratrooperDropCooldown ?? 7) - dt;
+        if (e.paratrooperDropCooldown <= 0) {
+          e.paratrooperDropCooldown = 10;
+          const pt = this.findClosestTrackPoint(e.x, e.y);
+          this.spawnEnemy('clockwork_paratrooper', pt.pathIndex, {
+            x: pt.x,
+            y: pt.y,
+            waypointIndex: Math.min(this.map.paths[pt.pathIndex].length - 1, pt.waypointIndex + 1),
+            distanceTraveled: e.distanceTraveled,
+          });
+          this.spawnRing(pt.x, pt.y, 28, '#F59E0B');
+        }
+      } else if (e.archetypeId === 'boss_sky_kaiser') {
+        e.paratrooperDropCooldown = (e.paratrooperDropCooldown ?? 8) - dt;
+        if (e.paratrooperDropCooldown <= 0) {
+          e.paratrooperDropCooldown = 11;
+          this.spawnEnemy('iron_fighter_escort', e.pathIndex, {
+            x: e.x,
+            y: e.y,
+            waypointIndex: e.waypointIndex,
+            distanceTraveled: e.distanceTraveled,
+          });
+          this.addFloatingText(e.x, e.y - 30, 'ESCORT LAUNCHED!', '#F59E0B');
+        }
+      } else if (e.archetypeId === 'boss_general_fallout') {
+        e.teleportCooldown = (e.teleportCooldown ?? 11) - dt;
+        if (e.teleportCooldown <= 0 && !this.nuclearTarget && this.towers.length > 0) {
+          e.teleportCooldown = 16;
+          const topTower = [...this.towers]
+            .filter((t) => t.rebuildTimer <= 0)
+            .sort((a, b) => b.investedCash - a.investedCash)[0];
+          if (topTower) {
+            this.nuclearTarget = {
+              x: topTower.x,
+              y: topTower.y,
+              radius: 90,
+              countdown: 4.0,
+              maxCountdown: 4.0,
+              damage: this.eventDifficulty === 'nightmare' ? 580 : 380,
+            };
+            this.setBanner('WARNING: GENERAL FALLOUT TARGETING MINI-NUKE (4s)!', 4.0);
+            soundEngine.playAlert();
+          }
+        }
+      } else if (e.archetypeId === 'boss_hollow_warden') {
+        e.teleportCooldown = (e.teleportCooldown ?? 11) - dt;
+        if (e.teleportCooldown <= 0 && e.freezeTimer <= 0 && e.stunTimer <= 0) {
+          e.teleportCooldown = 13;
+          const path = this.map.paths[e.pathIndex];
+          if (e.waypointIndex < path.length) {
+            const wp = path[e.waypointIndex];
+            const dx = wp.x - e.x;
+            const dy = wp.y - e.y;
+            const d = Math.hypot(dx, dy) || 1;
+            const jump = Math.min(95, d);
+            e.x += (dx / d) * jump;
+            e.y += (dy / d) * jump;
+            e.distanceTraveled += jump;
+          }
+          for (const t of this.towers) {
+            if (Math.hypot(t.x - e.x, t.y - e.y) <= 210) {
+              t.dreadCurseTimer = Math.max(t.dreadCurseTimer ?? 0, 6.0);
+            }
+          }
+          this.spawnRing(e.x, e.y, 140, '#A855F7');
+          this.addFloatingText(e.x, e.y - 28, 'ECLIPSE BLINK & DREAD CURSE!', '#E879F9');
+        }
+      } else if (e.archetypeId === 'boss_permafrost_leviathan') {
+        e.teleportCooldown = (e.teleportCooldown ?? 10) - dt;
+        if (e.teleportCooldown <= 0) {
+          e.teleportCooldown = 13;
+          for (const t of this.towers) {
+            if (t.defId === 'steam_hub' && Math.hypot(t.x - e.x, t.y - e.y) <= 260) {
+              t.steamExtinguishTimer = 4.5;
+              this.addFloatingText(t.x, t.y - 22, 'STEAM HUB EXTINGUISHED!', '#38BDF8');
+            }
+          }
+          this.spawnEnemy('blizzard_golem', e.pathIndex, {
+            x: e.x,
+            y: e.y,
+            waypointIndex: e.waypointIndex,
+            distanceTraveled: e.distanceTraveled,
+          });
+        }
+      } else if (e.archetypeId === 'boss_chronos_apex') {
+        // 4s Time Rewind Channel at < 35% HP
+        if (!e.didTimeRewind && e.hp < e.maxHp * 0.35 && (e.rewindChannelTimer ?? 0) <= 0) {
+          e.rewindChannelTimer = 4.0;
+          this.setBanner('CHRONOS APEX CHANNELING TIME REWIND (STUN OR BURST NOW)!', 4.0);
+          soundEngine.playBossSiren();
+        }
+        if (e.rewindChannelTimer && e.rewindChannelTimer > 0) {
+          if (e.stunTimer > 0 || e.freezeTimer > 0) {
+            e.rewindChannelTimer = 0;
+            e.didTimeRewind = true;
+            this.addFloatingText(e.x, e.y - 34, 'REWIND INTERRUPTED!', '#22D3EE');
+          } else {
+            e.rewindChannelTimer -= dt;
+            if (e.rewindChannelTimer <= 0) {
+              e.didTimeRewind = true;
+              e.hp = Math.min(e.maxHp, e.hp + Math.round(e.maxHp * 0.2));
+              this.spawnRing(e.x, e.y, 180, '#FACC15');
+              this.addFloatingText(e.x, e.y - 34, '+20% TIME REWIND!', '#FACC15');
+            }
+          }
+        }
+        e.teleportCooldown = (e.teleportCooldown ?? 11) - dt;
+        if (e.teleportCooldown <= 0) {
+          e.teleportCooldown = 14;
+          const victim = this.towers.find((t) => t.rebuildTimer <= 0 && Math.hypot(t.x - e.x, t.y - e.y) <= 250);
+          if (victim) {
+            victim.timeBubbleTimer = 3.5;
+            this.addFloatingText(victim.x, victim.y - 24, 'TIME-BUBBLE!', '#22D3EE');
+          }
+        }
+      }
 
       // Burn & Poison DoT
       if (e.burnTimer > 0) {
@@ -2461,9 +3239,16 @@ export class GameSimulation {
         continue;
       }
 
-      // Movement
-      if (e.freezeTimer <= 0 && e.stunTimer <= 0) {
-        const effectiveSpeed = e.speed * (1 - Math.min(0.75, e.slowPct));
+      // Movement (including Paradox Protocol Time Haste / Time Slow anomaly fields)
+      if (e.freezeTimer <= 0 && e.stunTimer <= 0 && !(e.rewindChannelTimer && e.rewindChannelTimer > 0)) {
+        let timeFieldMult = 1.0;
+        for (const hz of this.hazardZones) {
+          if (Math.hypot(e.x - hz.x, e.y - hz.y) <= hz.radius + e.radius) {
+            if (hz.kind === 'time_haste') timeFieldMult = Math.max(timeFieldMult, 1.3);
+            else if (hz.kind === 'time_slow') timeFieldMult = Math.min(timeFieldMult, 0.62);
+          }
+        }
+        const effectiveSpeed = e.speed * (1 - Math.min(0.75, e.slowPct)) * timeFieldMult;
         const path = this.map.paths[e.pathIndex];
         if (e.waypointIndex < path.length) {
           const wp = path[e.waypointIndex];
@@ -2495,60 +3280,83 @@ export class GameSimulation {
         }
       }
 
-      // Enemy / Boss Attacks on Towers!
+      // Enemy / Boss Attacks on Towers! (Boss major strikes telegraph 2.5s–3.0s ground rings first)
       if (e.attackType !== 'none' && e.freezeTimer <= 0 && e.stunTimer <= 0) {
-        e.attackTimer -= dt;
+        const atkRateMult = 1 - Math.min(0.75, e.attackSlowPct ?? 0);
+        e.attackTimer -= dt * atkRateMult;
         if (e.attackTimer <= 0) {
           const targetTower = this.pickTowerForEnemyAttack(e);
           if (targetTower) {
             e.attackTimer = e.attackCooldown;
-            if (e.attackType === 'aoe' || e.attackType === 'stun') {
-              this.effects.push({
-                uid: nextUid('fx'),
-                type: 'shockwave',
+            if (e.traits.includes('Boss')) {
+              const telegraphDur = e.maxHp >= 45000 ? 3.0 : 2.5;
+              if (this.bossTelegraphs.length < 8) {
+                this.bossTelegraphs.push({
+                  uid: nextUid('btel'),
+                  x: targetTower.x,
+                  y: targetTower.y,
+                  radius: Math.max(70, e.attackSplash || 95),
+                  countdown: telegraphDur,
+                  maxCountdown: telegraphDur,
+                  damage: e.attackDamage,
+                  stunDuration: e.attackStun,
+                  burnDps: e.attackBurnDps,
+                  inflictChill: this.realm === 'frostpunk' ? 32 : 0,
+                  color: e.accentColor || '#F43F5E',
+                  label: e.name,
+                });
+                this.addFloatingText(e.x, e.y - 26, 'BOSS STRIKE INCOMING!', '#FB7185');
+                soundEngine.playAlert();
+              }
+            } else {
+              if (e.attackType === 'aoe' || e.attackType === 'stun') {
+                this.effects.push({
+                  uid: nextUid('fx'),
+                  type: 'shockwave',
+                  x: e.x,
+                  y: e.y,
+                  radius: Math.max(60, e.attackRange * 0.8),
+                  color: '#F59E0B',
+                  life: 0.45,
+                  maxLife: 0.45,
+                });
+              }
+              if (e.attackType === 'snipe') {
+                this.effects.push({
+                  uid: nextUid('fx'),
+                  type: 'beam',
+                  x: e.x,
+                  y: e.y,
+                  x2: targetTower.x,
+                  y2: targetTower.y,
+                  radius: 4,
+                  color: '#F43F5E',
+                  life: 0.2,
+                  maxLife: 0.2,
+                });
+              }
+              this.projectiles.push({
+                uid: nextUid('eprj'),
+                fromX: e.x,
+                fromY: e.y,
                 x: e.x,
                 y: e.y,
-                radius: Math.max(60, e.attackRange * 0.8),
-                color: e.traits.includes('Boss') ? '#F43F5E' : '#F59E0B',
-                life: 0.45,
-                maxLife: 0.45,
+                targetId: targetTower.uid,
+                targetIsTower: true,
+                targetX: targetTower.x,
+                targetY: targetTower.y,
+                speed: e.attackType === 'snipe' ? 540 : 320,
+                damage: e.attackDamage,
+                damageType: 'Explosive',
+                splashRadius: e.attackSplash,
+                ignoreResistances: true,
+                color: this.realm === 'frostpunk' ? '#38BDF8' : '#FB7185',
+                radius: 4.5,
+                enemyAttackStun: e.attackStun,
+                enemyAttackBurnDps: e.attackBurnDps,
+                inflictChill: this.realm === 'frostpunk' ? 18 : 0,
               });
             }
-            if (e.attackType === 'snipe') {
-              this.effects.push({
-                uid: nextUid('fx'),
-                type: 'beam',
-                x: e.x,
-                y: e.y,
-                x2: targetTower.x,
-                y2: targetTower.y,
-                radius: 4,
-                color: '#F43F5E',
-                life: 0.2,
-                maxLife: 0.2,
-              });
-            }
-            this.projectiles.push({
-              uid: nextUid('eprj'),
-              fromX: e.x,
-              fromY: e.y,
-              x: e.x,
-              y: e.y,
-              targetId: targetTower.uid,
-              targetIsTower: true,
-              targetX: targetTower.x,
-              targetY: targetTower.y,
-              speed: e.attackType === 'snipe' ? 540 : 320,
-              damage: e.attackDamage,
-              damageType: 'Explosive',
-              splashRadius: e.attackSplash,
-              ignoreResistances: true,
-              color: this.realm === 'frostpunk' ? '#38BDF8' : e.traits.includes('Boss') ? '#F43F5E' : '#FB7185',
-              radius: e.traits.includes('Boss') ? 7 : 4.5,
-              enemyAttackStun: e.attackStun,
-              enemyAttackBurnDps: e.attackBurnDps,
-              inflictChill: this.realm === 'frostpunk' ? (e.traits.includes('Boss') ? 38 : 20) : 0,
-            });
           } else {
             e.attackTimer = 0.5;
           }
@@ -2649,6 +3457,36 @@ export class GameSimulation {
 
   private resolveTowerProjectileHit(p: Projectile) {
     const owner = p.ownerTowerUid ? this.towers.find((t) => t.uid === p.ownerTowerUid) : undefined;
+    if (p.parabolicSlagDuration && p.parabolicSlagDuration > 0) {
+      this.hazardZones.push({
+        uid: nextUid('slag'),
+        kind: 'slag_puddle',
+        x: p.targetX,
+        y: p.targetY,
+        radius: Math.max(55, p.splashRadius || 68),
+        life: p.parabolicSlagDuration,
+        maxLife: p.parabolicSlagDuration,
+        damagePerSec: Math.max(45, p.burnDps ?? 55),
+        slowPct: 0.15,
+        resistanceStripPct: Math.max(0.2, p.resistanceStripPct ?? 0),
+        ownerTowerUid: owner?.uid ?? 'env',
+      });
+    }
+    if (p.shrapnelZoneDuration && p.shrapnelZoneDuration > 0) {
+      this.hazardZones.push({
+        uid: nextUid('shrap'),
+        kind: 'shrapnel_zone',
+        x: p.targetX,
+        y: p.targetY,
+        radius: Math.max(48, p.splashRadius || 52),
+        life: p.shrapnelZoneDuration,
+        maxLife: p.shrapnelZoneDuration,
+        damagePerSec: Math.max(55, p.damage * 0.45),
+        slowPct: 0.25,
+        resistanceStripPct: 0,
+        ownerTowerUid: owner?.uid ?? 'env',
+      });
+    }
     if (p.splashRadius > 0) {
       for (const e of this.enemies) {
         if (Math.hypot(e.x - p.targetX, e.y - p.targetY) <= p.splashRadius + e.radius) {
@@ -2789,6 +3627,25 @@ export class GameSimulation {
     if (stats.resistanceStripPct > 0) {
       e.resistanceStripPct = Math.max(e.resistanceStripPct, stats.resistanceStripPct);
     }
+    if (stats.antiHealDuration > 0) {
+      e.antiHealTimer = Math.max(e.antiHealTimer ?? 0, stats.antiHealDuration);
+    }
+    if (stats.slowsEnemyAttackPct > 0) {
+      e.attackSlowPct = Math.max(e.attackSlowPct ?? 0, stats.slowsEnemyAttackPct);
+      e.attackSlowTimer = Math.max(e.attackSlowTimer ?? 0, 3.0);
+    }
+    if (stats.pausesEnemyRegen) {
+      e.regenPausedTimer = Math.max(e.regenPausedTimer ?? 0, 4.0);
+    }
+    if (stats.microRewindChance > 0 && !e.traits.includes('Boss') && Math.random() < stats.microRewindChance) {
+      const snap = e.rewindHistory && e.rewindHistory.length >= 2 ? e.rewindHistory[Math.max(0, e.rewindHistory.length - 2)] : null;
+      if (snap) {
+        e.x = snap.x;
+        e.y = snap.y;
+        e.waypointIndex = snap.waypointIndex;
+        e.distanceTraveled = snap.distanceTraveled;
+      }
+    }
   }
 
   private applyProjectileDebuffs(e: ActiveEnemy, p: Projectile) {
@@ -2813,6 +3670,25 @@ export class GameSimulation {
     if (p.resistanceStripPct && p.resistanceStripPct > 0) {
       e.resistanceStripPct = Math.max(e.resistanceStripPct, p.resistanceStripPct);
     }
+    if (p.antiHealDuration && p.antiHealDuration > 0) {
+      e.antiHealTimer = Math.max(e.antiHealTimer ?? 0, p.antiHealDuration);
+    }
+    if (p.slowsEnemyAttackPct && p.slowsEnemyAttackPct > 0) {
+      e.attackSlowPct = Math.max(e.attackSlowPct ?? 0, p.slowsEnemyAttackPct);
+      e.attackSlowTimer = Math.max(e.attackSlowTimer ?? 0, 3.0);
+    }
+    if (p.pausesEnemyRegen) {
+      e.regenPausedTimer = Math.max(e.regenPausedTimer ?? 0, 4.0);
+    }
+    if (p.microRewindChance && p.microRewindChance > 0 && !e.traits.includes('Boss') && Math.random() < p.microRewindChance) {
+      const snap = e.rewindHistory && e.rewindHistory.length >= 2 ? e.rewindHistory[Math.max(0, e.rewindHistory.length - 2)] : null;
+      if (snap) {
+        e.x = snap.x;
+        e.y = snap.y;
+        e.waypointIndex = snap.waypointIndex;
+        e.distanceTraveled = snap.distanceTraveled;
+      }
+    }
   }
 
   private damageEnemy(
@@ -2826,10 +3702,13 @@ export class GameSimulation {
   ) {
     if (e.hp <= 0) return;
 
+    if (dmgType === 'Fire' || dmgType === 'Laser') {
+      e.antiHealTimer = Math.max(e.antiHealTimer ?? 0, 2.5);
+    }
+
     let mult = 1.0;
     if (!ignoreResistances && dmgType !== 'Golden') {
       const baseRes = e.resistances[dmgType] ?? 1.0;
-      // resistanceStripPct pulls baseRes closer to 1.0
       mult = baseRes + (1.0 - baseRes) * e.resistanceStripPct;
     }
 
@@ -2865,6 +3744,31 @@ export class GameSimulation {
         owner.kills += 1;
         if (bountyPerKill > 0) owner.cashGenerated += bountyPerKill;
       }
+
+      // Soul Harbinger harvests Souls from nearby deaths
+      for (const sh of this.towers) {
+        if (sh.defId === 'soul_harbinger' && sh.rebuildTimer <= 0) {
+          const shStats = this.getEffectiveTowerStats(sh);
+          if (Math.hypot(sh.x - e.x, sh.y - e.y) <= shStats.range + 45) {
+            const gain = e.traits.includes('Boss') ? 4 : 1;
+            sh.souls = Math.min(shStats.soulMaxCapacity, (sh.souls ?? 0) + gain);
+          }
+        }
+      }
+
+      // Spawn-on-death (e.g. Hollow Knight -> Stealth Spectral Echoes)
+      const arch = EVENT_ENEMIES[e.archetypeId] ?? FROSTPUNK_ENEMIES[e.archetypeId] ?? ENEMY_ARCHETYPES[e.archetypeId];
+      if (arch?.spawnsOnDeathId && arch.spawnsOnDeathCount) {
+        for (let k = 0; k < arch.spawnsOnDeathCount; k++) {
+          this.spawnEnemy(arch.spawnsOnDeathId, e.pathIndex, {
+            x: e.x + (k - 0.5) * 14,
+            y: e.y + (k % 2 === 0 ? -6 : 6),
+            waypointIndex: e.waypointIndex,
+            distanceTraveled: e.distanceTraveled,
+          });
+        }
+      }
+
       this.effects.push({
         uid: nextUid('fx'),
         type: 'ring',
@@ -2924,12 +3828,16 @@ export class GameSimulation {
     }
 
     const activeBoss = this.enemies.find((e) => e.traits.includes('Boss'));
+    const intermissionTimer =
+      this.phase === 'PREPARING' && this.wave > 0 ? Math.max(0, this.betweenWaveTimer) : null;
     const canSkipWave =
-      this.phase === 'PREPARING' ||
-      (this.phase === 'WAVE_ACTIVE' && (this.pendingSpawns.length === 0 || this.waveElapsed > 8));
+      (this.phase === 'PREPARING' && this.wave === 0) ||
+      (this.phase === 'WAVE_ACTIVE' &&
+        (this.mode.totalWaves <= 0 || this.wave < this.mode.totalWaves) &&
+        (this.pendingSpawns.length === 0 || this.waveElapsed > 8));
     const skipCountdown =
       this.phase === 'PREPARING'
-        ? this.autoSkip && this.wave > 0
+        ? this.wave > 0
           ? Math.max(0, Math.ceil(this.betweenWaveTimer))
           : 0
         : this.pendingSpawns.length === 0
@@ -2938,6 +3846,8 @@ export class GameSimulation {
 
     return {
       realm: this.realm,
+      eventId: this.eventId,
+      eventDifficulty: this.eventDifficulty,
       phase: this.phase,
       wave: this.wave,
       totalWaves: this.mode.totalWaves,
@@ -2953,16 +3863,34 @@ export class GameSimulation {
       soundEnabled: soundEngine.enabled,
       soundVolume: soundEngine.volume,
       skipCountdown,
+      intermissionTimer,
       canSkipWave,
       isStormWave: this.isStormWave,
       overdriveCooldown: this.overdriveCooldown,
       overdriveActiveTimer: this.overdriveActiveTimer,
       overdriveCost: this.overdriveCost,
+      overdriveRiskPct: this.overdriveRiskPct,
       chilledCount,
       frozenCount,
       lowMoraleCount,
+      coldStageTemp: this.eventId === 'event_great_whiteout' ? this.coldStageTemp : undefined,
+      coalSledActive: this.units.some((u) => u.isCoalSled),
+      isBloodEclipse: this.isBloodEclipse,
+      lanternPylons: this.lanternPylons.length > 0 ? this.lanternPylons.map((p) => ({ ...p })) : undefined,
+      activeEra: this.eventId === 'event_paradox_protocol' ? this.activeEra : undefined,
+      radiationCloudCount: this.hazardZones.filter((h) => h.kind === 'radiation_cloud').length,
+      nuclearTarget: this.nuclearTarget ? { ...this.nuclearTarget } : null,
+      bossTelegraphs: this.bossTelegraphs.map((bt) => ({ ...bt })),
       bossBar: activeBoss
-        ? { name: activeBoss.name, hp: Math.max(0, Math.ceil(activeBoss.hp)), maxHp: activeBoss.maxHp }
+        ? {
+            name: activeBoss.name,
+            hp: Math.max(0, Math.ceil(activeBoss.hp)),
+            maxHp: activeBoss.maxHp,
+            channelText:
+              activeBoss.rewindChannelTimer && activeBoss.rewindChannelTimer > 0
+                ? `TIME REWIND IN ${activeBoss.rewindChannelTimer.toFixed(1)}s!`
+                : undefined,
+          }
         : null,
       bannerMessage: this.bannerMessage,
       placedCounts,

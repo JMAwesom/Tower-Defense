@@ -9,7 +9,7 @@ export type TowerRole =
   | 'Anti-Air'
   | 'Decoy';
 
-export type TerrainType = 'Land' | 'Naval' | 'Cliff' | 'Air' | 'AirCliff' | 'LandCliff';
+export type TerrainType = 'Land' | 'Naval' | 'Cliff' | 'Air' | 'AirCliff' | 'LandCliff' | 'Railroad';
 
 export type DamageType =
   | 'Bullet'
@@ -50,7 +50,12 @@ export type AbilityEffectType =
   | 'hangar_deploy_vtol'
   | 'hangar_drop_pod'
   | 'hangar_dropship_platoon'
-  | 'hangar_dropship_ironclad';
+  | 'hangar_dropship_ironclad'
+  | 'purge_canister'
+  | 'barrage_lockdown'
+  | 'raise_fallen'
+  | 'solar_flare_shell'
+  | 'temporal_rewind';
 
 export interface AbilityDefinition {
   id: string;
@@ -158,6 +163,8 @@ export interface BuffAuraConfig {
   warmthImmunity?: boolean;
   moraleClearRate?: number; // extra seconds/sec cleared from Low Morale
   holdTheLineRadius?: number; // Captain passive radius for Hold the Line!
+  cooldownSpeedAuraPct?: number; // Chronosphere ally fire/reload & cooldown boost
+  cleanseDebuffs?: boolean; // Cleanses radiation/burn/poison/stun
 }
 
 export interface WeaponMode {
@@ -210,6 +217,16 @@ export interface TowerBaseStats {
   reloadCash?: number;
   autoRebuildTime?: number; // seconds (Sentry, XWM Turret)
   tauntPriority?: number; // Scarecrow decoy priority
+  antiHealDuration?: number;
+  debuffResistPct?: number;
+  flyerDamageMult?: number;
+  isSoulHarvester?: boolean;
+  soulMaxCapacity?: number;
+  slowsEnemyAttackPct?: number;
+  microRewindChance?: number;
+  pausesEnemyRegen?: boolean;
+  parabolicSlagDuration?: number;
+  shrapnelZoneDuration?: number;
   buffAura?: BuffAuraConfig;
   spawnsUnit?: UnitSpawnConfig;
   mineConfig?: MineConfig;
@@ -252,6 +269,15 @@ export interface UpgradeTier {
   beamRampMaxMult?: number;
   autoRebuildTime?: number;
   tauntPriorityAdd?: number;
+  antiHealDurationAdd?: number;
+  debuffResistPctAdd?: number;
+  flyerDamageMultAdd?: number;
+  soulMaxCapacityAdd?: number;
+  slowsEnemyAttackPctAdd?: number;
+  microRewindChanceAdd?: number;
+  pausesEnemyRegen?: boolean;
+  parabolicSlagDurationAdd?: number;
+  shrapnelZoneDurationAdd?: number;
   buffAuraOverride?: BuffAuraConfig;
   spawnsUnitOverride?: UnitSpawnConfig;
   mineConfigOverride?: MineConfig;
@@ -291,7 +317,12 @@ export type TowerSilhouette =
   | 'captain'
   | 'automaton_factory'
   | 'balloon'
-  | 'steam_hub';
+  | 'steam_hub'
+  | 'bio_purifier'
+  | 'quad_flak_walker'
+  | 'soul_harbinger'
+  | 'thermal_mortar'
+  | 'chrono_sentinel';
 
 export interface VisualConfig {
   silhouette: TowerSilhouette;
@@ -314,6 +345,8 @@ export interface TowerDefinition {
   placementLimit: number; // e.g., 4, 6, 8, 12, 99
   terrainType: TerrainType;
   isSinglePath?: boolean;
+  usableInFrostpunk?: boolean;
+  requiredEventId?: string;
   baseStats: TowerBaseStats;
   topPath: UpgradeTier[]; // 5 tiers
   bottomPath: UpgradeTier[]; // 5 tiers (empty if isSinglePath)
@@ -357,6 +390,16 @@ export interface ComputedTowerStats {
   reloadCash: number;
   autoRebuildTime: number;
   tauntPriority: number;
+  antiHealDuration: number;
+  debuffResistPct: number;
+  flyerDamageMult: number;
+  isSoulHarvester: boolean;
+  soulMaxCapacity: number;
+  slowsEnemyAttackPct: number;
+  microRewindChance: number;
+  pausesEnemyRegen: boolean;
+  parabolicSlagDuration: number;
+  shrapnelZoneDuration: number;
   buffAura?: BuffAuraConfig;
   spawnsUnit?: UnitSpawnConfig;
   baseSpawnInterval?: number;
@@ -419,6 +462,16 @@ export function computeTowerStats(
     reloadCash: b.reloadCash ?? 0,
     autoRebuildTime: b.autoRebuildTime ?? 0,
     tauntPriority: b.tauntPriority ?? 0,
+    antiHealDuration: b.antiHealDuration ?? 0,
+    debuffResistPct: b.debuffResistPct ?? 0,
+    flyerDamageMult: b.flyerDamageMult ?? 1,
+    isSoulHarvester: Boolean(b.isSoulHarvester),
+    soulMaxCapacity: b.soulMaxCapacity ?? 50,
+    slowsEnemyAttackPct: b.slowsEnemyAttackPct ?? 0,
+    microRewindChance: b.microRewindChance ?? 0,
+    pausesEnemyRegen: Boolean(b.pausesEnemyRegen),
+    parabolicSlagDuration: b.parabolicSlagDuration ?? 0,
+    shrapnelZoneDuration: b.shrapnelZoneDuration ?? 0,
     buffAura: b.buffAura ? { ...b.buffAura } : undefined,
     spawnsUnit: b.spawnsUnit ? { ...b.spawnsUnit } : undefined,
     baseSpawnInterval: b.spawnsUnit ? b.spawnsUnit.spawnInterval : undefined,
@@ -458,6 +511,15 @@ export function computeTowerStats(
     if (tier.bountyPerKillAdd) stats.bountyPerKill += tier.bountyPerKillAdd;
     if (tier.reloadCashAdd) stats.reloadCash += tier.reloadCashAdd;
     if (tier.tauntPriorityAdd) stats.tauntPriority += tier.tauntPriorityAdd;
+    if (tier.antiHealDurationAdd) stats.antiHealDuration += tier.antiHealDurationAdd;
+    if (tier.debuffResistPctAdd) stats.debuffResistPct = Math.min(0.95, stats.debuffResistPct + tier.debuffResistPctAdd);
+    if (tier.flyerDamageMultAdd) stats.flyerDamageMult += tier.flyerDamageMultAdd;
+    if (tier.soulMaxCapacityAdd) stats.soulMaxCapacity += tier.soulMaxCapacityAdd;
+    if (tier.slowsEnemyAttackPctAdd) stats.slowsEnemyAttackPct = Math.min(0.75, stats.slowsEnemyAttackPct + tier.slowsEnemyAttackPctAdd);
+    if (tier.microRewindChanceAdd) stats.microRewindChance = Math.min(0.6, stats.microRewindChance + tier.microRewindChanceAdd);
+    if (tier.pausesEnemyRegen) stats.pausesEnemyRegen = true;
+    if (tier.parabolicSlagDurationAdd) stats.parabolicSlagDuration += tier.parabolicSlagDurationAdd;
+    if (tier.shrapnelZoneDurationAdd) stats.shrapnelZoneDuration += tier.shrapnelZoneDurationAdd;
     if (tier.damageTypeOverride) stats.damageType = tier.damageTypeOverride;
     if (tier.stealthDetection) stats.stealthDetection = true;
     if (tier.airTargeting) stats.airTargeting = true;
