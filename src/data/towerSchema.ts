@@ -270,6 +270,7 @@ export interface TowerBaseStats {
   isMelee?: boolean;
   noFriendlyBuffs?: boolean;
   incomePerWave?: number;
+  waveInterestPct?: number; // Farm: % of banked cash paid as interest each wave
   bountyPerKill?: number;
   reloadCash?: number;
   autoRebuildTime?: number; // seconds (Sentry, XWM Turret)
@@ -326,6 +327,7 @@ export interface UpgradeTier {
   steamVentSlowAdd?: number;
   flareRevealRadiusAdd?: number;
   incomePerWaveAdd?: number;
+  waveInterestPctAdd?: number;
   bountyPerKillAdd?: number;
   reloadCashAdd?: number;
   damageTypeOverride?: DamageType;
@@ -485,6 +487,7 @@ export interface ComputedTowerStats {
   isMelee: boolean;
   noFriendlyBuffs: boolean;
   incomePerWave: number;
+  waveInterestPct: number;
   bountyPerKill: number;
   reloadCash: number;
   autoRebuildTime: number;
@@ -576,6 +579,7 @@ export function computeTowerStats(
     isMelee: Boolean(b.isMelee),
     noFriendlyBuffs: Boolean(b.noFriendlyBuffs),
     incomePerWave: b.incomePerWave ?? 0,
+    waveInterestPct: b.waveInterestPct ?? 0,
     bountyPerKill: b.bountyPerKill ?? 0,
     reloadCash: b.reloadCash ?? 0,
     autoRebuildTime: b.autoRebuildTime ?? 0,
@@ -632,6 +636,7 @@ export function computeTowerStats(
     }
     if (tier.flareRevealRadiusAdd) stats.flareRevealRadius += tier.flareRevealRadiusAdd;
     if (tier.incomePerWaveAdd) stats.incomePerWave += tier.incomePerWaveAdd;
+    if (tier.waveInterestPctAdd) stats.waveInterestPct += tier.waveInterestPctAdd;
     if (tier.bountyPerKillAdd) stats.bountyPerKill += tier.bountyPerKillAdd;
     if (tier.reloadCashAdd) stats.reloadCash += tier.reloadCashAdd;
     if (tier.tauntPriorityAdd) stats.tauntPriority += tier.tauntPriorityAdd;
