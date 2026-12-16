@@ -178,6 +178,9 @@ function buildR6Soldier(
   const legR = addPart(pivot, boxGeo(0.55, 0.95, 0.48), armorMat, 0, 0.48, 0.3);
   root.userData.leftLeg = legL;
   root.userData.rightLeg = legR;
+  // Dark boots ground the figure on its base; parented to the legs so they swing with them.
+  addPart(legL, boxGeo(0.6, 0.2, 0.52), gunMat, 0, -0.38, 0);
+  addPart(legR, boxGeo(0.6, 0.2, 0.52), gunMat, 0, -0.38, 0);
 
   const torsoPivot = new THREE.Group();
   torsoPivot.position.set(0, 0.96, 0);
@@ -195,6 +198,14 @@ function buildR6Soldier(
   addPart(torsoPivot, boxGeo(0.7, 0.72, 0.7), skinMat, 0, 1.42, 0);
   addPart(torsoPivot, boxGeo(0.82, 0.48, 0.82), vestMat, -0.02, 1.62, 0);
   addPart(torsoPivot, boxGeo(0.18, 0.22, 0.64), visorMat, 0.36, 1.46, 0);
+
+  // Helmet with a brim, so the soldier reads as a helmeted unit at a glance.
+  addPart(torsoPivot, boxGeo(0.86, 0.22, 0.9), armorMat, -0.02, 1.84, 0);
+  addPart(torsoPivot, boxGeo(0.5, 0.1, 0.92), armorMat, 0.26, 1.7, 0);
+
+  // Shoulder pads in the armour colour tie the arms to the torso.
+  addPart(torsoPivot, boxGeo(0.5, 0.26, 0.3), armorMat, 0, 1.2, -0.72);
+  addPart(torsoPivot, boxGeo(0.5, 0.26, 0.3), armorMat, 0, 1.2, 0.72);
 
   const weaponPivot = new THREE.Group();
   weaponPivot.position.set(0.15, 0.62, 0);
