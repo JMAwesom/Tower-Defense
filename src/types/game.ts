@@ -558,8 +558,18 @@ export interface MatchSecretTracker {
   navalAliveCount: number;
 }
 
+export interface SupplyCrate {
+  uid: string;
+  x: number;
+  y: number;
+  value: number; // cash paid on collection
+  life: number; // seconds left before it expires
+  ownerTowerUid: string;
+}
+
 export interface MatchHUDState {
   realm: GameRealm;
+  supplyCrates: { uid: string; value: number; life: number }[];
   eventId?: EventId;
   eventDifficulty?: EventDifficulty;
   phase: 'PREPARING' | 'WAVE_ACTIVE' | 'VICTORY' | 'DEFEAT';

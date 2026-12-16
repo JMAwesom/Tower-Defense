@@ -980,6 +980,25 @@ export const MatchView: React.FC<MatchViewProps> = ({
           </div>
         )}
 
+        {/* Farm supply crates: dropped from the sky each wave by top-path farms */}
+        {hud.supplyCrates.length > 0 && (
+          <div className="pointer-events-auto flex flex-col items-start gap-1.5">
+            {hud.supplyCrates.map((c) => (
+              <button
+                key={c.uid}
+                onClick={() => {
+                  sim.collectSupplyCrate(c.uid);
+                  setHud(sim.getHUDState());
+                }}
+                className="px-3 py-1.5 rounded border-2 border-emerald-400 bg-emerald-950/95 text-xs font-bold text-emerald-200 flex items-center gap-2 shadow-xl cursor-pointer hover:bg-emerald-900"
+              >
+                <span>SUPPLY CRATE +${c.value.toLocaleString()}</span>
+                <span className="font-mono tabular-nums text-emerald-400">{Math.ceil(c.life)}s</span>
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Targeted Ability Instruction Banner */}
         {targetingAbility && (
           <div className="pointer-events-auto px-4 py-1.5 rounded bg-sky-950 border-2 border-sky-400 text-xs font-bold text-sky-100 flex items-center gap-3 shadow-xl">
