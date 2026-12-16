@@ -886,7 +886,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
         {hud.bannerMessage && !hud.bossBar && !targetingAbility && (
           <div
             key={hud.bannerMessage}
-            className={`px-4 py-1.5 rounded border text-xs font-bold tracking-wide shadow-xl transition-all ${
+            className={`banner-enter px-4 py-1.5 rounded border text-xs font-bold tracking-wide shadow-xl transition-all ${
               hud.bannerMessage.includes('BOSS')
                 ? 'bg-rose-950/95 border-rose-400 text-rose-100 uppercase'
                 : 'bg-[#0D1521]/95 border-amber-500/60 text-amber-300'

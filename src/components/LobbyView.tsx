@@ -491,7 +491,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       {/* Main Content */}
       <main className="relative z-10 flex-1 max-w-[1400px] w-full mx-auto safe-px safe-pb px-4 lg:px-6 py-6">
         {activeTab === 'deploy' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="tab-enter grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             {/* Left 7 Cols: Standard Map Selector */}
             <section className="lg:col-span-7 space-y-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2 bg-[#0D1521]/85 px-4 py-2.5 rounded-lg border border-slate-800/80">
@@ -697,7 +697,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         )}
 
         {activeTab === 'events' && (
-          <div className="space-y-8">
+          <div className="tab-enter space-y-8">
             <div className="flex flex-wrap items-center justify-between gap-4 bg-[#0D1521]/92 px-5 py-4 rounded-lg border border-slate-800">
               <div>
                 <h2 className="font-display text-2xl font-bold tracking-wide text-slate-100 flex items-center gap-2">
@@ -845,7 +845,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         )}
 
         {(activeTab === 'loadout' || activeTab === 'armory') && (
-          <div className="space-y-6">
+          <div className="tab-enter space-y-6">
             {/* Roster Sub-Switcher inside Loadout & Armory */}
             <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0D1521]/92 px-4 py-2.5 rounded-lg border border-slate-800">
               <div className="flex items-center gap-1.5 p-1 rounded-md bg-[#121C2A] border border-slate-800">
