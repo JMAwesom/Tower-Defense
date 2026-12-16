@@ -218,6 +218,8 @@ export interface PlacedTower {
   beamRampTime: number;
   artilleryZone?: { x: number; y: number } | null; // Artillery manual reticle; holds fire until set
   artilleryMode?: 'manual' | 'first' | 'strongest' | 'dense'; // auto modes unlock at 5-2 / 2-5
+  pursuitTargetUid?: string | null; // Aviator: enemy currently being pursued
+  pursuitClock?: number; // Aviator: time spent in the current pursuit
   selectedWeaponModeIndex: number;
   reloadShotCounter: number;
   abilityCooldowns: Record<string, number>;

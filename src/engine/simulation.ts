@@ -2717,8 +2717,11 @@ export class GameSimulation {
         continue;
       }
 
-      // Air Patrol subtle hover/orbit
-      if (def.terrainType === 'Air') {
+      // Aviator flies a figure-8, or pursues an enemy in range with out-in-out passes.
+      if (def.id === 'aviator') {
+        this.flyAviator(t, dt);
+      } else if (def.terrainType === 'Air') {
+        // Air Patrol subtle hover/orbit
         const orbitRadius = def.id === 'aviator' ? 42 : def.id === 'scout_balloon' ? 5 : 12;
         const speed = def.id === 'aviator' ? 1.6 : def.id === 'scout_balloon' ? 0.45 : 0.9;
         t.patrolAngle += speed * dt;
@@ -3251,6 +3254,46 @@ export class GameSimulation {
     }
     // 'first': the enemy furthest along its route
     return candidates.reduce((a, b) => (b.distanceTraveled > a.distanceTraveled ? b : a));
+  }
+
+  /** Aviator movement: figure-8 patrol, or an out-in-out pursuit of the nearest enemy in range. */
+  private flyAviator(t: PlacedTower, dt: number) {
+    const range = computeTowerStats(getTowerById(t.defId)!, t.topLevel, t.bottomLevel).range;
+    const current = t.pursuitTargetUid ? this.enemies.find((e) => e.uid === t.pursuitTargetUid) : undefined;
+    let target: ActiveEnemy | undefined =
+      current && current.hp > 0 && Math.hypot(current.x - t.x, current.y - t.y) <= range * 1.2 ? current : undefined;
+    if (!target) {
+      let bestD = range;
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        const d = Math.hypot(e.x - t.x, e.y - t.y);
+        if (d <= bestD) { bestD = d; target = e; }
+      }
+    }
+    if (target) {
+      t.pursuitTargetUid = target.uid;
+      t.pursuitClock = (t.pursuitClock ?? 0) + dt;
+      const ph = t.pursuitClock * 1.4; // one out-in-out cycle every ~4.5s
+      const dx = t.x - target.x;
+      const dy = t.y - target.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const ux = dx / d;
+      const uy = dy / d;
+      const radial = 110 + 70 * Math.sin(ph); // 40px (in) to 180px (out)
+      const lateral = 45 * Math.sin(ph * 2); // S-curve across the target
+      const px = target.x + ux * radial - uy * lateral;
+      const py = target.y + uy * radial + ux * lateral;
+      const ease = Math.min(1, dt * 3);
+      t.x += (px - t.x) * ease;
+      t.y += (py - t.y) * ease;
+    } else {
+      t.pursuitTargetUid = null;
+      t.pursuitClock = 0;
+      t.patrolAngle += 1.6 * dt;
+      const th = t.patrolAngle;
+      t.x = t.orbitCenterX + 70 * Math.sin(th);
+      t.y = t.orbitCenterY + 40 * Math.sin(th) * Math.cos(th);
+    }
   }
 
   private pickTargetForTower(tower: PlacedTower, stats: ComputedTowerStats): ActiveEnemy | null {
