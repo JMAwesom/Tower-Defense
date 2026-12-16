@@ -1,0 +1,6 @@
+{
+  "name": "GDA Tactical: TDX Strategy",
+  "description": "Tower Defense X inspired military-sci-fi strategy game featuring 68 unique towers, dual-path 5-tier upgrades, tower health & boss combat, terrain zones, spawner units, and 6 gamemodes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

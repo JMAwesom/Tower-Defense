@@ -1,0 +1,511 @@
+export type TowerCategory = 'Gold' | 'Crystal' | 'Event' | 'Custom' | 'Frostpunk';
+
+export type TowerRole =
+  | 'DPS'
+  | 'Support'
+  | 'Economy'
+  | 'Spawner'
+  | 'Stall'
+  | 'Anti-Air'
+  | 'Decoy';
+
+export type TerrainType = 'Land' | 'Naval' | 'Cliff' | 'Air' | 'AirCliff' | 'LandCliff';
+
+export type DamageType =
+  | 'Bullet'
+  | 'Explosive'
+  | 'Laser'
+  | 'Fire'
+  | 'Ice'
+  | 'Melee'
+  | 'Golden';
+
+export type TargetMode = 'First' | 'Last' | 'Strongest' | 'Weakest' | 'Closest' | 'Random';
+
+export type AbilityEffectType =
+  | 'rage_buff'
+  | 'encore_buff'
+  | 'call_to_arms'
+  | 'uber_shield'
+  | 'airstrike'
+  | 'barrage'
+  | 'cloak'
+  | 'slam_stun'
+  | 'toxic_blast'
+  | 'overcharge'
+  | 'freeze_nova'
+  | 'bfg_blast'
+  | 'hotdog_heal'
+  | 'void_rift'
+  | 'spotter_reveal'
+  | 'troll_chaos'
+  | 'spawn_surge'
+  | 'boiler_overpressure'
+  | 'furnace_broadside'
+  | 'emergency_shift'
+  | 'assign_chief_engineer'
+  | 'signal_flare'
+  | 'hangar_circle_patrol'
+  | 'hangar_debuff_zone'
+  | 'hangar_deploy_vtol'
+  | 'hangar_drop_pod'
+  | 'hangar_dropship_platoon'
+  | 'hangar_dropship_ironclad';
+
+export interface AbilityDefinition {
+  id: string;
+  name: string;
+  description: string;
+  cooldown: number; // seconds
+  duration: number; // seconds (0 for instant)
+  effectType: AbilityEffectType;
+  power: number; // multiplier, damage, or heal amount depending on effectType
+  radius?: number;
+  cashCost?: number;
+  requiresTarget?: boolean;
+  targetModeToggle?: boolean;
+}
+
+export interface DropshipPayloadItem {
+  unitName: string;
+  count: number;
+  hp: number;
+  speed: number;
+  damage: number;
+  fireRate: number;
+  range: number;
+  splashRadius?: number;
+  damageType: DamageType;
+  stealthDetection?: boolean;
+  airTargeting?: boolean;
+  ignoreResistances?: boolean;
+  stunDuration?: number;
+  isMech?: boolean;
+  isFlying?: boolean;
+  repairPerSec?: number;
+  immuneToStun?: boolean;
+  color: string;
+  size: number;
+}
+
+export interface UnitSpawnConfig {
+  unitName: string;
+  hp: number;
+  speed: number; // pixels per sec along track
+  damage: number;
+  fireRate: number; // shots/sec while advancing (0 = pure rammer)
+  range: number;
+  splashRadius?: number;
+  damageType: DamageType;
+  stealthDetection?: boolean;
+  airTargeting?: boolean;
+  ignoreResistances?: boolean;
+  spawnInterval: number; // seconds
+  maxActiveUnits: number;
+  isFlying?: boolean;
+  isTrain?: boolean;
+  isMech?: boolean;
+  isDropship?: boolean;
+  isAutomaton?: boolean;
+  isFourLegged?: boolean;
+  isSawblade?: boolean;
+  isEngineer?: boolean;
+  isLoyalGuard?: boolean;
+  unitRole?:
+    | 'fighter'
+    | 'bomber'
+    | 'awacs'
+    | 'vtol'
+    | 'dropship'
+    | 'trooper'
+    | 'rail_guardian'
+    | 'riot_shield'
+    | 'repair_drone'
+    | 'ironclad';
+  dropshipPayload?: DropshipPayloadItem[];
+  resistanceStripPct?: number;
+  warmthRadius?: number;
+  explodeOnDeathDamage?: number;
+  explodeOnDeathRadius?: number;
+  repairPerSec?: number;
+  revealsStealth?: boolean;
+  burnDps?: number;
+  stunDuration?: number;
+  immuneToFreeze?: boolean;
+  immuneToStun?: boolean;
+  color: string;
+  size: number;
+}
+
+export interface MineConfig {
+  damage: number;
+  splashRadius: number;
+  spawnInterval: number;
+  maxMines: number;
+  stunDuration?: number;
+  damageType: DamageType;
+  ignoreResistances?: boolean;
+}
+
+export interface BuffAuraConfig {
+  rangeBonusPct?: number; // e.g. 0.15 = +15%
+  fireRateBonusPct?: number; // e.g. 0.25 = +25%
+  damageBonusPct?: number;
+  discountPct?: number; // e.g. 0.10 = 10% upgrade discount
+  healPerSec?: number;
+  shieldAmount?: number; // max shield HP granted to nearby towers
+  grantsStealthDetection?: boolean;
+  warmthImmunity?: boolean;
+  moraleClearRate?: number; // extra seconds/sec cleared from Low Morale
+  holdTheLineRadius?: number; // Captain passive radius for Hold the Line!
+}
+
+export interface WeaponMode {
+  id: string;
+  name: string;
+  damage: number;
+  fireRate: number;
+  range: number;
+  splashRadius?: number;
+  damageType: DamageType;
+  airTargeting: boolean;
+  stealthDetection: boolean;
+  ignoreResistances?: boolean;
+  burstCount?: number;
+}
+
+export interface TowerBaseStats {
+  damage: number;
+  fireRate: number; // attacks per second (0 for pure farm/spawner/support)
+  range: number; // pixels in 1200x720 tactical arena
+  maxHp: number;
+  damageType: DamageType;
+  splashRadius?: number;
+  stealthDetection?: boolean;
+  airTargeting?: boolean;
+  ignoreResistances?: boolean;
+  burstCount?: number;
+  pierceCount?: number;
+  slowPct?: number; // 0 to 0.75
+  slowDuration?: number;
+  freezeDuration?: number;
+  stunDuration?: number;
+  burnDps?: number;
+  burnDuration?: number;
+  poisonDps?: number;
+  poisonDuration?: number;
+  resistanceStripPct?: number; // strips enemy damage resistances
+  bossDamageMult?: number;
+  warmthRadius?: number;
+  steamVentDps?: number;
+  steamVentSlowPct?: number;
+  flareRevealRadius?: number;
+  beamRampMaxMult?: number; // e.g. 4.0 for Refractor/Phaser
+  isContinuousBeam?: boolean;
+  isLightningArc?: boolean;
+  isMelee?: boolean;
+  noFriendlyBuffs?: boolean;
+  incomePerWave?: number;
+  bountyPerKill?: number;
+  reloadCash?: number;
+  autoRebuildTime?: number; // seconds (Sentry, XWM Turret)
+  tauntPriority?: number; // Scarecrow decoy priority
+  buffAura?: BuffAuraConfig;
+  spawnsUnit?: UnitSpawnConfig;
+  mineConfig?: MineConfig;
+  weaponModes?: WeaponMode[];
+}
+
+export interface UpgradeTier {
+  level: 1 | 2 | 3 | 4 | 5;
+  name: string;
+  cost: number;
+  description: string;
+  damageAdd?: number;
+  fireRateAdd?: number;
+  rangeAdd?: number;
+  maxHpAdd?: number;
+  splashRadiusAdd?: number;
+  burstCountAdd?: number;
+  pierceCountAdd?: number;
+  slowPctAdd?: number;
+  slowDurationAdd?: number;
+  freezeDurationAdd?: number;
+  stunDurationAdd?: number;
+  burnDpsAdd?: number;
+  poisonDpsAdd?: number;
+  resistanceStripAdd?: number;
+  bossDamageMultAdd?: number;
+  warmthRadiusAdd?: number;
+  steamVentDpsAdd?: number;
+  steamVentSlowAdd?: number;
+  flareRevealRadiusAdd?: number;
+  incomePerWaveAdd?: number;
+  bountyPerKillAdd?: number;
+  reloadCashAdd?: number;
+  damageTypeOverride?: DamageType;
+  stealthDetection?: boolean;
+  airTargeting?: boolean;
+  ignoreResistances?: boolean;
+  isContinuousBeam?: boolean;
+  isLightningArc?: boolean;
+  beamRampMaxMult?: number;
+  autoRebuildTime?: number;
+  tauntPriorityAdd?: number;
+  buffAuraOverride?: BuffAuraConfig;
+  spawnsUnitOverride?: UnitSpawnConfig;
+  mineConfigOverride?: MineConfig;
+  weaponModesOverride?: WeaponMode[];
+  grantsAbility?: AbilityDefinition;
+}
+
+export type TowerSilhouette =
+  | 'soldier'
+  | 'heavy'
+  | 'sniper'
+  | 'turret'
+  | 'dual_turret'
+  | 'launcher'
+  | 'artillery'
+  | 'boat'
+  | 'warship'
+  | 'helicopter'
+  | 'drone'
+  | 'plane'
+  | 'factory'
+  | 'hangar'
+  | 'farm'
+  | 'oil_rig'
+  | 'support_dj'
+  | 'medic'
+  | 'shield'
+  | 'prism'
+  | 'stand'
+  | 'decoy'
+  | 'mine_layer'
+  | 'slammer'
+  | 'climber'
+  | 'rifler'
+  | 'camp'
+  | 'dreadnought'
+  | 'captain'
+  | 'automaton_factory'
+  | 'balloon'
+  | 'steam_hub';
+
+export interface VisualConfig {
+  silhouette: TowerSilhouette;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  barrelCount?: number;
+  footprintRadius: number; // collision radius in px (18-34)
+}
+
+export interface TowerDefinition {
+  id: string;
+  name: string;
+  category: TowerCategory;
+  role: TowerRole;
+  description: string;
+  unlockCost: number;
+  unlockCurrency: 'Gold' | 'Crystals' | 'Event';
+  placementCost: number;
+  placementLimit: number; // e.g., 4, 6, 8, 12, 99
+  terrainType: TerrainType;
+  isSinglePath?: boolean;
+  baseStats: TowerBaseStats;
+  topPath: UpgradeTier[]; // 5 tiers
+  bottomPath: UpgradeTier[]; // 5 tiers (empty if isSinglePath)
+  abilities?: AbilityDefinition[];
+  visualConfig: VisualConfig;
+}
+
+export interface ComputedTowerStats {
+  damage: number;
+  fireRate: number;
+  range: number;
+  maxHp: number;
+  damageType: DamageType;
+  splashRadius: number;
+  stealthDetection: boolean;
+  airTargeting: boolean;
+  ignoreResistances: boolean;
+  burstCount: number;
+  pierceCount: number;
+  slowPct: number;
+  slowDuration: number;
+  freezeDuration: number;
+  stunDuration: number;
+  burnDps: number;
+  burnDuration: number;
+  poisonDps: number;
+  poisonDuration: number;
+  resistanceStripPct: number;
+  bossDamageMult: number;
+  warmthRadius: number;
+  steamVentDps: number;
+  steamVentSlowPct: number;
+  flareRevealRadius: number;
+  beamRampMaxMult: number;
+  isContinuousBeam: boolean;
+  isLightningArc: boolean;
+  isMelee: boolean;
+  noFriendlyBuffs: boolean;
+  incomePerWave: number;
+  bountyPerKill: number;
+  reloadCash: number;
+  autoRebuildTime: number;
+  tauntPriority: number;
+  buffAura?: BuffAuraConfig;
+  spawnsUnit?: UnitSpawnConfig;
+  baseSpawnInterval?: number;
+  spawnCooldownReductionPct?: number;
+  mineConfig?: MineConfig;
+  weaponModes?: WeaponMode[];
+  abilities: AbilityDefinition[];
+}
+
+export function isTocTopPathConversion(
+  defId: string,
+  topLevel: number,
+  bottomLevel: number
+): boolean {
+  return (
+    defId === 'tactical_ops_center' &&
+    (topLevel >= 3 || (topLevel > bottomLevel && bottomLevel <= 2))
+  );
+}
+
+export function computeTowerStats(
+  def: TowerDefinition,
+  topLevel: number,
+  bottomLevel: number
+): ComputedTowerStats {
+  const b = def.baseStats;
+  const stats: ComputedTowerStats = {
+    damage: b.damage,
+    fireRate: b.fireRate,
+    range: b.range,
+    maxHp: b.maxHp,
+    damageType: b.damageType,
+    splashRadius: b.splashRadius ?? 0,
+    stealthDetection: Boolean(b.stealthDetection),
+    airTargeting: Boolean(b.airTargeting),
+    ignoreResistances: Boolean(b.ignoreResistances),
+    burstCount: b.burstCount ?? 1,
+    pierceCount: b.pierceCount ?? 1,
+    slowPct: b.slowPct ?? 0,
+    slowDuration: b.slowDuration ?? 0,
+    freezeDuration: b.freezeDuration ?? 0,
+    stunDuration: b.stunDuration ?? 0,
+    burnDps: b.burnDps ?? 0,
+    burnDuration: b.burnDuration ?? 0,
+    poisonDps: b.poisonDps ?? 0,
+    poisonDuration: b.poisonDuration ?? 0,
+    resistanceStripPct: b.resistanceStripPct ?? 0,
+    bossDamageMult: b.bossDamageMult ?? 1,
+    warmthRadius: b.warmthRadius ?? 0,
+    steamVentDps: b.steamVentDps ?? 0,
+    steamVentSlowPct: b.steamVentSlowPct ?? 0,
+    flareRevealRadius: b.flareRevealRadius ?? 0,
+    beamRampMaxMult: b.beamRampMaxMult ?? 1,
+    isContinuousBeam: Boolean(b.isContinuousBeam),
+    isLightningArc: Boolean(b.isLightningArc),
+    isMelee: Boolean(b.isMelee),
+    noFriendlyBuffs: Boolean(b.noFriendlyBuffs),
+    incomePerWave: b.incomePerWave ?? 0,
+    bountyPerKill: b.bountyPerKill ?? 0,
+    reloadCash: b.reloadCash ?? 0,
+    autoRebuildTime: b.autoRebuildTime ?? 0,
+    tauntPriority: b.tauntPriority ?? 0,
+    buffAura: b.buffAura ? { ...b.buffAura } : undefined,
+    spawnsUnit: b.spawnsUnit ? { ...b.spawnsUnit } : undefined,
+    baseSpawnInterval: b.spawnsUnit ? b.spawnsUnit.spawnInterval : undefined,
+    spawnCooldownReductionPct: 0,
+    mineConfig: b.mineConfig ? { ...b.mineConfig } : undefined,
+    weaponModes: b.weaponModes ? b.weaponModes.map((m) => ({ ...m })) : undefined,
+    abilities: def.abilities ? [...def.abilities] : [],
+  };
+
+  const tocTopConverted = isTocTopPathConversion(def.id, topLevel, bottomLevel);
+
+  const applyTier = (tier: UpgradeTier, suppressSpawnOverride = false) => {
+    if (tier.damageAdd) stats.damage += tier.damageAdd;
+    if (tier.fireRateAdd) stats.fireRate += tier.fireRateAdd;
+    if (tier.rangeAdd) stats.range += tier.rangeAdd;
+    if (tier.maxHpAdd) stats.maxHp += tier.maxHpAdd;
+    if (tier.splashRadiusAdd) stats.splashRadius += tier.splashRadiusAdd;
+    if (tier.burstCountAdd) stats.burstCount += tier.burstCountAdd;
+    if (tier.pierceCountAdd) stats.pierceCount += tier.pierceCountAdd;
+    if (tier.slowPctAdd) stats.slowPct = Math.min(0.85, stats.slowPct + tier.slowPctAdd);
+    if (tier.slowDurationAdd) stats.slowDuration += tier.slowDurationAdd;
+    if (tier.freezeDurationAdd) stats.freezeDuration += tier.freezeDurationAdd;
+    if (tier.stunDurationAdd) stats.stunDuration += tier.stunDurationAdd;
+    if (tier.burnDpsAdd) stats.burnDps += tier.burnDpsAdd;
+    if (tier.poisonDpsAdd) stats.poisonDps += tier.poisonDpsAdd;
+    if (tier.resistanceStripAdd) {
+      stats.resistanceStripPct = Math.min(0.8, stats.resistanceStripPct + tier.resistanceStripAdd);
+    }
+    if (tier.bossDamageMultAdd) stats.bossDamageMult += tier.bossDamageMultAdd;
+    if (tier.warmthRadiusAdd) stats.warmthRadius += tier.warmthRadiusAdd;
+    if (tier.steamVentDpsAdd) stats.steamVentDps += tier.steamVentDpsAdd;
+    if (tier.steamVentSlowAdd) {
+      stats.steamVentSlowPct = Math.min(0.7, stats.steamVentSlowPct + tier.steamVentSlowAdd);
+    }
+    if (tier.flareRevealRadiusAdd) stats.flareRevealRadius += tier.flareRevealRadiusAdd;
+    if (tier.incomePerWaveAdd) stats.incomePerWave += tier.incomePerWaveAdd;
+    if (tier.bountyPerKillAdd) stats.bountyPerKill += tier.bountyPerKillAdd;
+    if (tier.reloadCashAdd) stats.reloadCash += tier.reloadCashAdd;
+    if (tier.tauntPriorityAdd) stats.tauntPriority += tier.tauntPriorityAdd;
+    if (tier.damageTypeOverride) stats.damageType = tier.damageTypeOverride;
+    if (tier.stealthDetection) stats.stealthDetection = true;
+    if (tier.airTargeting) stats.airTargeting = true;
+    if (tier.ignoreResistances) stats.ignoreResistances = true;
+    if (tier.isContinuousBeam) stats.isContinuousBeam = true;
+    if (tier.isLightningArc) stats.isLightningArc = true;
+    if (tier.beamRampMaxMult) stats.beamRampMaxMult = Math.max(stats.beamRampMaxMult, tier.beamRampMaxMult);
+    if (tier.autoRebuildTime) stats.autoRebuildTime = tier.autoRebuildTime;
+    if (tier.buffAuraOverride) {
+      stats.buffAura = { ...(stats.buffAura ?? {}), ...tier.buffAuraOverride };
+    }
+    if (!suppressSpawnOverride && tier.spawnsUnitOverride) {
+      stats.spawnsUnit = { ...tier.spawnsUnitOverride };
+      stats.baseSpawnInterval = tier.spawnsUnitOverride.spawnInterval;
+    }
+    if (tier.mineConfigOverride) {
+      stats.mineConfig = { ...tier.mineConfigOverride };
+    }
+    if (tier.weaponModesOverride) {
+      stats.weaponModes = tier.weaponModesOverride.map((m) => ({ ...m }));
+    }
+    if (tier.grantsAbility && !stats.abilities.some((a) => a.id === tier.grantsAbility!.id)) {
+      stats.abilities.push(tier.grantsAbility);
+    }
+  };
+
+  for (let i = 0; i < Math.min(topLevel, def.topPath.length); i++) {
+    applyTier(def.topPath[i], false);
+  }
+  if (!def.isSinglePath) {
+    for (let i = 0; i < Math.min(bottomLevel, def.bottomPath.length); i++) {
+      // If TOC is on Top Path, suppress Exosuit spawns from Bottom Path
+      applyTier(def.bottomPath[i], tocTopConverted);
+    }
+  }
+
+  if (tocTopConverted && stats.spawnsUnit) {
+    const baseInterval = stats.baseSpawnInterval ?? stats.spawnsUnit.spawnInterval;
+    let reduction = 0;
+    if (bottomLevel === 1) reduction = 0.15;
+    else if (bottomLevel >= 2) reduction = 0.35;
+    stats.spawnCooldownReductionPct = reduction;
+    stats.baseSpawnInterval = baseInterval;
+    stats.spawnsUnit = {
+      ...stats.spawnsUnit,
+      spawnInterval: Number((baseInterval * (1 - reduction)).toFixed(2)),
+    };
+  }
+
+  return stats;
+}

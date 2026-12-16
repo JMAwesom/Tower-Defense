@@ -1,0 +1,2137 @@
+import React, { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { getTowerById } from '../data/towers';
+import { AbilityDefinition } from '../data/towerSchema';
+import { GameSimulation } from '../engine/simulation';
+import { checkTowerPlacement } from '../engine/terrain';
+import { GraphicsQuality, MatchHUDState } from '../types/game';
+import {
+  AIR_BASE_HEIGHT,
+  getGroundY,
+  getStdMat,
+  simToWorldX,
+  simToWorldZ,
+  WORLD_SCALE,
+  worldToSimX,
+  worldToSimY,
+} from './coords';
+import { buildEnemyMesh3D, buildTowerMesh3D, buildUnitMesh3D } from './models3d';
+import { TacticalCameraController } from './TacticalCameraController';
+import { buildTerrain3D } from './terrain3d';
+
+export interface TargetedAbilityRequest {
+  towerUid?: string;
+  towerDefId: string;
+  ability: AbilityDefinition;
+}
+
+interface Battlefield3DProps {
+  sim: GameSimulation;
+  placingTowerId: string | null;
+  selectedTowerUid: string | null;
+  targetingAbility?: TargetedAbilityRequest | null;
+  graphicsQuality?: GraphicsQuality;
+  touchConfirmPlacement?: boolean;
+  onRegisterCameraControls?: (api: {
+    rotateBy: (rad: number) => void;
+    zoomBy: (factor: number) => void;
+  }) => void;
+  onSelectTower: (uid: string | null) => void;
+  onPlaceTower: (simX: number, simY: number, shiftKey: boolean) => void;
+  onExecuteTargetedAbility?: (simX: number, simY: number) => void;
+  onCancelAction: () => void;
+  onHudUpdate: (hud: MatchHUDState) => void;
+  onMatchEndCheck: (hud: MatchHUDState) => void;
+}
+
+interface ProjectedBar {
+  uid: string;
+  x: number;
+  y: number;
+  pct: number;
+  shieldPct?: number;
+  color: string;
+  width: number;
+  label?: string;
+  statusTag?: string;
+  statusColor?: string;
+}
+
+interface ProjectedFloatText {
+  uid: string;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  opacity: number;
+}
+
+interface TowerEntry {
+  mesh: THREE.Group;
+  key: string;
+  shadow?: THREE.Mesh;
+  iceShell?: THREE.Mesh;
+  lastShotTime: number;
+  muzzleTimer: number;
+  recoilVal: number;
+  barrelSpinSpeed: number;
+  leapTimer: number;
+  pickFlip: number;
+  steamPuffTimer: number;
+}
+
+interface UnitEntry {
+  mesh: THREE.Group;
+  shadow?: THREE.Mesh;
+  walkPhase: number;
+  prevAngle: number;
+  lastShotTime: number;
+  muzzleTimer: number;
+  kneelBlend: number;
+  steamPuffTimer: number;
+}
+
+interface EnemyEntry {
+  mesh: THREE.Group;
+  shadow?: THREE.Mesh;
+  walkPhase: number;
+  isFlashing: boolean;
+}
+
+interface EffectEntry {
+  obj: THREE.Object3D;
+  kind: string;
+  maxLife: number;
+  radius: number;
+  velocities?: THREE.Vector3[];
+}
+
+interface HazardEntry {
+  grp: THREE.Group;
+  outerRing: THREE.Mesh;
+  innerDisc: THREE.Mesh;
+  bubbles: THREE.Mesh[];
+  kind: 'patrol_circle' | 'debuff_zone';
+}
+
+interface TinyParticle {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  life: number;
+  maxLife: number;
+  gravity: number;
+}
+
+// Pre-allocated scratch vectors (zero per-frame JS GC allocations)
+const _projVec = new THREE.Vector3();
+const _vStart = new THREE.Vector3();
+const _vEnd = new THREE.Vector3();
+const _vMid = new THREE.Vector3();
+const _vDir = new THREE.Vector3();
+const _vUp = new THREE.Vector3(0, 1, 0);
+const _quat = new THREE.Quaternion();
+
+function detectSoftwareWebGL(): boolean {
+  try {
+    const testCanvas = document.createElement('canvas');
+    const gl = testCanvas.getContext('webgl2') || testCanvas.getContext('webgl');
+    if (!gl) return true;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (!dbg) return false;
+    const rendererStr = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(rendererStr);
+  } catch {
+    return false;
+  }
+}
+
+export const Battlefield3D: React.FC<Battlefield3DProps> = ({
+  sim,
+  placingTowerId,
+  selectedTowerUid,
+  targetingAbility = null,
+  graphicsQuality = 'high',
+  touchConfirmPlacement = false,
+  onRegisterCameraControls,
+  onSelectTower,
+  onPlaceTower,
+  onExecuteTargetedAbility,
+  onCancelAction,
+  onHudUpdate,
+  onMatchEndCheck,
+}) => {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const [overlayBars, setOverlayBars] = useState<ProjectedBar[]>([]);
+  const [overlayTexts, setOverlayTexts] = useState<ProjectedFloatText[]>([]);
+  const [placementTooltip, setPlacementTooltip] = useState<{
+    x: number;
+    y: number;
+    text: string;
+    valid: boolean;
+  } | null>(null);
+
+  const [pendingTouchPlace, setPendingTouchPlace] = useState<{
+    simX: number;
+    simY: number;
+    screenX: number;
+    screenY: number;
+    valid: boolean;
+    reason?: string;
+  } | null>(null);
+
+  // Latest prop refs for imperative 60fps loop
+  const simRef = useRef(sim);
+  simRef.current = sim;
+  const placingIdRef = useRef(placingTowerId);
+  placingIdRef.current = placingTowerId;
+  const targetingAbilityRef = useRef(targetingAbility);
+  targetingAbilityRef.current = targetingAbility;
+  const selectedUidRef = useRef(selectedTowerUid);
+  selectedUidRef.current = selectedTowerUid;
+  const qualityRef = useRef<GraphicsQuality>(graphicsQuality);
+  qualityRef.current = graphicsQuality;
+  const touchConfirmRef = useRef<boolean>(touchConfirmPlacement);
+  touchConfirmRef.current = touchConfirmPlacement;
+  const pendingTouchRef = useRef(pendingTouchPlace);
+  pendingTouchRef.current = pendingTouchPlace;
+
+  const callbacksRef = useRef({
+    onSelectTower,
+    onPlaceTower,
+    onExecuteTargetedAbility,
+    onCancelAction,
+    onHudUpdate,
+    onMatchEndCheck,
+    onRegisterCameraControls,
+  });
+  callbacksRef.current = {
+    onSelectTower,
+    onPlaceTower,
+    onExecuteTargetedAbility,
+    onCancelAction,
+    onHudUpdate,
+    onMatchEndCheck,
+    onRegisterCameraControls,
+  };
+
+  useEffect(() => {
+    if (!placingTowerId) {
+      setPendingTouchPlace(null);
+    }
+  }, [placingTowerId]);
+
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const isSoftwareGl = detectSoftwareWebGL();
+    const isFrostpunk = simRef.current.realm === 'frostpunk';
+    const width = container.clientWidth || 1280;
+    const height = container.clientHeight || 720;
+
+    // 1. Renderer
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isSoftwareGl && qualityRef.current !== 'mobile',
+      powerPreference: 'high-performance',
+    });
+    const applyQualitySettings = () => {
+      const q = qualityRef.current;
+      const dpr = isSoftwareGl
+        ? 1
+        : q === 'mobile'
+        ? 1
+        : q === 'balanced'
+        ? Math.min(window.devicePixelRatio, 1.5)
+        : Math.min(window.devicePixelRatio, 2);
+      renderer.setPixelRatio(dpr);
+      renderer.shadowMap.enabled = !isSoftwareGl && q !== 'mobile';
+    };
+    applyQualitySettings();
+    renderer.setSize(width, height);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = isFrostpunk ? 1.12 : 1.05;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+
+    // 2. Scene, Sky & Atmospheric Fog
+    const calmBg = new THREE.Color(isFrostpunk ? '#132238' : '#0B121D');
+    const stormBg = new THREE.Color('#091322');
+    const scene = new THREE.Scene();
+    scene.background = calmBg.clone();
+    const fog = new THREE.FogExp2(isFrostpunk ? '#132238' : '#0B121D', isFrostpunk ? 0.0048 : 0.0042);
+    scene.fog = fog;
+
+    // 3. Procedural IBL Reflections
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmrem.fromScene(roomEnv, 0.04);
+    scene.environment = envRT.texture;
+    roomEnv.dispose();
+
+    // 4. Lighting
+    const hemi = new THREE.HemisphereLight(
+      isFrostpunk ? '#D6EAFF' : '#B8D4F5',
+      isFrostpunk ? '#334155' : '#1E293B',
+      isFrostpunk ? 0.92 : 0.85
+    );
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(isFrostpunk ? '#E6F2FF' : '#FFF3DC', isFrostpunk ? 1.55 : 1.85);
+    sun.position.set(42, 68, 36);
+    if (!isSoftwareGl) {
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.camera.left = -74;
+      sun.shadow.camera.right = 74;
+      sun.shadow.camera.top = 50;
+      sun.shadow.camera.bottom = -50;
+      sun.shadow.camera.near = 10;
+      sun.shadow.camera.far = 175;
+      sun.shadow.bias = -0.0005;
+    }
+    scene.add(sun);
+
+    // 5. Camera + Controller
+    const camera = new THREE.PerspectiveCamera(46, width / height, 0.5, 420);
+    const camCtrl = new TacticalCameraController(renderer.domElement);
+    callbacksRef.current.onRegisterCameraControls?.({
+      rotateBy: (rad: number) => camCtrl.rotateBy(rad),
+      zoomBy: (factor: number) => camCtrl.zoomBy(factor),
+    });
+
+    // 6. Build 3D Terrain for current map
+    const terrain = buildTerrain3D(simRef.current.map);
+    scene.add(terrain.root);
+
+    const flatPickPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+    // 7. Dynamic Scene Layers
+    const dynamicGroup = new THREE.Group();
+    scene.add(dynamicGroup);
+
+    const towerEntries = new Map<string, TowerEntry>();
+    const unitEntries = new Map<string, UnitEntry>();
+    const enemyEntries = new Map<string, EnemyEntry>();
+    const mineMeshes = new Map<string, THREE.Mesh>();
+    const projMeshes = new Map<string, THREE.Mesh>();
+    const beamMeshes = new Map<string, THREE.Mesh>();
+    const effectEntries = new Map<string, EffectEntry>();
+    const hazardEntries = new Map<string, HazardEntry>();
+
+    // Warmth Zone Glow Rings Pool (Frostpunk)
+    const warmthRingPool: THREE.Mesh[] = [];
+    const warmthRingGeo = new THREE.RingGeometry(0.95, 1.0, 48);
+    warmthRingGeo.rotateX(-Math.PI / 2);
+    const warmthRingMat = new THREE.MeshBasicMaterial({
+      color: '#F97316',
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    // Jagged Ice Crystal Shell Geo/Mats for Chilled / Frozen Towers
+    const iceCrystalGeo = new THREE.DodecahedronGeometry(2.3, 0);
+    const chilledMat = new THREE.MeshStandardMaterial({
+      color: '#7DD3FC',
+      emissive: '#0EA5E9',
+      emissiveIntensity: 0.35,
+      transparent: true,
+      opacity: 0.28,
+      roughness: 0.15,
+      metalness: 0.2,
+    });
+    const frozenMat = new THREE.MeshStandardMaterial({
+      color: '#BAE6FD',
+      emissive: '#38BDF8',
+      emissiveIntensity: 0.75,
+      transparent: true,
+      opacity: 0.52,
+      roughness: 0.1,
+      metalness: 0.25,
+    });
+
+    // Pooled Tiny 3D Particles (Brass Shell Casings, Steam/Smoke Puffs, Welding Sparks)
+    const tinyParticles: TinyParticle[] = [];
+    const shellGeo = new THREE.BoxGeometry(0.12, 0.08, 0.22);
+    const puffGeo = new THREE.SphereGeometry(0.32, 6, 5);
+    const sparkGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
+    const shellMat = new THREE.MeshStandardMaterial({ color: '#FACC15', metalness: 0.9, roughness: 0.2 });
+    const steamMat = new THREE.MeshBasicMaterial({ color: '#E2E8F0', transparent: true, opacity: 0.6 });
+    const smokeMat = new THREE.MeshBasicMaterial({ color: '#334155', transparent: true, opacity: 0.7 });
+    const sparkMat = new THREE.MeshBasicMaterial({ color: '#FB923C', transparent: true, opacity: 0.95 });
+
+    const spawnTinyParticle = (
+      x: number,
+      y: number,
+      z: number,
+      vx: number,
+      vy: number,
+      vz: number,
+      kind: 'shell' | 'steam' | 'smoke' | 'spark',
+      life: number
+    ) => {
+      const cap = qualityRef.current === 'mobile' ? 40 : qualityRef.current === 'balanced' ? 85 : 140;
+      if (tinyParticles.length >= cap) return;
+      const geo = kind === 'shell' ? shellGeo : kind === 'spark' ? sparkGeo : puffGeo;
+      const mat =
+        kind === 'shell'
+          ? shellMat
+          : kind === 'spark'
+          ? sparkMat
+          : kind === 'smoke'
+          ? smokeMat
+          : steamMat;
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      dynamicGroup.add(m);
+      tinyParticles.push({
+        mesh: m,
+        vel: new THREE.Vector3(vx, vy, vz),
+        life,
+        maxLife: life,
+        gravity: kind === 'shell' || kind === 'spark' ? 18 : -1.5,
+      });
+    };
+
+    // Shared indicator rings
+    const ringGeo = new THREE.RingGeometry(0.92, 1.0, 48);
+    ringGeo.rotateX(-Math.PI / 2);
+    const selectRangeMat = new THREE.MeshBasicMaterial({
+      color: '#38BDF8',
+      transparent: true,
+      opacity: 0.48,
+      side: THREE.DoubleSide,
+    });
+    const selectRangeMesh = new THREE.Mesh(ringGeo, selectRangeMat);
+    selectRangeMesh.visible = false;
+    scene.add(selectRangeMesh);
+
+    const selectFootGeo = new THREE.RingGeometry(0.85, 1.08, 32);
+    selectFootGeo.rotateX(-Math.PI / 2);
+    const selectFootMesh = new THREE.Mesh(
+      selectFootGeo,
+      new THREE.MeshBasicMaterial({ color: '#FACC15', side: THREE.DoubleSide })
+    );
+    selectFootMesh.visible = false;
+    scene.add(selectFootMesh);
+
+    const hoverRingMesh = new THREE.Mesh(
+      selectFootGeo,
+      new THREE.MeshBasicMaterial({
+        color: '#94A3B8',
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+      })
+    );
+    hoverRingMesh.visible = false;
+    scene.add(hoverRingMesh);
+
+    // Targeted Ability Reticle Ring
+    const abilityReticleMat = new THREE.MeshBasicMaterial({
+      color: '#22D3EE',
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+    });
+    const abilityReticleMesh = new THREE.Mesh(ringGeo, abilityReticleMat);
+    abilityReticleMesh.visible = false;
+    scene.add(abilityReticleMesh);
+
+    // Placement Ghost Group + Range Sphere/Ring
+    const ghostContainer = new THREE.Group();
+    ghostContainer.visible = false;
+    scene.add(ghostContainer);
+    let ghostDefId: string | null = null;
+    let ghostModel: THREE.Group | null = null;
+    const ghostRangeMat = new THREE.MeshBasicMaterial({
+      color: '#10B981',
+      transparent: true,
+      opacity: 0.52,
+      side: THREE.DoubleSide,
+    });
+    const ghostRangeMesh = new THREE.Mesh(ringGeo, ghostRangeMat);
+    ghostContainer.add(ghostRangeMesh);
+
+    const ghostSphereMat = new THREE.MeshBasicMaterial({
+      color: '#10B981',
+      transparent: true,
+      opacity: 0.1,
+      wireframe: true,
+    });
+    const ghostSphere = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), ghostSphereMat);
+    ghostContainer.add(ghostSphere);
+
+    const shadowCircleGeo = new THREE.CircleGeometry(1, 18);
+    shadowCircleGeo.rotateX(-Math.PI / 2);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      color: '#000000',
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+
+    const unitCylGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
+    const unitSphereGeo = new THREE.SphereGeometry(1, 10, 8);
+    const unitRingGeo = new THREE.RingGeometry(0.84, 1.0, 32);
+    unitRingGeo.rotateX(-Math.PI / 2);
+    const unitDiscGeo = new THREE.CircleGeometry(1, 28);
+    unitDiscGeo.rotateX(-Math.PI / 2);
+    const debrisBoxGeo = new THREE.BoxGeometry(0.42, 0.42, 0.42);
+    const dropPodGeo = new THREE.CylinderGeometry(0.75, 1.15, 2.5, 8);
+
+    if (!isSoftwareGl) {
+      renderer.compile(scene, camera);
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    let pointerScreen = { x: 0, y: 0 };
+    let pointerInside = false;
+    let hoveredSimPt = { x: -999, y: -999 };
+    let hoveredTowerUid: string | null = null;
+
+    const updateGhostForTower = (defId: string | null) => {
+      if (ghostDefId === defId) return;
+      ghostDefId = defId;
+      if (ghostModel) {
+        ghostContainer.remove(ghostModel);
+        ghostModel = null;
+      }
+      if (!defId) {
+        ghostContainer.visible = false;
+        return;
+      }
+      const def = getTowerById(defId);
+      if (!def) return;
+      ghostModel = buildTowerMesh3D(def, 0, 0);
+      ghostModel.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.castShadow = false;
+          child.receiveShadow = false;
+        }
+      });
+      ghostContainer.add(ghostModel);
+    };
+
+    const raycastArena = (clientX: number, clientY: number) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerScreen = { x: clientX - rect.left, y: clientY - rect.top };
+      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+
+      const hits = raycaster.intersectObjects(terrain.groundPickPlanes, false);
+      if (hits.length > 0) {
+        const pt = hits[0].point;
+        return {
+          simX: worldToSimX(pt.x),
+          simY: worldToSimY(pt.z),
+          worldPt: pt,
+          screenX: pointerScreen.x,
+          screenY: pointerScreen.y,
+        };
+      }
+      const hitPt = new THREE.Vector3();
+      if (raycaster.ray.intersectPlane(flatPickPlane, hitPt)) {
+        return {
+          simX: worldToSimX(hitPt.x),
+          simY: worldToSimY(hitPt.z),
+          worldPt: hitPt,
+          screenX: pointerScreen.x,
+          screenY: pointerScreen.y,
+        };
+      }
+      return null;
+    };
+
+    const findTowerUnderRay = (): string | null => {
+      const towerObjs: THREE.Object3D[] = [];
+      for (const [, entry] of towerEntries) {
+        towerObjs.push(entry.mesh);
+      }
+      const hits = raycaster.intersectObjects(towerObjs, true);
+      if (hits.length > 0) {
+        let obj: THREE.Object3D | null = hits[0].object;
+        while (obj) {
+          if (obj.userData?.towerUid) {
+            return obj.userData.towerUid as string;
+          }
+          obj = obj.parent;
+        }
+      }
+      return null;
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      pointerInside = true;
+      const res = raycastArena(e.clientX, e.clientY);
+      if (res) {
+        hoveredSimPt = { x: res.simX, y: res.simY };
+      }
+      if (!placingIdRef.current && !targetingAbilityRef.current) {
+        hoveredTowerUid = findTowerUnderRay();
+      } else {
+        hoveredTowerUid = null;
+      }
+    };
+
+    const onPointerLeave = () => {
+      pointerInside = false;
+      hoveredTowerUid = null;
+      setPlacementTooltip(null);
+    };
+
+    let pointerDownXY = { x: 0, y: 0 };
+    let lastPointerType = 'mouse';
+    const onPointerDown = (e: PointerEvent) => {
+      pointerDownXY = { x: e.clientX, y: e.clientY };
+      lastPointerType = e.pointerType || 'mouse';
+    };
+
+    const onClick = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      if (Math.hypot(e.clientX - pointerDownXY.x, e.clientY - pointerDownXY.y) > 9) return;
+
+      const res = raycastArena(e.clientX, e.clientY);
+      if (!res) return;
+
+      // Targeted Hangar Ability Execution
+      if (targetingAbilityRef.current) {
+        callbacksRef.current.onExecuteTargetedAbility?.(res.simX, res.simY);
+        return;
+      }
+
+      if (placingIdRef.current) {
+        const useTouchPreview = touchConfirmRef.current || lastPointerType === 'touch';
+        if (useTouchPreview) {
+          const def = getTowerById(placingIdRef.current);
+          if (def) {
+            const check = checkTowerPlacement(
+              res.simX,
+              res.simY,
+              def,
+              simRef.current.map,
+              simRef.current.towers,
+              simRef.current.cash
+            );
+            setPendingTouchPlace({
+              simX: res.simX,
+              simY: res.simY,
+              screenX: res.screenX,
+              screenY: res.screenY,
+              valid: check.valid,
+              reason: check.reason,
+            });
+          }
+          return;
+        }
+        callbacksRef.current.onPlaceTower(res.simX, res.simY, e.shiftKey);
+        return;
+      }
+
+      const hitUid = findTowerUnderRay();
+      if (hitUid) {
+        callbacksRef.current.onSelectTower(hitUid);
+      } else {
+        const s = simRef.current;
+        let closestUid: string | null = null;
+        let minD = 34;
+        for (const t of s.towers) {
+          const d = Math.hypot(t.x - res.simX, t.y - res.simY);
+          if (d < minD) {
+            minD = d;
+            closestUid = t.uid;
+          }
+        }
+        callbacksRef.current.onSelectTower(closestUid);
+      }
+    };
+
+    const onContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+      if (!camCtrl.rightDragMoved) {
+        setPendingTouchPlace(null);
+        callbacksRef.current.onCancelAction();
+      }
+    };
+
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerleave', onPointerLeave);
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('click', onClick);
+    renderer.domElement.addEventListener('contextmenu', onContextMenu);
+
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = Math.max(1, Math.floor(entry.contentRect.width));
+        const h = Math.max(1, Math.floor(entry.contentRect.height));
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      }
+    });
+    ro.observe(container);
+
+    let contextLost = false;
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      contextLost = true;
+    };
+    const onContextRestored = () => {
+      contextLost = false;
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
+    const gl2 = isSoftwareGl ? (renderer.getContext() as WebGL2RenderingContext) : null;
+    let fence: WebGLSync | null = null;
+    let disposed = false;
+    let rafId = 0;
+    let lastTime = performance.now();
+    let hudAcc = 0;
+    let barAcc = 0;
+    let prevQuality = qualityRef.current;
+
+    const orientCylinderBetween = (
+      mesh: THREE.Mesh,
+      x1: number,
+      y1: number,
+      z1: number,
+      x2: number,
+      y2: number,
+      z2: number,
+      radius: number
+    ) => {
+      _vStart.set(x1, y1, z1);
+      _vEnd.set(x2, y2, z2);
+      const len = _vStart.distanceTo(_vEnd);
+      if (len < 0.05) {
+        mesh.visible = false;
+        return;
+      }
+      mesh.visible = true;
+      _vMid.addVectors(_vStart, _vEnd).multiplyScalar(0.5);
+      _vDir.subVectors(_vEnd, _vStart).normalize();
+      _quat.setFromUnitVectors(_vUp, _vDir);
+      mesh.position.copy(_vMid);
+      mesh.quaternion.copy(_quat);
+      mesh.scale.set(radius, len, radius);
+    };
+
+    const syncEntitiesAndAnimate = (rawDt: number, nowSec: number) => {
+      const s = simRef.current;
+
+      if (prevQuality !== qualityRef.current) {
+        prevQuality = qualityRef.current;
+        applyQualitySettings();
+      }
+
+      // Weather & Coal Generator Animation (Frostpunk)
+      const isStorm = s.isStormWave;
+      if (isFrostpunk) {
+        scene.background = isStorm ? stormBg : calmBg;
+        fog.color.copy(isStorm ? stormBg : calmBg);
+        fog.density = isStorm ? 0.0086 : 0.0048;
+        sun.intensity = isStorm ? 0.95 : 1.55;
+      }
+
+      if (terrain.generatorRig) {
+        const gen = terrain.generatorRig;
+        const overdriveBoost = s.overdriveActiveTimer > 0 ? 2.4 : 1.0;
+        for (let r = 0; r < gen.turbineRings.length; r++) {
+          gen.turbineRings[r].rotation.y += rawDt * (r % 2 === 0 ? 1.5 : -2.1) * overdriveBoost;
+        }
+        const flamePulse = 1.65 + Math.sin(nowSec * 9) * 0.35 + (s.overdriveActiveTimer > 0 ? 1.4 : 0);
+        (gen.coreMesh.material as THREE.MeshStandardMaterial).emissiveIntensity = flamePulse;
+        gen.pointLight.intensity = 4.6 + Math.sin(nowSec * 8) * 0.9 + (s.overdriveActiveTimer > 0 ? 4.0 : 0);
+
+        const attr = gen.emberPosAttr;
+        const arr = attr.array as Float32Array;
+        const count = arr.length / 3;
+        for (let i = 0; i < count; i++) {
+          arr[i * 3 + 1] += rawDt * (3.2 + (i % 4) * 0.8) * overdriveBoost;
+          arr[i * 3] += Math.sin(nowSec * 3 + i) * rawDt * 0.6;
+          if (arr[i * 3 + 1] > 12.5) {
+            arr[i * 3] = (Math.random() - 0.5) * 2.6;
+            arr[i * 3 + 1] = 2.0;
+            arr[i * 3 + 2] = (Math.random() - 0.5) * 2.6;
+          }
+        }
+        attr.needsUpdate = true;
+      }
+
+      if (terrain.snowSystem) {
+        const snow = terrain.snowSystem;
+        const qFactor = qualityRef.current === 'mobile' ? 0.3 : qualityRef.current === 'balanced' ? 0.6 : 1.0;
+        const activeCount = Math.floor(snow.maxCount * qFactor * (isStorm ? 1.0 : 0.65));
+        snow.geometry.setDrawRange(0, activeCount);
+        snow.material.opacity = isStorm ? 0.88 : 0.58;
+        snow.material.size = isStorm ? 0.52 : 0.38;
+
+        const arr = snow.posAttr.array as Float32Array;
+        const windX = isStorm ? 26 : 3.5;
+        const windZ = isStorm ? 11 : 1.5;
+        const fallMult = isStorm ? 2.1 : 1.0;
+        for (let i = 0; i < activeCount; i++) {
+          arr[i * 3] += windX * rawDt;
+          arr[i * 3 + 1] -= snow.speeds[i] * fallMult * rawDt;
+          arr[i * 3 + 2] += windZ * rawDt;
+          if (arr[i * 3 + 1] < 0) arr[i * 3 + 1] = 34;
+          if (arr[i * 3] > 78) arr[i * 3] -= 156;
+          if (arr[i * 3 + 2] > 52) arr[i * 3 + 2] -= 104;
+        }
+        snow.posAttr.needsUpdate = true;
+      }
+
+      // Warmth Zone Rings on Snow
+      const warmthZones = s.realm === 'frostpunk' ? s.getWarmthZones() : [];
+      while (warmthRingPool.length < warmthZones.length) {
+        const rMesh = new THREE.Mesh(warmthRingGeo, warmthRingMat);
+        rMesh.position.y = 0.14;
+        dynamicGroup.add(rMesh);
+        warmthRingPool.push(rMesh);
+      }
+      for (let i = 0; i < warmthRingPool.length; i++) {
+        const rm = warmthRingPool[i];
+        if (i < warmthZones.length) {
+          const wz = warmthZones[i];
+          rm.visible = true;
+          const pulse = 1 + Math.sin(nowSec * 3.2 + i) * 0.02;
+          rm.position.set(simToWorldX(wz.x), 0.14, simToWorldZ(wz.y));
+          rm.scale.setScalar(wz.radius * WORLD_SCALE * pulse);
+        } else {
+          rm.visible = false;
+        }
+      }
+
+      // Water gentle shimmer & portal spin
+      for (const wm of terrain.waterMeshes) {
+        wm.position.y = -0.35 + Math.sin(nowSec * 1.7) * 0.04;
+      }
+      for (const ring of terrain.portalRings) {
+        ring.rotation.z = nowSec * 1.6;
+      }
+
+      // --- 1. SYNC TOWERS ---
+      const activeTowerIds = new Set<string>();
+      for (const t of s.towers) {
+        activeTowerIds.add(t.uid);
+        const def = getTowerById(t.defId)!;
+        const key = `${t.defId}:${t.topLevel}:${t.bottomLevel}`;
+        let entry = towerEntries.get(t.uid);
+
+        if (!entry || entry.key !== key) {
+          if (entry) {
+            dynamicGroup.remove(entry.mesh);
+            if (entry.shadow) dynamicGroup.remove(entry.shadow);
+            if (entry.iceShell) dynamicGroup.remove(entry.iceShell);
+          }
+          const mesh = buildTowerMesh3D(def, t.topLevel, t.bottomLevel);
+          mesh.traverse((c) => {
+            c.userData.towerUid = t.uid;
+          });
+          mesh.userData.towerUid = t.uid;
+          dynamicGroup.add(mesh);
+
+          let shadow: THREE.Mesh | undefined;
+          if (def.terrainType === 'Air') {
+            shadow = new THREE.Mesh(shadowCircleGeo, shadowMat);
+            shadow.scale.setScalar(2.2);
+            dynamicGroup.add(shadow);
+          }
+
+          entry = {
+            mesh,
+            key,
+            shadow,
+            lastShotTime: t.lastShotTime ?? -10,
+            muzzleTimer: 0,
+            recoilVal: 0,
+            barrelSpinSpeed: 0,
+            leapTimer: 0,
+            pickFlip: 1,
+            steamPuffTimer: 0,
+          };
+          towerEntries.set(t.uid, entry);
+        }
+
+        const wx = simToWorldX(t.x);
+        const wz = simToWorldZ(t.y);
+        const groundY = getGroundY(s.map, t.x, t.y);
+        const isAir = def.terrainType === 'Air';
+        const windSway =
+          def.id === 'scout_balloon'
+            ? Math.sin(nowSec * (isStorm ? 4.8 : 1.9) + t.x) * (isStorm ? 0.55 : 0.22)
+            : 0;
+
+        let wy = isAir
+          ? AIR_BASE_HEIGHT + (def.id === 'aviator' ? 1.8 : 0) + Math.sin(nowSec * 2.5 + t.x) * 0.25
+          : groundY;
+
+        // Mountain Climber Bottom Path Leap-and-Slam jump arc
+        if (entry.leapTimer > 0) {
+          entry.leapTimer = Math.max(0, entry.leapTimer - rawDt);
+          const p = 1 - entry.leapTimer / 0.34;
+          wy += Math.sin(p * Math.PI) * 2.6;
+        }
+
+        entry.mesh.position.set(wx + windSway, wy, wz);
+        entry.mesh.visible = t.rebuildTimer <= 0;
+
+        if (entry.shadow) {
+          entry.shadow.position.set(wx + windSway, Math.max(0.08, groundY + 0.08), wz);
+          entry.shadow.visible = t.rebuildTimer <= 0;
+        }
+
+        const isFrozen = t.chillLevel >= 100;
+        const isChilled = t.chillLevel >= 40 && t.chillLevel < 100;
+        if ((isChilled || isFrozen) && t.rebuildTimer <= 0) {
+          if (!entry.iceShell) {
+            entry.iceShell = new THREE.Mesh(iceCrystalGeo, isFrozen ? frozenMat : chilledMat);
+            dynamicGroup.add(entry.iceShell);
+          }
+          entry.iceShell.visible = true;
+          entry.iceShell.material = isFrozen ? frozenMat : chilledMat;
+          entry.iceShell.position.set(wx + windSway, wy + 1.6, wz);
+          entry.iceShell.scale.setScalar(isFrozen ? 1.12 : 0.85);
+          entry.iceShell.rotation.y += rawDt * 0.25;
+        } else if (entry.iceShell) {
+          entry.iceShell.visible = false;
+        }
+
+        // Detect new shot fired by tower
+        const shotTime = t.lastShotTime ?? -10;
+        if (shotTime > entry.lastShotTime) {
+          entry.lastShotTime = shotTime;
+          entry.muzzleTimer = 0.085;
+          entry.recoilVal = 1.0;
+          entry.barrelSpinSpeed = Math.min(28, entry.barrelSpinSpeed + 16);
+          entry.pickFlip *= -1;
+          if (t.defId === 'mountain_climber' && t.bottomLevel >= 3) {
+            entry.leapTimer = 0.34;
+          }
+          if (def.visualConfig.silhouette === 'soldier' || def.visualConfig.silhouette === 'heavy' || def.visualConfig.silhouette === 'rifler') {
+            spawnTinyParticle(
+              wx + Math.cos(-t.angle) * 0.6,
+              wy + 1.85,
+              wz + Math.sin(-t.angle) * 0.6,
+              (Math.random() - 0.5) * 4,
+              3.5 + Math.random() * 2,
+              (Math.random() - 0.5) * 4,
+              'shell',
+              0.55
+            );
+          }
+        }
+
+        // Rotate turret & recoil
+        const turretPivot = entry.mesh.userData.turretPivot as THREE.Object3D | undefined;
+        if (turretPivot && !isFrozen && t.disabledLockTimer <= 0) {
+          turretPivot.rotation.y = -t.angle;
+        }
+        const weaponPivot = entry.mesh.userData.weaponPivot as THREE.Object3D | undefined;
+        if (weaponPivot) {
+          entry.recoilVal = Math.max(0, entry.recoilVal - rawDt * 7.5);
+          weaponPivot.position.x = 0.15 - entry.recoilVal * 0.35;
+        }
+
+        // Multi-barrel spin-up (Juggernaut, XWM, Sentry, AC-130)
+        const spinBarrels = entry.mesh.userData.spinBarrels as THREE.Object3D | undefined;
+        if (spinBarrels) {
+          entry.barrelSpinSpeed = Math.max(0, entry.barrelSpinSpeed - rawDt * 12);
+          spinBarrels.rotation.x += entry.barrelSpinSpeed * rawDt;
+        }
+
+        // Mountain Climber ice-pick swings
+        const armL = entry.mesh.userData.leftArm as THREE.Object3D | undefined;
+        const armR = entry.mesh.userData.rightArm as THREE.Object3D | undefined;
+        if (armL && armR && t.defId === 'mountain_climber') {
+          const swing = entry.recoilVal * 1.15;
+          armL.rotation.z = entry.pickFlip > 0 ? -swing : swing * 0.3;
+          armR.rotation.z = entry.pickFlip < 0 ? -swing : swing * 0.3;
+        }
+
+        // Scout Balloon burner flame + tether sway
+        const burner = entry.mesh.userData.burnerFlame as THREE.Object3D | undefined;
+        if (burner) {
+          burner.scale.setScalar(0.85 + Math.sin(nowSec * 18) * 0.25);
+        }
+        const tether = entry.mesh.userData.tetherMesh as THREE.Object3D | undefined;
+        if (tether) {
+          tether.rotation.z = windSway * 0.05;
+        }
+
+        // Workers' Camp brazier flame flicker
+        const flameCore = entry.mesh.userData.flameCore as THREE.Object3D | undefined;
+        if (flameCore) {
+          flameCore.scale.set(1, 0.8 + Math.sin(nowSec * 14 + t.x) * 0.28, 1);
+        }
+
+        // Automaton Factory: Pistons + Chief Engineer Welding + 2-Min Shutdown Lockout
+        const pistons = entry.mesh.userData.pistons as THREE.Object3D[] | undefined;
+        const engGrp = entry.mesh.userData.engineerGroup as THREE.Object3D | undefined;
+        const engArm = entry.mesh.userData.engineerArm as THREE.Object3D | undefined;
+        const beacon = entry.mesh.userData.warningBeacon as THREE.Mesh | undefined;
+        if (pistons) {
+          if (t.disabledLockTimer > 0) {
+            // Shutdown pose: stalled pistons, flashing red beacon, dark exhaust smoke
+            if (beacon) {
+              const mat = beacon.material as THREE.MeshStandardMaterial;
+              mat.emissiveIntensity = Math.sin(nowSec * 12) > 0 ? 2.4 : 0.2;
+            }
+            entry.steamPuffTimer -= rawDt;
+            if (entry.steamPuffTimer <= 0) {
+              entry.steamPuffTimer = 0.4;
+              spawnTinyParticle(wx, wy + 4.0, wz, (Math.random() - 0.5) * 1.2, 2.2, (Math.random() - 0.5) * 1.2, 'smoke', 1.1);
+            }
+          } else {
+            const speedMult = t.engineerBoostTimer > 0 ? 3.4 : 1.0;
+            for (let p = 0; p < pistons.length; p++) {
+              pistons[p].position.y = 4.2 + Math.sin(nowSec * 4.5 * speedMult + p * 2.1) * 0.35;
+            }
+            if (beacon) {
+              (beacon.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.08;
+            }
+            if (engGrp && engArm) {
+              engGrp.visible = t.engineerBoostTimer > 0;
+              if (t.engineerBoostTimer > 0) {
+                engArm.rotation.z = Math.sin(nowSec * 22) * 0.75;
+                entry.steamPuffTimer -= rawDt;
+                if (entry.steamPuffTimer <= 0) {
+                  entry.steamPuffTimer = 0.14;
+                  spawnTinyParticle(
+                    wx + 2.2,
+                    wy + 1.3,
+                    wz + 1.2,
+                    (Math.random() - 0.5) * 5,
+                    3 + Math.random() * 3,
+                    (Math.random() - 0.5) * 5,
+                    'spark',
+                    0.35
+                  );
+                }
+              }
+            }
+          }
+        }
+
+        const rotorPivot = entry.mesh.userData.rotorPivot as THREE.Object3D | undefined;
+        if (rotorPivot && !isFrozen) rotorPivot.rotation.y += rawDt * 18;
+        const spinPivot = entry.mesh.userData.spinPivot as THREE.Object3D | undefined;
+        if (spinPivot && !isFrozen && t.disabledLockTimer <= 0) spinPivot.rotation.y += rawDt * 2.8;
+        const bobPivot = entry.mesh.userData.bobPivot as THREE.Object3D | undefined;
+        if (bobPivot && !isFrozen) bobPivot.rotation.z = Math.sin(nowSec * 2.4) * 0.28;
+        const shieldDome = entry.mesh.userData.shieldDome as THREE.Mesh | undefined;
+        if (shieldDome) shieldDome.rotation.y += rawDt * 0.6;
+
+        // Aircraft tower banking
+        const bankGroup = entry.mesh.userData.bankGroup as THREE.Object3D | undefined;
+        if (bankGroup && def.terrainType === 'Air') {
+          bankGroup.rotation.x = Math.sin(nowSec * 1.4 + t.x) * 0.18;
+        }
+
+        const muzzleMesh = entry.mesh.userData.muzzleMesh as THREE.Object3D | undefined;
+        if (muzzleMesh) {
+          if (entry.muzzleTimer > 0) {
+            entry.muzzleTimer -= rawDt;
+            muzzleMesh.visible = true;
+            muzzleMesh.scale.setScalar(0.85 + Math.random() * 0.55);
+          } else {
+            muzzleMesh.visible = false;
+          }
+        }
+
+        // Continuous Laser Beam
+        const beamKey = `beam:${t.uid}`;
+        let beamMesh = beamMeshes.get(beamKey);
+        if (t.beamTargetId && t.rebuildTimer <= 0) {
+          const targetE = s.enemies.find((en) => en.uid === t.beamTargetId);
+          if (targetE) {
+            if (!beamMesh) {
+              beamMesh = new THREE.Mesh(
+                unitCylGeo,
+                getStdMat(def.visualConfig.accentColor, {
+                  emissive: def.visualConfig.accentColor,
+                  emissiveIntensity: 1.8,
+                  transparent: true,
+                  opacity: 0.9,
+                })
+              );
+              dynamicGroup.add(beamMesh);
+              beamMeshes.set(beamKey, beamMesh);
+            }
+            const tGround = getGroundY(s.map, targetE.x, targetE.y);
+            const tY = targetE.traits.includes('Flying') ? 7.2 : tGround + 1.4;
+            const radius = 0.14 + Math.min(0.28, t.beamRampTime * 0.07);
+            orientCylinderBetween(
+              beamMesh,
+              wx,
+              wy + 2.4,
+              wz,
+              simToWorldX(targetE.x),
+              tY,
+              simToWorldZ(targetE.y),
+              radius
+            );
+          } else if (beamMesh) {
+            beamMesh.visible = false;
+          }
+        } else if (beamMesh) {
+          beamMesh.visible = false;
+        }
+      }
+
+      for (const [uid, entry] of towerEntries) {
+        if (!activeTowerIds.has(uid)) {
+          dynamicGroup.remove(entry.mesh);
+          if (entry.shadow) dynamicGroup.remove(entry.shadow);
+          if (entry.iceShell) dynamicGroup.remove(entry.iceShell);
+          towerEntries.delete(uid);
+          const bm = beamMeshes.get(`beam:${uid}`);
+          if (bm) {
+            dynamicGroup.remove(bm);
+            beamMeshes.delete(`beam:${uid}`);
+          }
+        }
+      }
+
+      // --- 2. SYNC ALLIED UNITS (Dropships, Aircraft, Automatons, Trains, Soldiers) ---
+      const activeUnitIds = new Set<string>();
+      for (const u of s.units) {
+        activeUnitIds.add(u.uid);
+        let entry = unitEntries.get(u.uid);
+        if (!entry) {
+          const mesh = buildUnitMesh3D(u);
+          dynamicGroup.add(mesh);
+          let shadow: THREE.Mesh | undefined;
+          if (u.isFlying || u.isDropship) {
+            shadow = new THREE.Mesh(shadowCircleGeo, shadowMat);
+            shadow.scale.setScalar(u.isDropship ? 2.8 : 1.8);
+            dynamicGroup.add(shadow);
+          }
+          entry = {
+            mesh,
+            shadow,
+            walkPhase: Math.random() * 6,
+            prevAngle: u.angle,
+            lastShotTime: u.lastShotTime ?? -10,
+            muzzleTimer: 0,
+            kneelBlend: 0,
+            steamPuffTimer: 0,
+          };
+          unitEntries.set(u.uid, entry);
+        }
+
+        const ux = simToWorldX(u.x);
+        const uz = simToWorldZ(u.y);
+        const groundY = getGroundY(s.map, u.x, u.y);
+        const hoverBob = u.isDropship && u.isHovering ? Math.sin(nowSec * 3.5) * 0.28 : 0;
+        const uy = u.isDropship
+          ? (u.isHovering ? 5.6 : 7.8) + hoverBob
+          : u.isFlying
+          ? 7.8 + Math.sin(nowSec * 2.8 + u.x) * 0.22
+          : groundY + 0.05;
+
+        entry.mesh.position.set(ux, uy, uz);
+        entry.mesh.rotation.y = -u.angle;
+
+        if (entry.shadow) {
+          entry.shadow.position.set(ux, Math.max(0.08, groundY + 0.08), uz);
+        }
+
+        // GDA Dropship Tilt-Nacelles + Opening Rear Cargo Ramp
+        if (u.isDropship) {
+          const nacL = entry.mesh.userData.nacelleL as THREE.Object3D | undefined;
+          const nacR = entry.mesh.userData.nacelleR as THREE.Object3D | undefined;
+          const ramp = entry.mesh.userData.cargoRamp as THREE.Object3D | undefined;
+          const targetTilt = u.isHovering ? Math.PI / 2.2 : 0.15;
+          if (nacL && nacR) {
+            nacL.rotation.z = THREE.MathUtils.damp(nacL.rotation.z, targetTilt, 7, rawDt);
+            nacR.rotation.z = THREE.MathUtils.damp(nacR.rotation.z, targetTilt, 7, rawDt);
+          }
+          if (ramp) {
+            const rampRot = u.isHovering || u.hasUnloaded ? -1.15 : 0;
+            ramp.rotation.z = THREE.MathUtils.damp(ramp.rotation.z, rampRot, 6, rawDt);
+          }
+        }
+
+        // Turn banking for aircraft / fighters / dropships
+        const bankGrp = entry.mesh.userData.bankGroup as THREE.Object3D | undefined;
+        if (bankGrp) {
+          let dAng = u.angle - entry.prevAngle;
+          while (dAng > Math.PI) dAng -= Math.PI * 2;
+          while (dAng < -Math.PI) dAng += Math.PI * 2;
+          const targetRoll = THREE.MathUtils.clamp(dAng * 12, -0.45, 0.45);
+          bankGrp.rotation.x = THREE.MathUtils.damp(bankGrp.rotation.x, targetRoll, 8, rawDt);
+        }
+        entry.prevAngle = u.angle;
+
+        const rotor = entry.mesh.userData.rotorPivot as THREE.Object3D | undefined;
+        if (rotor) rotor.rotation.y += rawDt * 20;
+
+        // Unit shooting muzzle flash & recoil
+        if ((u.lastShotTime ?? -10) > entry.lastShotTime) {
+          entry.lastShotTime = u.lastShotTime ?? -10;
+          entry.muzzleTimer = 0.075;
+        }
+        const uMuzzle = entry.mesh.userData.muzzleMesh as THREE.Object3D | undefined;
+        if (uMuzzle) {
+          if (entry.muzzleTimer > 0) {
+            entry.muzzleTimer -= rawDt;
+            uMuzzle.visible = true;
+          } else {
+            uMuzzle.visible = false;
+          }
+        }
+
+        // 4-Legged Frostpunk Automaton Walker Gait + Sawblade + Steam
+        if (u.isFourLegged) {
+          entry.walkPhase += rawDt * (u.speed * 0.19);
+          const legFL = entry.mesh.userData.legFL as THREE.Object3D | undefined;
+          const legFR = entry.mesh.userData.legFR as THREE.Object3D | undefined;
+          const legBL = entry.mesh.userData.legBL as THREE.Object3D | undefined;
+          const legBR = entry.mesh.userData.legBR as THREE.Object3D | undefined;
+          const swing = Math.sin(entry.walkPhase) * 0.38;
+          if (legFL && legFR && legBL && legBR) {
+            legFL.rotation.z = swing;
+            legBR.rotation.z = swing;
+            legFR.rotation.z = -swing;
+            legBL.rotation.z = -swing;
+          }
+          const saw = entry.mesh.userData.sawbladePivot as THREE.Object3D | undefined;
+          if (saw) saw.rotation.z += rawDt * 18;
+          entry.steamPuffTimer -= rawDt;
+          if (entry.steamPuffTimer <= 0) {
+            entry.steamPuffTimer = 0.35;
+            spawnTinyParticle(ux, uy + 4.1, uz, (Math.random() - 0.5) * 1.2, 2.5, (Math.random() - 0.5) * 1.2, 'steam', 0.85);
+          }
+        } else if (u.isTrain) {
+          // Train Wheel Bogies + Track Bounce + Steam Puffs
+          entry.walkPhase += rawDt * (u.speed * 0.22);
+          const bogies = entry.mesh.userData.wheelBogies as THREE.Object3D[] | undefined;
+          if (bogies) {
+            for (const b of bogies) b.rotation.z -= rawDt * (u.speed * 0.14);
+          }
+          const chassis = entry.mesh.userData.chassisGroup as THREE.Object3D | undefined;
+          if (chassis) chassis.position.y = Math.sin(entry.walkPhase * 2) * 0.07;
+          entry.steamPuffTimer -= rawDt;
+          if (entry.steamPuffTimer <= 0) {
+            entry.steamPuffTimer = 0.22;
+            spawnTinyParticle(ux, uy + 2.4, uz, (Math.random() - 0.5) * 1.5, 3.0, (Math.random() - 0.5) * 1.5, 'steam', 0.8);
+          }
+        } else {
+          // Infantry Stride, Trench Runner Forward Sprint Lean, and Captain Hold the Line Kneeling!
+          const isTrenchRunner = /trench runner/i.test(u.name);
+          const speedMult = isTrenchRunner ? 0.26 : 0.17;
+          if (!u.isHoldingLine) {
+            entry.walkPhase += rawDt * (u.speed * speedMult);
+          }
+
+          entry.kneelBlend = THREE.MathUtils.damp(entry.kneelBlend, u.isHoldingLine ? 1 : 0, 10, rawDt);
+
+          const legL = entry.mesh.userData.leftLeg as THREE.Object3D | undefined;
+          const legR = entry.mesh.userData.rightLeg as THREE.Object3D | undefined;
+          if (legL && legR) {
+            const strideAmp = u.isHoldingLine ? 0 : isTrenchRunner ? 0.72 : 0.48;
+            legL.rotation.z = Math.sin(entry.walkPhase) * strideAmp + entry.kneelBlend * 0.65;
+            legR.rotation.z = -Math.sin(entry.walkPhase) * strideAmp - entry.kneelBlend * 0.45;
+          }
+
+          const torso = entry.mesh.userData.torsoPivot as THREE.Object3D | undefined;
+          const baseTorsoY = (entry.mesh.userData.baseTorsoY as number | undefined) ?? 0.85;
+          if (torso) {
+            torso.position.y = baseTorsoY - entry.kneelBlend * 0.34;
+            torso.rotation.z = isTrenchRunner && !u.isHoldingLine ? -0.32 : -entry.kneelBlend * 0.14;
+          }
+        }
+      }
+      for (const [uid, entry] of unitEntries) {
+        if (!activeUnitIds.has(uid)) {
+          dynamicGroup.remove(entry.mesh);
+          if (entry.shadow) dynamicGroup.remove(entry.shadow);
+          unitEntries.delete(uid);
+        }
+      }
+
+      // --- 3. SYNC ENEMIES & BOSSES ---
+      const activeEnemyIds = new Set<string>();
+      for (const e of s.enemies) {
+        activeEnemyIds.add(e.uid);
+        let entry = enemyEntries.get(e.uid);
+        if (!entry) {
+          const mesh = buildEnemyMesh3D(e);
+          dynamicGroup.add(mesh);
+          let shadow: THREE.Mesh | undefined;
+          if (e.traits.includes('Flying')) {
+            shadow = new THREE.Mesh(shadowCircleGeo, shadowMat);
+            shadow.scale.setScalar(1.5);
+            dynamicGroup.add(shadow);
+          }
+          entry = { mesh, shadow, walkPhase: Math.random() * 6, isFlashing: false };
+          enemyEntries.set(e.uid, entry);
+        }
+
+        const path = s.map.paths[e.pathIndex];
+        const wp = path[Math.min(e.waypointIndex, path.length - 1)];
+        const headingAngle = Math.atan2(wp.y - e.y, wp.x - e.x);
+
+        const ex = simToWorldX(e.x);
+        const ez = simToWorldZ(e.y);
+        const groundY = getGroundY(s.map, e.x, e.y);
+        const isFly = e.traits.includes('Flying');
+        const ey = isFly ? 6.8 + Math.sin(nowSec * 3.5 + e.x) * 0.28 : groundY + 0.05;
+
+        entry.mesh.position.set(ex, ey, ez);
+        entry.mesh.rotation.y = -headingAngle;
+
+        if (entry.shadow) {
+          entry.shadow.position.set(ex, Math.max(0.08, groundY + 0.08), ez);
+        }
+
+        // Hit-flash reaction
+        const shouldFlash = (e.hitFlashTimer ?? 0) > 0;
+        if (shouldFlash !== entry.isFlashing) {
+          entry.isFlashing = shouldFlash;
+          const bMat = entry.mesh.userData.bodyMat as THREE.MeshStandardMaterial | undefined;
+          if (bMat) {
+            if (shouldFlash) {
+              bMat.emissive.set('#FFFFFF');
+              bMat.emissiveIntensity = 0.95;
+            } else {
+              bMat.emissive.set('#000000');
+              bMat.emissiveIntensity = 0;
+            }
+          }
+        }
+
+        const moving = e.freezeTimer <= 0 && e.stunTimer <= 0;
+        if (moving) entry.walkPhase += rawDt * (e.speed * 0.14);
+        const legL = entry.mesh.userData.leftLeg as THREE.Object3D | undefined;
+        const legR = entry.mesh.userData.rightLeg as THREE.Object3D | undefined;
+        if (legL && legR) {
+          legL.rotation.z = moving ? Math.sin(entry.walkPhase) * 0.5 : 0;
+          legR.rotation.z = moving ? -Math.sin(entry.walkPhase) * 0.5 : 0;
+        }
+      }
+      for (const [uid, entry] of enemyEntries) {
+        if (!activeEnemyIds.has(uid)) {
+          dynamicGroup.remove(entry.mesh);
+          const bMat = entry.mesh.userData.bodyMat as THREE.MeshStandardMaterial | undefined;
+          if (bMat) bMat.dispose();
+          if (entry.shadow) dynamicGroup.remove(entry.shadow);
+          enemyEntries.delete(uid);
+        }
+      }
+
+      // --- 4. SYNC MINES ---
+      const activeMineIds = new Set<string>();
+      for (const m of s.mines) {
+        activeMineIds.add(m.uid);
+        let mesh = mineMeshes.get(m.uid);
+        if (!mesh) {
+          mesh = new THREE.Mesh(
+            unitCylGeo,
+            getStdMat(m.color, { emissive: m.color, emissiveIntensity: 0.75, metalness: 0.5 })
+          );
+          mesh.scale.set(0.65, 0.2, 0.65);
+          dynamicGroup.add(mesh);
+          mineMeshes.set(m.uid, mesh);
+        }
+        const gy = getGroundY(s.map, m.x, m.y);
+        mesh.position.set(simToWorldX(m.x), gy + 0.12, simToWorldZ(m.y));
+      }
+      for (const [uid, mesh] of mineMeshes) {
+        if (!activeMineIds.has(uid)) {
+          dynamicGroup.remove(mesh);
+          mineMeshes.delete(uid);
+        }
+      }
+
+      // --- 5. SYNC PROJECTILES ---
+      const activeProjIds = new Set<string>();
+      for (const p of s.projectiles) {
+        activeProjIds.add(p.uid);
+        let mesh = projMeshes.get(p.uid);
+        if (!mesh) {
+          mesh = new THREE.Mesh(
+            unitSphereGeo,
+            getStdMat(p.color, {
+              emissive: p.color,
+              emissiveIntensity: 1.35,
+              roughness: 0.2,
+            })
+          );
+          mesh.scale.setScalar(Math.max(0.24, p.radius * WORLD_SCALE * 0.8));
+          dynamicGroup.add(mesh);
+          projMeshes.set(p.uid, mesh);
+        }
+        const gy = getGroundY(s.map, p.x, p.y);
+        mesh.position.set(simToWorldX(p.x), Math.max(1.2, gy + 1.5), simToWorldZ(p.y));
+      }
+      for (const [uid, mesh] of projMeshes) {
+        if (!activeProjIds.has(uid)) {
+          dynamicGroup.remove(mesh);
+          projMeshes.delete(uid);
+        }
+      }
+
+      // --- 6. SYNC HAZARD ZONES (Circle Patrols & Paid Debuff Strike Zones) ---
+      const activeHazardIds = new Set<string>();
+      for (const hz of s.hazardZones) {
+        activeHazardIds.add(hz.uid);
+        let entry = hazardEntries.get(hz.uid);
+        const rWorld = hz.radius * WORLD_SCALE;
+        const wx = simToWorldX(hz.x);
+        const wz = simToWorldZ(hz.y);
+        const gy = getGroundY(s.map, hz.x, hz.y);
+
+        if (!entry) {
+          const grp = new THREE.Group();
+          grp.position.set(wx, gy + 0.18, wz);
+          const color = hz.kind === 'patrol_circle' ? '#22D3EE' : '#A855F7';
+          const discColor = hz.kind === 'patrol_circle' ? '#06B6D4' : '#22C55E';
+
+          const outerRing = new THREE.Mesh(
+            unitRingGeo,
+            new THREE.MeshBasicMaterial({
+              color,
+              transparent: true,
+              opacity: 0.85,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          outerRing.scale.setScalar(rWorld);
+          grp.add(outerRing);
+
+          const innerDisc = new THREE.Mesh(
+            unitDiscGeo,
+            new THREE.MeshBasicMaterial({
+              color: discColor,
+              transparent: true,
+              opacity: hz.kind === 'patrol_circle' ? 0.14 : 0.28,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          innerDisc.scale.setScalar(rWorld * 0.94);
+          grp.add(innerDisc);
+
+          const bubbles: THREE.Mesh[] = [];
+          if (hz.kind === 'debuff_zone') {
+            for (let b = 0; b < 6; b++) {
+              const bMesh = new THREE.Mesh(
+                unitSphereGeo,
+                new THREE.MeshBasicMaterial({
+                  color: b % 2 === 0 ? '#A855F7' : '#4ADE80',
+                  transparent: true,
+                  opacity: 0.72,
+                })
+              );
+              const ang = (b / 6) * Math.PI * 2;
+              const radFrac = 0.28 + (b % 3) * 0.22;
+              bMesh.position.set(
+                Math.cos(ang) * rWorld * radFrac,
+                0.35,
+                Math.sin(ang) * rWorld * radFrac
+              );
+              bMesh.scale.setScalar(0.35);
+              grp.add(bMesh);
+              bubbles.push(bMesh);
+            }
+          }
+
+          dynamicGroup.add(grp);
+          entry = { grp, outerRing, innerDisc, bubbles, kind: hz.kind };
+          hazardEntries.set(hz.uid, entry);
+        }
+
+        entry.grp.position.set(wx, gy + 0.18, wz);
+        entry.outerRing.rotation.z += rawDt * (entry.kind === 'patrol_circle' ? 1.8 : -1.2);
+        const pulse = 1 + Math.sin(nowSec * 4) * 0.03;
+        entry.innerDisc.scale.setScalar(rWorld * 0.94 * pulse);
+        for (let b = 0; b < entry.bubbles.length; b++) {
+          const bm = entry.bubbles[b];
+          const phase = (nowSec * 2.2 + b * 0.8) % 1;
+          bm.position.y = 0.2 + phase * 1.4;
+          bm.scale.setScalar(0.24 + Math.sin(phase * Math.PI) * 0.28);
+        }
+      }
+      for (const [uid, entry] of hazardEntries) {
+        if (!activeHazardIds.has(uid)) {
+          dynamicGroup.remove(entry.grp);
+          (entry.outerRing.material as THREE.Material).dispose();
+          (entry.innerDisc.material as THREE.Material).dispose();
+          for (const bm of entry.bubbles) (bm.material as THREE.Material).dispose();
+          hazardEntries.delete(uid);
+        }
+      }
+
+      // --- 7. SYNC 3D VISUAL EFFECTS ---
+      const activeFxIds = new Set<string>();
+      for (const fx of s.effects) {
+        activeFxIds.add(fx.uid);
+        let entry = effectEntries.get(fx.uid);
+        const tNorm = 1 - Math.max(0, fx.life / fx.maxLife);
+
+        if (!entry) {
+          const gy = getGroundY(s.map, fx.x, fx.y);
+          const wx = simToWorldX(fx.x);
+          const wz = simToWorldZ(fx.y);
+
+          if (fx.type === 'overdrive_explosion') {
+            camCtrl.triggerShake(1.75);
+            const dome = new THREE.Mesh(
+              unitSphereGeo,
+              new THREE.MeshBasicMaterial({
+                color: '#F97316',
+                transparent: true,
+                opacity: 0.78,
+                wireframe: false,
+              })
+            );
+            dome.position.set(wx, gy + 1.0, wz);
+            dynamicGroup.add(dome);
+            entry = { obj: dome, kind: 'explosion', maxLife: fx.maxLife, radius: fx.radius * WORLD_SCALE };
+          } else if (fx.type === 'drop_pod') {
+            // Slams down from orbit onto the track
+            const pod = new THREE.Mesh(
+              dropPodGeo,
+              getStdMat('#1E293B', { emissive: '#38BDF8', emissiveIntensity: 0.85, metalness: 0.75 })
+            );
+            pod.position.set(wx, gy + 18, wz);
+            dynamicGroup.add(pod);
+            entry = { obj: pod, kind: 'drop_pod', maxLife: fx.maxLife, radius: gy };
+          } else if (fx.type === 'lightning' && fx.x2 !== undefined && fx.y2 !== undefined) {
+            const gx2 = getGroundY(s.map, fx.x2, fx.y2);
+            const wx2 = simToWorldX(fx.x2);
+            const wz2 = simToWorldZ(fx.y2);
+            const pts: THREE.Vector3[] = [];
+            const segments = 6;
+            const startY = gy + 4.4;
+            const endY = gx2 + 1.4;
+            for (let k = 0; k <= segments; k++) {
+              const frac = k / segments;
+              const jitter = k === 0 || k === segments ? 0 : 0.9;
+              pts.push(
+                new THREE.Vector3(
+                  wx + (wx2 - wx) * frac + (Math.random() - 0.5) * jitter,
+                  startY + (endY - startY) * frac + (Math.random() - 0.5) * jitter * 0.7,
+                  wz + (wz2 - wz) * frac + (Math.random() - 0.5) * jitter
+                )
+              );
+            }
+            const boltGeo = new THREE.BufferGeometry().setFromPoints(pts);
+            const boltMat = new THREE.LineBasicMaterial({ color: fx.color });
+            const line = new THREE.Line(boltGeo, boltMat);
+            dynamicGroup.add(line);
+            entry = { obj: line, kind: 'lightning', maxLife: fx.maxLife, radius: fx.radius };
+          } else if (
+            (fx.type === 'tracer' || fx.type === 'beam' || fx.type === 'grapple') &&
+            fx.x2 !== undefined &&
+            fx.y2 !== undefined
+          ) {
+            const gx2 = getGroundY(s.map, fx.x2, fx.y2);
+            const cyl = new THREE.Mesh(
+              unitCylGeo,
+              getStdMat(fx.color, {
+                emissive: fx.color,
+                emissiveIntensity: 1.8,
+                transparent: true,
+                opacity: 0.9,
+              })
+            );
+            orientCylinderBetween(
+              cyl,
+              wx,
+              gy + 1.7,
+              wz,
+              simToWorldX(fx.x2),
+              gx2 + 1.4,
+              simToWorldZ(fx.y2),
+              fx.type === 'beam' ? 0.24 : fx.type === 'grapple' ? 0.12 : 0.08
+            );
+            dynamicGroup.add(cyl);
+            entry = { obj: cyl, kind: 'tracer', maxLife: fx.maxLife, radius: fx.radius };
+          } else if (fx.type === 'debris') {
+            const grp = new THREE.Group();
+            grp.position.set(wx, gy + 0.6, wz);
+            const velocities: THREE.Vector3[] = [];
+            const debMat = getStdMat(fx.color, { metalness: 0.5, roughness: 0.5 });
+            for (let d = 0; d < 8; d++) {
+              const chunk = new THREE.Mesh(debrisBoxGeo, debMat);
+              chunk.castShadow = !isSoftwareGl;
+              grp.add(chunk);
+              velocities.push(
+                new THREE.Vector3(
+                  (Math.random() - 0.5) * 14,
+                  5 + Math.random() * 9,
+                  (Math.random() - 0.5) * 14
+                )
+              );
+            }
+            dynamicGroup.add(grp);
+            entry = { obj: grp, kind: 'debris', maxLife: fx.maxLife, radius: fx.radius, velocities };
+          } else if (fx.type === 'explosion') {
+            const sph = new THREE.Mesh(
+              unitSphereGeo,
+              new THREE.MeshBasicMaterial({
+                color: fx.color,
+                transparent: true,
+                opacity: 0.78,
+              })
+            );
+            sph.position.set(wx, gy + 0.9, wz);
+            dynamicGroup.add(sph);
+            entry = { obj: sph, kind: 'explosion', maxLife: fx.maxLife, radius: fx.radius * WORLD_SCALE };
+          } else {
+            const rng = new THREE.Mesh(
+              unitRingGeo,
+              new THREE.MeshBasicMaterial({
+                color: fx.color,
+                transparent: true,
+                opacity: 0.85,
+                side: THREE.DoubleSide,
+              })
+            );
+            rng.position.set(wx, gy + 0.2, wz);
+            dynamicGroup.add(rng);
+            entry = { obj: rng, kind: 'ring', maxLife: fx.maxLife, radius: fx.radius * WORLD_SCALE };
+          }
+          effectEntries.set(fx.uid, entry);
+        }
+
+        if (entry.kind === 'drop_pod') {
+          const baseGround = entry.radius;
+          const dropFrac = Math.min(1, tNorm * 3.5);
+          entry.obj.position.y = baseGround + 1.25 + (1 - dropFrac) * 18;
+        } else if (entry.kind === 'explosion') {
+          const r = Math.max(0.4, entry.radius * (0.35 + tNorm * 0.75));
+          entry.obj.scale.setScalar(r);
+          const mat = (entry.obj as THREE.Mesh).material as THREE.MeshBasicMaterial;
+          mat.opacity = Math.max(0, (1 - tNorm) * 0.75);
+        } else if (entry.kind === 'ring') {
+          const r = Math.max(0.5, entry.radius * (0.25 + tNorm * 0.85));
+          entry.obj.scale.setScalar(r);
+          const mat = (entry.obj as THREE.Mesh).material as THREE.MeshBasicMaterial;
+          mat.opacity = Math.max(0, (1 - tNorm) * 0.85);
+        } else if (entry.kind === 'debris' && entry.velocities) {
+          const children = entry.obj.children;
+          for (let c = 0; c < children.length; c++) {
+            const vel = entry.velocities[c];
+            children[c].position.x += vel.x * rawDt;
+            children[c].position.y = Math.max(0, children[c].position.y + vel.y * rawDt);
+            children[c].position.z += vel.z * rawDt;
+            vel.y -= 24 * rawDt;
+            children[c].rotation.x += rawDt * 6;
+            children[c].rotation.y += rawDt * 5;
+          }
+        }
+      }
+      for (const [uid, entry] of effectEntries) {
+        if (!activeFxIds.has(uid)) {
+          dynamicGroup.remove(entry.obj);
+          if (entry.kind === 'lightning') {
+            (entry.obj as THREE.Line).geometry.dispose();
+            ((entry.obj as THREE.Line).material as THREE.Material).dispose();
+          } else if (entry.kind === 'explosion' || entry.kind === 'ring') {
+            ((entry.obj as THREE.Mesh).material as THREE.Material).dispose();
+          }
+          effectEntries.delete(uid);
+        }
+      }
+
+      // Update tiny particle pool (shells, steam, smoke, welding sparks)
+      for (let i = tinyParticles.length - 1; i >= 0; i--) {
+        const tp = tinyParticles[i];
+        tp.life -= rawDt;
+        if (tp.life <= 0) {
+          dynamicGroup.remove(tp.mesh);
+          tinyParticles.splice(i, 1);
+          continue;
+        }
+        tp.mesh.position.x += tp.vel.x * rawDt;
+        tp.mesh.position.y = Math.max(0.06, tp.mesh.position.y + tp.vel.y * rawDt);
+        tp.mesh.position.z += tp.vel.z * rawDt;
+        tp.vel.y -= tp.gravity * rawDt;
+        tp.mesh.scale.setScalar(Math.max(0.2, tp.life / tp.maxLife));
+      }
+
+      // --- 8. SELECTION, HOVER, ABILITY TARGETING & PLACEMENT GHOST ---
+      const selUid = selectedUidRef.current;
+      const selTower = selUid ? s.towers.find((t) => t.uid === selUid) : null;
+      if (selTower) {
+        const stats = s.getEffectiveTowerStats(selTower);
+        const def = getTowerById(selTower.defId)!;
+        const gy = getGroundY(s.map, selTower.x, selTower.y);
+        const wx = simToWorldX(selTower.x);
+        const wz = simToWorldZ(selTower.y);
+        selectRangeMesh.visible = true;
+        selectRangeMesh.position.set(wx, gy + 0.16, wz);
+        selectRangeMesh.scale.setScalar(Math.max(1, stats.range * WORLD_SCALE));
+
+        selectFootMesh.visible = true;
+        selectFootMesh.position.set(wx, gy + 0.18, wz);
+        selectFootMesh.scale.setScalar(def.visualConfig.footprintRadius * WORLD_SCALE * 1.15);
+      } else {
+        selectRangeMesh.visible = false;
+        selectFootMesh.visible = false;
+      }
+
+      if (!placingIdRef.current && !targetingAbilityRef.current && hoveredTowerUid && hoveredTowerUid !== selUid) {
+        const ht = s.towers.find((t) => t.uid === hoveredTowerUid);
+        if (ht) {
+          const def = getTowerById(ht.defId)!;
+          const gy = getGroundY(s.map, ht.x, ht.y);
+          hoverRingMesh.visible = true;
+          hoverRingMesh.position.set(simToWorldX(ht.x), gy + 0.17, simToWorldZ(ht.y));
+          hoverRingMesh.scale.setScalar(def.visualConfig.footprintRadius * WORLD_SCALE * 1.1);
+        } else {
+          hoverRingMesh.visible = false;
+        }
+      } else {
+        hoverRingMesh.visible = false;
+      }
+
+      // Targeted Hangar Ability Reticle
+      const activeTargetReq = targetingAbilityRef.current;
+      if (activeTargetReq && pointerInside) {
+        const wx = simToWorldX(hoveredSimPt.x);
+        const wz = simToWorldZ(hoveredSimPt.y);
+        const gy = getGroundY(s.map, hoveredSimPt.x, hoveredSimPt.y);
+        const rW = (activeTargetReq.ability.radius ?? 105) * WORLD_SCALE;
+        abilityReticleMesh.visible = true;
+        abilityReticleMesh.position.set(wx, gy + 0.25, wz);
+        abilityReticleMesh.scale.setScalar(rW);
+        abilityReticleMat.color.set(
+          activeTargetReq.ability.effectType === 'hangar_debuff_zone' ? '#A855F7' : '#22D3EE'
+        );
+        const costTag = activeTargetReq.ability.cashCost
+          ? ` [$${activeTargetReq.ability.cashCost.toLocaleString()}]`
+          : ' [FREE]';
+        setPlacementTooltip({
+          x: pointerScreen.x,
+          y: pointerScreen.y,
+          text: `CLICK TO DEPLOY: ${activeTargetReq.ability.name}${costTag}`,
+          valid: true,
+        });
+      } else {
+        abilityReticleMesh.visible = false;
+      }
+
+      const placingId = placingIdRef.current;
+      const pendingTouch = pendingTouchRef.current;
+      updateGhostForTower(placingId);
+
+      const previewPt = pendingTouch
+        ? { x: pendingTouch.simX, y: pendingTouch.simY }
+        : pointerInside
+        ? hoveredSimPt
+        : null;
+
+      if (!activeTargetReq && placingId && previewPt) {
+        const def = getTowerById(placingId);
+        if (def) {
+          const check = checkTowerPlacement(
+            previewPt.x,
+            previewPt.y,
+            def,
+            s.map,
+            s.towers,
+            s.cash
+          );
+          const wx = simToWorldX(previewPt.x);
+          const wz = simToWorldZ(previewPt.y);
+          const gy = getGroundY(s.map, previewPt.x, previewPt.y);
+          const wy = def.terrainType === 'Air' ? AIR_BASE_HEIGHT : gy;
+
+          ghostContainer.visible = true;
+          ghostContainer.position.set(wx, wy, wz);
+          const tint = check.valid ? '#10B981' : '#EF4444';
+          ghostRangeMat.color.set(tint);
+          ghostSphereMat.color.set(tint);
+
+          const baseRng = def.baseStats.range * (check.terrain === 'Cliff' ? 1.15 : 1) * WORLD_SCALE;
+          ghostRangeMesh.position.set(0, gy - wy + 0.2, 0);
+          ghostRangeMesh.scale.setScalar(Math.max(1, baseRng));
+          ghostSphere.scale.setScalar(Math.max(1, baseRng));
+
+          if (ghostModel) {
+            ghostModel.traverse((c) => {
+              if (c instanceof THREE.Mesh) {
+                const ghostTintMat = getStdMat(tint, {
+                  emissive: tint,
+                  emissiveIntensity: 0.45,
+                  transparent: true,
+                  opacity: 0.58,
+                });
+                c.material = ghostTintMat;
+              }
+            });
+          }
+
+          if (!pendingTouch) {
+            setPlacementTooltip({
+              x: pointerScreen.x,
+              y: pointerScreen.y,
+              text: check.valid
+                ? `${def.name} · $${def.placementCost}${check.terrain === 'Cliff' ? ' (Cliff +15% RNG)' : ''}`
+                : check.reason || 'Invalid Terrain',
+              valid: check.valid,
+            });
+          } else {
+            setPlacementTooltip(null);
+          }
+        }
+      } else if (!activeTargetReq) {
+        ghostContainer.visible = false;
+        setPlacementTooltip(null);
+      } else {
+        ghostContainer.visible = false;
+      }
+    };
+
+    const projectOverlayIndicators = () => {
+      const s = simRef.current;
+      const w = renderer.domElement.clientWidth;
+      const h = renderer.domElement.clientHeight;
+      if (w <= 0 || h <= 0) return;
+
+      const bars: ProjectedBar[] = [];
+
+      // Towers (HP bars + Frostpunk Chill/Morale/Engineer/Lockout status badges)
+      for (const t of s.towers) {
+        let statusTag: string | undefined;
+        let statusColor: string | undefined;
+        if (t.disabledLockTimer > 0) {
+          statusTag = `LOCKED ${Math.ceil(t.disabledLockTimer)}s`;
+          statusColor = '#FB7185';
+        } else if (t.engineerBoostTimer > 0) {
+          statusTag = `ENG 4X ${Math.ceil(t.engineerBoostTimer)}s`;
+          statusColor = '#FBBF24';
+        } else if (t.chillLevel >= 100) {
+          statusTag = 'FROZEN';
+          statusColor = '#7DD3FC';
+        } else if (t.chillLevel >= 40) {
+          statusTag = 'CHILLED -30%';
+          statusColor = '#38BDF8';
+        } else if (t.lowMoraleTimer > 0) {
+          statusTag = 'MORALE -25%';
+          statusColor = '#F87171';
+        }
+
+        if (t.hp < t.maxHp || t.shield > 0 || t.rebuildTimer > 0 || statusTag) {
+          const gy = getGroundY(s.map, t.x, t.y);
+          const def = getTowerById(t.defId)!;
+          const yOff = (def.terrainType === 'Air' ? AIR_BASE_HEIGHT : gy) + 3.6;
+          _projVec.set(simToWorldX(t.x), yOff, simToWorldZ(t.y));
+          _projVec.project(camera);
+          if (_projVec.z < 1) {
+            const sx = (_projVec.x * 0.5 + 0.5) * w;
+            const sy = (-_projVec.y * 0.5 + 0.5) * h;
+            bars.push({
+              uid: t.uid,
+              x: sx,
+              y: sy,
+              pct: t.rebuildTimer > 0 ? 0 : Math.max(0, t.hp / t.maxHp),
+              shieldPct: t.maxShield > 0 ? Math.min(1, t.shield / t.maxShield) : 0,
+              color: t.rebuildTimer > 0 ? '#38BDF8' : t.hp / t.maxHp > 0.45 ? '#10B981' : '#EF4444',
+              width: 44,
+              label: t.rebuildTimer > 0 ? `${Math.ceil(t.rebuildTimer)}s` : undefined,
+              statusTag,
+              statusColor,
+            });
+          }
+        }
+      }
+
+      // Enemies (Bosses always, others when damaged)
+      for (const e of s.enemies) {
+        const isBoss = e.traits.includes('Boss');
+        if (!isBoss && e.hp >= e.maxHp) continue;
+        const gy = getGroundY(s.map, e.x, e.y);
+        const yOff = (e.traits.includes('Flying') ? 7.2 : gy) + Math.max(2.6, e.radius * 0.2);
+        _projVec.set(simToWorldX(e.x), yOff, simToWorldZ(e.y));
+        _projVec.project(camera);
+        if (_projVec.z < 1) {
+          const sx = (_projVec.x * 0.5 + 0.5) * w;
+          const sy = (-_projVec.y * 0.5 + 0.5) * h;
+          bars.push({
+            uid: e.uid,
+            x: sx,
+            y: sy,
+            pct: Math.max(0, e.hp / e.maxHp),
+            color: e.freezeTimer > 0 ? '#38BDF8' : isBoss ? '#F43F5E' : '#EF4444',
+            width: isBoss ? 68 : 36,
+          });
+        }
+      }
+
+      // Allied Units HP bars + Hold the Line tag
+      for (const u of s.units) {
+        const showHold = Boolean(u.isHoldingLine);
+        if (!u.isTrain && !u.isMech && !u.isAutomaton && !u.isDropship && u.hp >= u.maxHp && !showHold) continue;
+        const gy = getGroundY(s.map, u.x, u.y);
+        const yOff = (u.isDropship ? 8.2 : u.isFlying ? 7.6 : gy) + 2.9;
+        _projVec.set(simToWorldX(u.x), yOff, simToWorldZ(u.y));
+        _projVec.project(camera);
+        if (_projVec.z < 1) {
+          const sx = (_projVec.x * 0.5 + 0.5) * w;
+          const sy = (-_projVec.y * 0.5 + 0.5) * h;
+          bars.push({
+            uid: u.uid,
+            x: sx,
+            y: sy,
+            pct: Math.max(0, u.hp / u.maxHp),
+            color: u.isDropship ? '#F59E0B' : '#38BDF8',
+            width: u.isTrain || u.isDropship ? 52 : 34,
+            statusTag: showHold ? 'HOLD' : undefined,
+            statusColor: showHold ? '#FBBF24' : undefined,
+          });
+        }
+      }
+
+      setOverlayBars(bars);
+
+      const floats: ProjectedFloatText[] = [];
+      for (const ft of s.floatingTexts) {
+        const gy = getGroundY(s.map, ft.x, ft.y);
+        _projVec.set(simToWorldX(ft.x), gy + 2.6 + (1 - ft.life / ft.maxLife) * 2.2, simToWorldZ(ft.y));
+        _projVec.project(camera);
+        if (_projVec.z < 1) {
+          floats.push({
+            uid: ft.uid,
+            x: (_projVec.x * 0.5 + 0.5) * w,
+            y: (-_projVec.y * 0.5 + 0.5) * h,
+            text: ft.text,
+            color: ft.color,
+            opacity: Math.max(0, Math.min(1, ft.life / ft.maxLife)),
+          });
+        }
+      }
+      setOverlayTexts(floats);
+    };
+
+    const tick = (nowMs: number) => {
+      if (disposed) return;
+      rafId = requestAnimationFrame(tick);
+
+      if (contextLost) return;
+      if (gl2 && fence) {
+        const res = gl2.clientWaitSync(fence, 0, 0);
+        if (res === gl2.TIMEOUT_EXPIRED) return;
+        gl2.deleteSync(fence);
+        fence = null;
+      }
+
+      const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - lastTime) / 1000));
+      lastTime = nowMs;
+
+      const s = simRef.current;
+      s.update(rawDt);
+      camCtrl.update(rawDt, camera);
+      syncEntitiesAndAnimate(rawDt, nowMs / 1000);
+
+      renderer.render(scene, camera);
+
+      if (gl2) {
+        fence = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl2.flush();
+      }
+
+      barAcc += rawDt;
+      if (barAcc >= 0.04) {
+        barAcc = 0;
+        projectOverlayIndicators();
+      }
+
+      hudAcc += rawDt;
+      if (hudAcc >= 0.08) {
+        hudAcc = 0;
+        const nextHud = s.getHUDState();
+        callbacksRef.current.onHudUpdate(nextHud);
+        callbacksRef.current.onMatchEndCheck(nextHud);
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+      camCtrl.dispose();
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('click', onClick);
+      renderer.domElement.removeEventListener('contextmenu', onContextMenu);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+
+      if (gl2 && fence) gl2.deleteSync(fence);
+
+      for (const g of terrain.disposables.geometries) g.dispose();
+      for (const tx of terrain.disposables.textures) tx.dispose();
+      for (const m of terrain.disposables.materials) m.dispose();
+      for (const [, entry] of enemyEntries) {
+        const bMat = entry.mesh.userData.bodyMat as THREE.MeshStandardMaterial | undefined;
+        if (bMat) bMat.dispose();
+      }
+      warmthRingGeo.dispose();
+      warmthRingMat.dispose();
+      iceCrystalGeo.dispose();
+      chilledMat.dispose();
+      frozenMat.dispose();
+      shellGeo.dispose();
+      puffGeo.dispose();
+      sparkGeo.dispose();
+      shellMat.dispose();
+      steamMat.dispose();
+      smokeMat.dispose();
+      sparkMat.dispose();
+      ringGeo.dispose();
+      selectRangeMat.dispose();
+      selectFootGeo.dispose();
+      abilityReticleMat.dispose();
+      ghostRangeMat.dispose();
+      ghostSphereMat.dispose();
+      shadowCircleGeo.dispose();
+      shadowMat.dispose();
+      unitCylGeo.dispose();
+      unitSphereGeo.dispose();
+      unitRingGeo.dispose();
+      unitDiscGeo.dispose();
+      debrisBoxGeo.dispose();
+      dropPodGeo.dispose();
+      envRT.dispose();
+      pmrem.dispose();
+      renderer.dispose();
+    };
+  }, [sim]);
+
+  return (
+    <div className="relative flex-1 min-h-0 w-full h-full overflow-hidden bg-[#080D14]">
+      <div
+        ref={mountRef}
+        className={`w-full h-full touch-none ${
+          placingTowerId || targetingAbility ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
+        }`}
+      />
+
+      {/* World-Projected 3D Health Bars, Status Badges & Damage Numbers (No backdrop-blur over WebGL) */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden">
+        {overlayBars.map((b) => (
+          <div
+            key={b.uid}
+            style={{
+              transform: `translate(${b.x - b.width / 2}px, ${b.y}px)`,
+              width: b.width,
+            }}
+            className="absolute top-0 left-0 flex flex-col items-center gap-0.5"
+          >
+            {b.statusTag && (
+              <div
+                style={{ color: b.statusColor || '#FACC15' }}
+                className="text-[9px] font-mono font-bold bg-slate-950/90 border border-slate-700 px-1 rounded whitespace-nowrap"
+              >
+                {b.statusTag}
+              </div>
+            )}
+            {b.label ? (
+              <div className="text-[10px] font-mono font-bold text-sky-300 text-center bg-slate-950/90 px-1 rounded w-full">
+                {b.label}
+              </div>
+            ) : b.pct < 1 || (b.shieldPct && b.shieldPct > 0) ? (
+              <div className="w-full h-1.5 bg-slate-950 border border-slate-800 rounded-xs overflow-hidden flex flex-col">
+                <div
+                  style={{ width: `${b.pct * 100}%`, backgroundColor: b.color }}
+                  className="h-full"
+                />
+                {b.shieldPct && b.shieldPct > 0 ? (
+                  <div
+                    style={{ width: `${b.shieldPct * 100}%` }}
+                    className="h-0.5 bg-sky-400"
+                  />
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ))}
+
+        {overlayTexts.map((ft) => (
+          <div
+            key={ft.uid}
+            style={{
+              transform: `translate(${ft.x}px, ${ft.y}px) translateX(-50%)`,
+              color: ft.color,
+              opacity: ft.opacity,
+            }}
+            className="absolute top-0 left-0 text-xs font-mono font-bold whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
+          >
+            {ft.text}
+          </div>
+        ))}
+
+        {placementTooltip && (
+          <div
+            style={{
+              transform: `translate(${placementTooltip.x + 14}px, ${placementTooltip.y - 18}px)`,
+            }}
+            className={`absolute top-0 left-0 px-2.5 py-1 rounded text-xs font-mono font-semibold border whitespace-nowrap ${
+              placementTooltip.valid
+                ? 'bg-[#0F1724] border-emerald-500 text-emerald-300'
+                : 'bg-[#1A0D12] border-rose-500 text-rose-300'
+            }`}
+          >
+            {placementTooltip.text}
+          </div>
+        )}
+      </div>
+
+      {/* Mobile Touch Confirm / Cancel Placement Floating Controls */}
+      {pendingTouchPlace && placingTowerId && (
+        <div
+          style={{
+            left: Math.max(80, Math.min(window.innerWidth - 80, pendingTouchPlace.screenX)),
+            top: Math.max(70, pendingTouchPlace.screenY - 56),
+          }}
+          className="absolute -translate-x-1/2 z-30 flex items-center gap-2 bg-[#0F1724] border border-slate-700 rounded-md px-2 py-1.5 shadow-xl"
+        >
+          <button
+            type="button"
+            disabled={!pendingTouchPlace.valid}
+            onClick={() => {
+              if (pendingTouchPlace.valid) {
+                onPlaceTower(pendingTouchPlace.simX, pendingTouchPlace.simY, false);
+                setPendingTouchPlace(null);
+              }
+            }}
+            className={`px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wider ${
+              pendingTouchPlace.valid
+                ? 'bg-emerald-600 text-white active:bg-emerald-500'
+                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+            }`}
+          >
+            ✓ {pendingTouchPlace.valid ? 'Deploy' : pendingTouchPlace.reason || 'Blocked'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPendingTouchPlace(null);
+              onCancelAction();
+            }}
+            className="px-2.5 py-1.5 rounded bg-rose-900/90 text-rose-200 text-xs font-bold"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

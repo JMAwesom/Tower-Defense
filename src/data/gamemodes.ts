@@ -1,0 +1,253 @@
+import { EnemyArchetype, GameModeConfig, GameModeId, WaveDefinition, WaveGroup } from '../types/game';
+
+export const ENEMY_ARCHETYPES: Record<string, EnemyArchetype> = {
+  zombie: {
+    id: 'zombie', name: 'Zombie', hp: 55, speed: 46, cashReward: 18, baseDamage: 5, radius: 11,
+    color: '#4D7C0F', accentColor: '#84CC16', traits: [], resistances: {},
+    attackType: 'none', attackDamage: 0, attackRange: 0, attackCooldown: 0,
+    description: 'Standard frontline undead foot soldier.',
+  },
+  speedy: {
+    id: 'speedy', name: 'Runner Zombie', hp: 42, speed: 82, cashReward: 20, baseDamage: 6, radius: 10,
+    color: '#0EA5E9', accentColor: '#BAE6FD', traits: [], resistances: {},
+    attackType: 'none', attackDamage: 0, attackRange: 0, attackCooldown: 0,
+    description: 'Fast-moving sprint zombie testing early fire rate.',
+  },
+  heavy: {
+    id: 'heavy', name: 'Brute Zombie', hp: 210, speed: 32, cashReward: 42, baseDamage: 14, radius: 15,
+    color: '#3F6212', accentColor: '#BEF264', traits: ['Armored'], resistances: { Bullet: 0.7 },
+    attackType: 'none', attackDamage: 0, attackRange: 0, attackCooldown: 0,
+    description: 'Bulky zombie with light 30% Bullet resistance.',
+  },
+  stealth_scout: {
+    id: 'stealth_scout', name: 'Stealth Scout', hp: 110, speed: 68, cashReward: 34, baseDamage: 10, radius: 11,
+    color: '#475569', accentColor: '#94A3B8', traits: ['Stealth'], resistances: {},
+    attackType: 'none', attackDamage: 0, attackRange: 0, attackCooldown: 0,
+    description: 'Camouflaged infiltrator requiring Stealth Detection to target.',
+  },
+  armored_zombie: {
+    id: 'armored_zombie', name: 'Armored Soldier', hp: 480, speed: 38, cashReward: 65, baseDamage: 18, radius: 15,
+    color: '#334155', accentColor: '#CBD5E1', traits: ['Armored'], resistances: { Bullet: 0.45, Fire: 0.65 },
+    attackType: 'single', attackDamage: 24, attackRange: 115, attackCooldown: 2.8,
+    description: 'Steel-plated undead firing light rifle rounds at nearby towers.',
+  },
+  flying_drone: {
+    id: 'flying_drone', name: 'Scout Drone', hp: 240, speed: 74, cashReward: 55, baseDamage: 15, radius: 13,
+    color: '#1E293B', accentColor: '#38BDF8', traits: ['Flying'], resistances: {},
+    attackType: 'single', attackDamage: 20, attackRange: 130, attackCooldown: 2.5,
+    description: 'Airborne hostile requiring Anti-Air targeting.',
+  },
+  revived_zombie: {
+    id: 'revived_zombie', name: 'Revived Hazmat', hp: 920, speed: 44, cashReward: 95, baseDamage: 22, radius: 16,
+    color: '#7C3AED', accentColor: '#C4B5FD', traits: ['Armored'], resistances: { Bullet: 0.5, Ice: 0.7 },
+    attackType: 'burn', attackDamage: 32, attackRange: 125, attackCooldown: 3.0, attackBurnDps: 14,
+    description: 'Irradiated trooper dealing burn damage to nearby towers.',
+  },
+  riot_tank: {
+    id: 'riot_tank', name: 'Riot Titan', hp: 2400, speed: 30, cashReward: 180, baseDamage: 35, radius: 19,
+    color: '#1E3A8A', accentColor: '#60A5FA', traits: ['Armored', 'StunImmune'], resistances: { Bullet: 0.35, Explosive: 0.7 },
+    attackType: 'stun', attackDamage: 45, attackRange: 120, attackCooldown: 3.4, attackStun: 1.4,
+    description: 'Heavily armored shock-trooper that stuns towers with riot blasts.',
+  },
+  stealth_assassin: {
+    id: 'stealth_assassin', name: 'Shadow Assassin', hp: 1450, speed: 78, cashReward: 140, baseDamage: 25, radius: 14,
+    color: '#312E81', accentColor: '#A855F7', traits: ['Stealth'], resistances: { Explosive: 0.65 },
+    attackType: 'snipe', attackDamage: 85, attackRange: 175, attackCooldown: 3.2,
+    description: 'Deadly cloaked hunter that snipes fragile backline towers.',
+  },
+  heavy_flyer: {
+    id: 'heavy_flyer', name: 'Assault Gunship', hp: 3200, speed: 56, cashReward: 240, baseDamage: 40, radius: 19,
+    color: '#7F1D1D', accentColor: '#F87171', traits: ['Flying', 'Armored'], resistances: { Bullet: 0.45, Melee: 0.1 },
+    attackType: 'aoe', attackDamage: 55, attackRange: 165, attackCooldown: 3.0, attackSplash: 75,
+    description: 'Armored airborne gunship firing explosive salvos at tower clusters.',
+  },
+  laser_trooper: {
+    id: 'laser_trooper', name: 'Apex Laser Guard', hp: 4600, speed: 45, cashReward: 320, baseDamage: 45, radius: 18,
+    color: '#0F172A', accentColor: '#22D3EE', traits: ['Armored', 'FreezeImmune'], resistances: { Bullet: 0.4, Laser: 0.65 },
+    attackType: 'snipe', attackDamage: 120, attackRange: 195, attackCooldown: 2.6,
+    description: 'Elite cybernetic sentinel capable of picking off towers from afar.',
+  },
+  void_stalker: {
+    id: 'void_stalker', name: 'Void Stalker', hp: 9500, speed: 58, cashReward: 480, baseDamage: 65, radius: 20,
+    color: '#4C1D95', accentColor: '#E879F9', traits: ['Stealth', 'Armored', 'StunImmune'], resistances: { Bullet: 0.35, Explosive: 0.5 },
+    attackType: 'aoe', attackDamage: 110, attackRange: 165, attackCooldown: 2.8, attackSplash: 85,
+    description: 'Stealthy Nightmare aberration bombarding defense clusters.',
+  },
+  calamity_titan: {
+    id: 'calamity_titan', name: 'Calamity Titan', hp: 24000, speed: 32, cashReward: 950, baseDamage: 100, radius: 24,
+    color: '#7F1D1D', accentColor: '#FACC15', traits: ['Armored', 'StunImmune', 'FreezeImmune'], resistances: { Bullet: 0.25, Explosive: 0.45, Fire: 0.5 },
+    attackType: 'stun', attackDamage: 180, attackRange: 175, attackCooldown: 3.2, attackSplash: 95, attackStun: 1.8,
+    description: 'Nightmare heavy colossus smashing and stunning entire defensive lines.',
+  },
+  // BOSSES
+  boss_plague_hound: {
+    id: 'boss_plague_hound', name: 'Plague Enforcer', hp: 5200, speed: 34, cashReward: 850, baseDamage: 150, radius: 25,
+    color: '#3F6212', accentColor: '#A3E635', traits: ['Boss', 'Armored', 'StunImmune'], resistances: { Bullet: 0.6 },
+    attackType: 'aoe', attackDamage: 85, attackRange: 165, attackCooldown: 3.0, attackSplash: 80,
+    description: 'Easy mode final boss launching corrosive mortar strikes.',
+  },
+  boss_plague_doctor: {
+    id: 'boss_plague_doctor', name: 'Revived Plague Doctor', hp: 18500, speed: 32, cashReward: 1800, baseDamage: 200, radius: 28,
+    color: '#4C1D95', accentColor: '#C084FC', traits: ['Boss', 'Armored', 'StunImmune'], resistances: { Bullet: 0.45, Fire: 0.6 },
+    attackType: 'burn', attackDamage: 120, attackRange: 195, attackCooldown: 2.8, attackSplash: 95, attackBurnDps: 40,
+    description: 'Intermediate boss unleashing toxic burning plagues onto tower groups.',
+  },
+  boss_eradicator_mk2: {
+    id: 'boss_eradicator_mk2', name: 'Eradicator MK II', hp: 48000, speed: 30, cashReward: 3500, baseDamage: 300, radius: 32,
+    color: '#991B1B', accentColor: '#F97316', traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'], resistances: { Bullet: 0.35, Explosive: 0.55 },
+    attackType: 'aoe', attackDamage: 210, attackRange: 225, attackCooldown: 2.5, attackSplash: 115,
+    description: 'Elite mechanical war-boss firing heavy missile barrages at towers.',
+  },
+  boss_apex_predator: {
+    id: 'boss_apex_predator', name: 'Apex Predator', hp: 115000, speed: 34, cashReward: 6500, baseDamage: 500, radius: 35,
+    color: '#1E1B4B', accentColor: '#38BDF8', traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'], resistances: { Bullet: 0.3, Explosive: 0.45, Laser: 0.7 },
+    attackType: 'stun', attackDamage: 340, attackRange: 250, attackCooldown: 2.2, attackSplash: 130, attackStun: 2.2,
+    description: 'Expert hyper-cyborg boss capable of sweeping shockwaves and tower obliteration.',
+  },
+  boss_calamity_sovereign: {
+    id: 'boss_calamity_sovereign', name: 'Calamity Sovereign', hp: 285000, speed: 29, cashReward: 14000, baseDamage: 999, radius: 38,
+    color: '#7F1D1D', accentColor: '#FDE047', traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'], resistances: { Bullet: 0.2, Explosive: 0.35, Fire: 0.4, Ice: 0.4, Laser: 0.65 },
+    attackType: 'aoe', attackDamage: 560, attackRange: 280, attackCooldown: 2.0, attackSplash: 150, attackStun: 1.5, attackBurnDps: 85,
+    description: 'Nightmare supreme boss wielding devastating AoE calamity blasts.',
+  },
+};
+
+export const GAME_MODES: GameModeConfig[] = [
+  {
+    id: 'easy', name: 'Easy', subtitle: '25 Waves · Plague Enforcer',
+    startingCash: 900, startingBaseHp: 200, totalWaves: 25, hpMultiplier: 0.85, speedMultiplier: 0.92,
+    goldReward: 450, crystalReward: 25,
+    description: 'Standard GDA training deployment. Introduces Armored & Stealth enemies before Plague Enforcer.',
+    bossName: 'Plague Enforcer',
+  },
+  {
+    id: 'intermediate', name: 'Intermediate', subtitle: '30 Waves · Revived Plague Doctor',
+    startingCash: 1050, startingBaseHp: 175, totalWaves: 30, hpMultiplier: 1.0, speedMultiplier: 1.0,
+    goldReward: 850, crystalReward: 65,
+    description: 'Introduces Flying Scout Drones, burn-dealing Revived Zombies, and the Revived Plague Doctor.',
+    bossName: 'Revived Plague Doctor',
+  },
+  {
+    id: 'elite', name: 'Elite', subtitle: '35 Waves · Eradicator MK II',
+    startingCash: 1300, startingBaseHp: 150, totalWaves: 35, hpMultiplier: 1.25, speedMultiplier: 1.04,
+    goldReward: 1500, crystalReward: 140,
+    description: 'Heavy armored assaults, Riot Titans, Shadow Assassins, and Eradicator MK II boss combat.',
+    bossName: 'Eradicator MK II',
+  },
+  {
+    id: 'expert', name: 'Expert', subtitle: '40 Waves · Apex Predator',
+    startingCash: 1750, startingBaseHp: 135, totalWaves: 40, hpMultiplier: 1.55, speedMultiplier: 1.08,
+    goldReward: 2400, crystalReward: 260,
+    description: 'Intense multi-trait swarms, Assault Gunships, Laser Guards, and the ruthless Apex Predator.',
+    bossName: 'Apex Predator',
+  },
+  {
+    id: 'nightmare', name: 'Nightmare', subtitle: '45 Waves · Calamity Sovereign',
+    startingCash: 2600, startingBaseHp: 120, totalWaves: 45, hpMultiplier: 2.0, speedMultiplier: 1.12,
+    goldReward: 4200, crystalReward: 520,
+    description: 'Peak TDX tactical challenge. Void Stalkers, Calamity Titans, and relentless tower-destroying bosses.',
+    bossName: 'Calamity Sovereign',
+  },
+  {
+    id: 'endless', name: 'Endless', subtitle: 'Infinite Scaling · Bosses Every 5 Waves',
+    startingCash: 1800, startingBaseHp: 150, totalWaves: 0, hpMultiplier: 1.35, speedMultiplier: 1.05,
+    goldReward: 180, crystalReward: 25,
+    description: 'Endless survival! Scales indefinitely with Boss waves every 5 rounds and cumulative Gold & Crystal payouts.',
+    bossName: 'Escalating Bosses',
+  },
+];
+
+export function generateWave(waveNumber: number, modeId: GameModeId, pathCount: number): WaveDefinition {
+  const groups: WaveGroup[] = [];
+  const lane = (idx: number) => idx % Math.max(1, pathCount);
+
+  // Early waves (1-6)
+  if (waveNumber === 1) {
+    groups.push({ enemyId: 'zombie', count: 7, interval: 1.1, delay: 0, pathIndex: 0 });
+  } else if (waveNumber === 2) {
+    groups.push({ enemyId: 'zombie', count: 10, interval: 0.95, delay: 0, pathIndex: 0 });
+  } else if (waveNumber === 3) {
+    groups.push({ enemyId: 'zombie', count: 8, interval: 0.85, delay: 0, pathIndex: 0 });
+    groups.push({ enemyId: 'speedy', count: 4, interval: 0.9, delay: 4, pathIndex: lane(1) });
+  } else if (waveNumber === 4) {
+    groups.push({ enemyId: 'speedy', count: 9, interval: 0.7, delay: 0, pathIndex: 0 });
+    groups.push({ enemyId: 'zombie', count: 8, interval: 0.8, delay: 2, pathIndex: lane(1) });
+  } else if (waveNumber === 5) {
+    groups.push({ enemyId: 'heavy', count: 3, interval: 1.8, delay: 0, pathIndex: 0 });
+    groups.push({ enemyId: 'zombie', count: 10, interval: 0.7, delay: 1.5, pathIndex: lane(1) });
+  } else if (waveNumber === 6) {
+    groups.push({ enemyId: 'stealth_scout', count: 6, interval: 1.0, delay: 0, pathIndex: 0 });
+    groups.push({ enemyId: 'heavy', count: 4, interval: 1.5, delay: 3, pathIndex: lane(1) });
+  } else {
+    // Procedural structured TDX progression for waves 7+
+    const scale = Math.max(1, waveNumber - 5);
+    if (waveNumber >= 7 && waveNumber < 16) {
+      groups.push({ enemyId: 'zombie', count: 8 + Math.floor(scale * 1.4), interval: 0.45, delay: 0, pathIndex: 0 });
+      groups.push({ enemyId: 'speedy', count: 5 + Math.floor(scale * 1.1), interval: 0.5, delay: 2, pathIndex: lane(1) });
+      groups.push({ enemyId: 'heavy', count: 3 + Math.floor(scale * 0.7), interval: 1.2, delay: 3, pathIndex: 0 });
+    }
+    if (waveNumber >= 8) {
+      groups.push({ enemyId: 'stealth_scout', count: 4 + Math.floor(scale * 0.8), interval: 0.75, delay: 1.5, pathIndex: lane(1) });
+    }
+    if (waveNumber >= 10) {
+      groups.push({ enemyId: 'armored_zombie', count: 4 + Math.floor(scale * 0.8), interval: 1.0, delay: 2.5, pathIndex: 0 });
+    }
+    if (waveNumber >= 12) {
+      groups.push({ enemyId: 'flying_drone', count: 4 + Math.floor(scale * 0.65), interval: 0.9, delay: 3, pathIndex: lane(1) });
+    }
+    if (waveNumber >= 15) {
+      groups.push({ enemyId: 'revived_zombie', count: 3 + Math.floor((waveNumber - 13) * 0.7), interval: 1.1, delay: 2, pathIndex: 0 });
+    }
+    if (waveNumber >= 19) {
+      groups.push({ enemyId: 'riot_tank', count: 2 + Math.floor((waveNumber - 18) * 0.45), interval: 1.6, delay: 4, pathIndex: lane(1) });
+      groups.push({ enemyId: 'stealth_assassin', count: 2 + Math.floor((waveNumber - 18) * 0.4), interval: 1.4, delay: 5, pathIndex: 0 });
+    }
+    if (waveNumber >= 23) {
+      groups.push({ enemyId: 'heavy_flyer', count: 2 + Math.floor((waveNumber - 22) * 0.4), interval: 1.7, delay: 4.5, pathIndex: lane(1) });
+    }
+    if (waveNumber >= 26) {
+      groups.push({ enemyId: 'laser_trooper', count: 2 + Math.floor((waveNumber - 25) * 0.45), interval: 1.5, delay: 5, pathIndex: 0 });
+    }
+    if (waveNumber >= 31) {
+      groups.push({ enemyId: 'void_stalker', count: 2 + Math.floor((waveNumber - 30) * 0.35), interval: 1.8, delay: 6, pathIndex: lane(1) });
+    }
+    if (waveNumber >= 36) {
+      groups.push({ enemyId: 'calamity_titan', count: 1 + Math.floor((waveNumber - 35) * 0.25), interval: 2.6, delay: 8, pathIndex: 0 });
+    }
+  }
+
+  // Mid-boss & Final Boss checkpoints
+  let bossAnnouncement: string | undefined;
+  const mode = GAME_MODES.find((m) => m.id === modeId)!;
+
+  if (modeId !== 'endless' && waveNumber === mode.totalWaves) {
+    const bossMap: Partial<Record<GameModeId, string>> = {
+      easy: 'boss_plague_hound',
+      intermediate: 'boss_plague_doctor',
+      elite: 'boss_eradicator_mk2',
+      expert: 'boss_apex_predator',
+      nightmare: 'boss_calamity_sovereign',
+      endless: 'boss_calamity_sovereign',
+    };
+    const bId = bossMap[modeId] ?? 'boss_calamity_sovereign';
+    groups.push({ enemyId: bId, count: 1, interval: 1, delay: 6, pathIndex: 0 });
+    bossAnnouncement = `BOSS DETECTED: ${ENEMY_ARCHETYPES[bId].name}`;
+  } else if (waveNumber % 10 === 0 || (modeId === 'endless' && waveNumber % 5 === 0)) {
+    let miniBossId = 'boss_plague_hound';
+    if (waveNumber >= 40) miniBossId = 'boss_calamity_sovereign';
+    else if (waveNumber >= 30) miniBossId = 'boss_apex_predator';
+    else if (waveNumber >= 20) miniBossId = 'boss_eradicator_mk2';
+    else if (waveNumber >= 15) miniBossId = 'boss_plague_doctor';
+
+    const count = modeId === 'endless' && waveNumber > 45 ? Math.min(3, Math.floor((waveNumber - 35) / 10)) : 1;
+    groups.push({ enemyId: miniBossId, count, interval: 4.5, delay: 6, pathIndex: 0 });
+    bossAnnouncement = `WARNING: ${ENEMY_ARCHETYPES[miniBossId].name} Approaching`;
+  }
+
+  return {
+    waveNumber,
+    groups,
+    waveBonusCash: 120 + waveNumber * 35,
+    bossAnnouncement,
+  };
+}

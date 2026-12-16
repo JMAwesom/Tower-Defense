@@ -1,0 +1,1339 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Play,
+  Pause,
+  SkipForward,
+  Volume2,
+  VolumeX,
+  LogOut,
+  Trash2,
+  Lock,
+  Shield,
+  Zap,
+  X,
+  RotateCcw,
+  RotateCw,
+  Crosshair,
+  Flame,
+  Snowflake,
+  Settings,
+  ZoomIn,
+  ZoomOut,
+  Plane,
+  Music,
+} from 'lucide-react';
+import { getTowerById } from '../data/towers';
+import {
+  computeTowerStats,
+  isTocTopPathConversion,
+  TargetMode,
+  UpgradeTier,
+} from '../data/towerSchema';
+import { getMapById } from '../data/maps';
+import { GAME_MODES } from '../data/gamemodes';
+import { FROSTPUNK_MAPS, FROSTPUNK_MODES } from '../data/frostpunkData';
+import { GameSimulation } from '../engine/simulation';
+import { Battlefield3D, TargetedAbilityRequest } from '../engine3d/Battlefield3D';
+import { musicManager, MusicManagerSnapshot } from '../audio/musicManager';
+import { GameModeId, GraphicsQuality, MatchHUDState, PlacedTower } from '../types/game';
+import { TowerIcon } from './TowerIcon';
+import { AudioPanel } from './AudioPanel';
+
+interface MatchViewProps {
+  mapId: string;
+  modeId: GameModeId;
+  loadout: string[];
+  graphicsQuality: GraphicsQuality;
+  touchConfirmPlacement: boolean;
+  onSetGraphicsQuality: (q: GraphicsQuality) => void;
+  onToggleTouchConfirm: () => void;
+  onMatchEnd: (result: {
+    victory: boolean;
+    wave: number;
+    goldEarned: number;
+    crystalsEarned: number;
+  }) => void;
+  onExit: () => void;
+}
+
+const TARGET_CYCLE: TargetMode[] = ['First', 'Last', 'Strongest', 'Weakest', 'Random'];
+const ABILITY_HOTKEYS = ['Z', 'X', 'C', 'V', 'F', 'G'];
+
+export const MatchView: React.FC<MatchViewProps> = ({
+  mapId,
+  modeId,
+  loadout,
+  graphicsQuality,
+  touchConfirmPlacement,
+  onSetGraphicsQuality,
+  onToggleTouchConfirm,
+  onMatchEnd,
+  onExit,
+}) => {
+  const map =
+    FROSTPUNK_MAPS.find((m) => m.id === mapId) ?? getMapById(mapId);
+  const modePool = map.realm === 'frostpunk' ? FROSTPUNK_MODES : GAME_MODES;
+  const mode = modePool.find((m) => m.id === modeId) ?? modePool[0];
+
+  const simRef = useRef<GameSimulation | null>(null);
+  if (!simRef.current) {
+    simRef.current = new GameSimulation(map, modeId);
+  }
+  const sim = simRef.current;
+
+  const [placingTowerId, setPlacingTowerId] = useState<string | null>(null);
+  const [selectedTowerUid, setSelectedTowerUid] = useState<string | null>(null);
+  const [targetingAbility, setTargetingAbility] = useState<TargetedAbilityRequest | null>(null);
+  const [hud, setHud] = useState<MatchHUDState>(() => sim.getHUDState());
+  const [musicSnap, setMusicSnap] = useState<MusicManagerSnapshot>(() => musicManager.getSnapshot());
+  const [showPauseModal, setShowPauseModal] = useState(false);
+  const [, setTick] = useState(0);
+
+  const cameraControlsRef = useRef<{
+    rotateBy: (rad: number) => void;
+    zoomBy: (factor: number) => void;
+  } | null>(null);
+
+  const selectedTowerUidRef = useRef<string | null>(null);
+  selectedTowerUidRef.current = selectedTowerUid;
+  const rewardClaimedRef = useRef(false);
+
+  useEffect(() => {
+    return musicManager.subscribe(() => setMusicSnap(musicManager.getSnapshot()));
+  }, []);
+
+  // Adaptive music state driver
+  useEffect(() => {
+    if (hud.realm === 'frostpunk') {
+      musicManager.setState(hud.isStormWave || hud.bossBar ? 'frostpunk_storm' : 'frostpunk_calm');
+    } else {
+      musicManager.setState(hud.bossBar ? 'tdx_boss' : 'tdx_wave');
+    }
+  }, [hud.realm, hud.isStormWave, Boolean(hud.bossBar)]);
+
+  const handleHudUpdate = useCallback((nextHud: MatchHUDState) => {
+    setHud(nextHud);
+    if (
+      selectedTowerUidRef.current &&
+      !simRef.current!.towers.some((t) => t.uid === selectedTowerUidRef.current)
+    ) {
+      setSelectedTowerUid(null);
+    }
+  }, []);
+
+  const handleMatchEndCheck = useCallback(
+    (nextHud: MatchHUDState) => {
+      if (
+        (nextHud.phase === 'VICTORY' || nextHud.phase === 'DEFEAT') &&
+        !rewardClaimedRef.current
+      ) {
+        rewardClaimedRef.current = true;
+        const isWin = nextHud.phase === 'VICTORY';
+        const isEndless = mode.id === 'endless' || mode.id === 'frost_endless';
+        const waveFraction =
+          mode.totalWaves > 0 ? nextHud.wave / mode.totalWaves : nextHud.wave / 10;
+        const goldEarned = isWin
+          ? mode.goldReward
+          : isEndless
+            ? nextHud.wave * mode.goldReward
+            : Math.round(mode.goldReward * waveFraction * 0.45);
+        const crystalsEarned = isWin
+          ? mode.crystalReward
+          : isEndless
+            ? nextHud.wave * mode.crystalReward
+            : Math.round(mode.crystalReward * waveFraction * 0.35);
+        onMatchEnd({ victory: isWin, wave: nextHud.wave, goldEarned, crystalsEarned });
+      }
+    },
+    [mode, onMatchEnd]
+  );
+
+  const handlePlaceTower = useCallback(
+    (simX: number, simY: number, shiftKey: boolean) => {
+      if (!placingTowerId) return;
+      const placed = sim.placeTower(placingTowerId, simX, simY);
+      if (placed) {
+        if (!shiftKey) {
+          setPlacingTowerId(null);
+        }
+        setSelectedTowerUid(placed.uid);
+        setHud(sim.getHUDState());
+      }
+    },
+    [placingTowerId, sim]
+  );
+
+  const handleActivateAbility = useCallback(
+    (req: TargetedAbilityRequest) => {
+      const cost = req.ability.cashCost ?? 0;
+      if (cost > 0 && hud.cash < cost) return;
+      if (req.ability.requiresTarget) {
+        setPlacingTowerId(null);
+        setTargetingAbility(req);
+        return;
+      }
+      const ok = req.towerUid
+        ? sim.triggerAbility(req.towerUid, req.ability.id)
+        : sim.triggerAbilityByType(req.towerDefId, req.ability.id);
+      if (ok) setHud(sim.getHUDState());
+    },
+    [hud.cash, sim]
+  );
+
+  const handleExecuteTargetedAbility = useCallback(
+    (simX: number, simY: number) => {
+      if (!targetingAbility) return;
+      const ok = targetingAbility.towerUid
+        ? sim.triggerAbility(targetingAbility.towerUid, targetingAbility.ability.id, simX, simY)
+        : sim.triggerAbilityByType(
+            targetingAbility.towerDefId,
+            targetingAbility.ability.id,
+            simX,
+            simY
+          );
+      setTargetingAbility(null);
+      if (ok) setHud(sim.getHUDState());
+    },
+    [targetingAbility, sim]
+  );
+
+  const handleCancelAction = useCallback(() => {
+    setPlacingTowerId(null);
+    setTargetingAbility(null);
+    setSelectedTowerUid(null);
+  }, []);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (e.key === 'Escape') {
+        if (showPauseModal) {
+          setShowPauseModal(false);
+          return;
+        }
+        setPlacingTowerId(null);
+        setTargetingAbility(null);
+        setSelectedTowerUid(null);
+      } else if (e.key >= '1' && e.key <= '6') {
+        const idx = Number(e.key) - 1;
+        const tid = loadout[idx];
+        if (tid) {
+          setTargetingAbility(null);
+          setPlacingTowerId((prev) => (prev === tid ? null : tid));
+          setSelectedTowerUid(null);
+        }
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        if (sim.phase === 'PREPARING') sim.startNextWave();
+        else sim.skipWave();
+        setHud(sim.getHUDState());
+      } else if ((e.key === 'Backspace' || e.key === 'Delete') && selectedTowerUidRef.current) {
+        const tw = sim.towers.find((t) => t.uid === selectedTowerUidRef.current);
+        if (tw && tw.disabledLockTimer <= 0) {
+          sim.sellTower(selectedTowerUidRef.current);
+          setSelectedTowerUid(null);
+          setHud(sim.getHUDState());
+        }
+      } else {
+        const abIdx = ABILITY_HOTKEYS.indexOf(e.key.toUpperCase());
+        if (abIdx !== -1) {
+          const currentHud = sim.getHUDState();
+          const item = currentHud.abilitySummary[abIdx];
+          if (item && item.readyCount > 0) {
+            handleActivateAbility({
+              towerDefId: item.towerId,
+              ability: item.ability,
+            });
+          }
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [loadout, sim, handleActivateAbility, showPauseModal]);
+
+  const handleRestartMatch = () => {
+    simRef.current = new GameSimulation(map, modeId);
+    rewardClaimedRef.current = false;
+    setPlacingTowerId(null);
+    setTargetingAbility(null);
+    setSelectedTowerUid(null);
+    setHud(simRef.current.getHUDState());
+  };
+
+  const selectedTower = selectedTowerUid
+    ? sim.towers.find((t) => t.uid === selectedTowerUid) ?? null
+    : null;
+  const selectedDef = selectedTower ? getTowerById(selectedTower.defId) ?? null : null;
+  const selectedStats = selectedTower ? sim.getEffectiveTowerStats(selectedTower) : null;
+
+  const renderPathColumn = (tower: PlacedTower, path: 'top' | 'bottom') => {
+    const def = getTowerById(tower.defId)!;
+    if (path === 'bottom' && def.isSinglePath) {
+      return (
+        <div className="p-2.5 rounded bg-[#0E1622] border border-slate-800 flex flex-col justify-center items-center text-center text-[11px] text-slate-500 min-h-[168px]">
+          <Lock className="w-4 h-4 mb-1.5 text-slate-600" />
+          Single-Path Tower
+        </div>
+      );
+    }
+
+    const level = path === 'top' ? tower.topLevel : tower.bottomLevel;
+    const otherLevel = path === 'top' ? tower.bottomLevel : tower.topLevel;
+    const maxCap = otherLevel >= 3 ? 2 : 5;
+    const lockedByCrosspath = otherLevel >= 3 && level >= 2;
+    const list: UpgradeTier[] = path === 'top' ? def.topPath : def.bottomPath;
+    const nextTier = list[level];
+    const cost = sim.getUpgradeCost(tower, path);
+    const canAfford =
+      cost !== null &&
+      hud.cash >= cost &&
+      tower.rebuildTimer <= 0 &&
+      tower.disabledLockTimer <= 0;
+
+    const curStats = computeTowerStats(def, tower.topLevel, tower.bottomLevel);
+    const nextStats = nextTier
+      ? computeTowerStats(
+          def,
+          path === 'top' ? tower.topLevel + 1 : tower.topLevel,
+          path === 'bottom' ? tower.bottomLevel + 1 : tower.bottomLevel
+        )
+      : curStats;
+
+    const tocConverted =
+      path === 'bottom' && isTocTopPathConversion(def.id, tower.topLevel, tower.bottomLevel);
+    let displayTitle = nextTier ? `${nextTier.level}. ${nextTier.name}` : '';
+    let displayDesc = nextTier ? nextTier.description : '';
+    if (tocConverted && nextTier) {
+      if (nextTier.level === 1) {
+        displayTitle = '1. Rapid Mobilization (Converted)';
+        displayDesc = '-15% Spawn Cooldown (Modern Logistics)';
+      } else if (nextTier.level === 2) {
+        displayTitle = '2. Fast-Track Deployment (Exosuits Removed)';
+        displayDesc = '-35% Total Spawn Cooldown (Exosuits replaced with faster unit deployment)';
+      }
+    }
+
+    const statDiffs: { label: string; before: string; after: string }[] = [];
+    if (nextTier && !lockedByCrosspath && level < maxCap) {
+      if (nextStats.damage !== curStats.damage) {
+        statDiffs.push({ label: 'DMG', before: `${curStats.damage}`, after: `${nextStats.damage}` });
+      }
+      if (nextStats.range !== curStats.range) {
+        statDiffs.push({ label: 'RNG', before: `${curStats.range}`, after: `${nextStats.range}` });
+      }
+      if (nextStats.fireRate !== curStats.fireRate && nextStats.fireRate > 0) {
+        statDiffs.push({
+          label: 'CD',
+          before: curStats.fireRate > 0 ? `${(1 / curStats.fireRate).toFixed(2)}s` : '-',
+          after: `${(1 / nextStats.fireRate).toFixed(2)}s`,
+        });
+      }
+      if (nextStats.maxHp !== curStats.maxHp) {
+        statDiffs.push({ label: 'HP', before: `${curStats.maxHp}`, after: `${nextStats.maxHp}` });
+      }
+      if (
+        nextStats.spawnsUnit &&
+        curStats.spawnsUnit &&
+        nextStats.spawnsUnit.spawnInterval !== curStats.spawnsUnit.spawnInterval
+      ) {
+        statDiffs.push({
+          label: 'SPAWN',
+          before: `${curStats.spawnsUnit.spawnInterval.toFixed(1)}s`,
+          after: `${nextStats.spawnsUnit.spawnInterval.toFixed(1)}s`,
+        });
+      }
+    }
+
+    return (
+      <div className="relative p-2.5 rounded bg-[#141E2D] border border-slate-700/80 flex flex-col justify-between min-h-[172px]">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-1">
+            <span
+              className={`text-[10px] font-bold uppercase tracking-wider ${
+                path === 'top' ? 'text-amber-400' : 'text-sky-400'
+              }`}
+            >
+              {def.isSinglePath ? 'PATH' : path === 'top' ? 'TOP' : 'BOT'} {level}/{maxCap}
+            </span>
+            <div className="flex items-center gap-0.5">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <span
+                  key={n}
+                  className={`w-2.5 h-1.5 rounded-xs ${
+                    n <= level
+                      ? path === 'top'
+                        ? 'bg-amber-400'
+                        : 'bg-sky-400'
+                      : n > maxCap
+                        ? 'bg-rose-950 border border-rose-800/70'
+                        : 'bg-slate-800'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          {lockedByCrosspath ? (
+            <div className="mt-3 p-2.5 rounded bg-rose-950/50 border border-rose-800/70 flex flex-col items-center justify-center text-center gap-1 min-h-[112px]">
+              <Lock className="w-5 h-5 text-rose-400" />
+              <span className="text-[11px] font-bold tracking-wide text-rose-300 uppercase">
+                Locked at Tier 2
+              </span>
+              <span className="text-[10px] text-rose-300/75">Opposite path ≥ 3</span>
+            </div>
+          ) : level >= maxCap || !nextTier ? (
+            <div className="mt-3 p-2.5 rounded bg-emerald-950/35 border border-emerald-700/50 flex items-center justify-center text-center min-h-[112px]">
+              <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                Max Upgraded
+              </span>
+            </div>
+          ) : (
+            <>
+              <div className="text-[11px] font-bold text-slate-100 leading-tight">
+                {displayTitle}
+              </div>
+              <div className="text-[10px] text-slate-400 leading-snug line-clamp-2">
+                {displayDesc}
+              </div>
+              {statDiffs.length > 0 && (
+                <div className="pt-1 space-y-0.5 border-t border-slate-800/80 text-[10px] font-mono tabular-nums">
+                  {statDiffs.slice(0, 3).map((sd) => (
+                    <div key={sd.label} className="flex items-center justify-between">
+                      <span className="text-slate-500">{sd.label}:</span>
+                      <span className="text-emerald-400">
+                        {sd.before} {'->'} {sd.after}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {!lockedByCrosspath && level < maxCap && nextTier && (
+          <button
+            onClick={() => {
+              sim.upgradeTower(tower.uid, path);
+              setHud(sim.getHUDState());
+              setTick((v) => v + 1);
+            }}
+            disabled={!canAfford}
+            className={`w-full mt-2 py-1.5 px-2 rounded text-[11px] font-bold font-mono tabular-nums transition-colors cursor-pointer ${
+              canAfford
+                ? path === 'top'
+                  ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                  : 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+            }`}
+          >
+            ${cost?.toLocaleString()}
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const cycleTargetMode = (tower: PlacedTower) => {
+    const idx = TARGET_CYCLE.indexOf(tower.targetMode);
+    const nextMode = TARGET_CYCLE[(idx + 1) % TARGET_CYCLE.length];
+    sim.setTargetMode(tower.uid, nextMode);
+    setTick((v) => v + 1);
+  };
+
+  const isGameOver = hud.phase === 'VICTORY' || hud.phase === 'DEFEAT';
+  const isFrostpunk = hud.realm === 'frostpunk';
+
+  return (
+    <div className="relative h-screen w-screen overflow-hidden bg-[#080D14] text-slate-100 select-none">
+      {/* Full-Viewport 3D Battlefield */}
+      <Battlefield3D
+        sim={sim}
+        placingTowerId={placingTowerId}
+        selectedTowerUid={selectedTowerUid}
+        targetingAbility={targetingAbility}
+        graphicsQuality={graphicsQuality}
+        touchConfirmPlacement={touchConfirmPlacement}
+        onRegisterCameraControls={(api) => {
+          cameraControlsRef.current = api;
+        }}
+        onSelectTower={setSelectedTowerUid}
+        onPlaceTower={handlePlaceTower}
+        onExecuteTargetedAbility={handleExecuteTargetedAbility}
+        onCancelAction={handleCancelAction}
+        onHudUpdate={handleHudUpdate}
+        onMatchEndCheck={handleMatchEndCheck}
+      />
+
+      {/* TOP-CENTER TACTICAL HUD + FROSTPUNK TELEMETRY + BOSS BAR */}
+      <div className="absolute top-2 safe-pt left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 pointer-events-none max-w-[96vw]">
+        <div className="pointer-events-auto bg-[#0D1521] border border-slate-700/90 rounded-md px-3 py-1.5 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5 shadow-2xl">
+          {/* Wave & Hostiles */}
+          <div className="flex items-center gap-3 text-xs tabular-nums">
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 block leading-none">
+                Wave
+              </span>
+              <span className="font-mono text-sm font-bold text-amber-400">
+                {hud.wave}
+                {hud.totalWaves > 0 ? `/${hud.totalWaves}` : ' ∞'}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 block leading-none">
+                Hostiles
+              </span>
+              <span className="font-mono text-sm font-bold text-slate-100">
+                {hud.enemiesRemaining}
+              </span>
+            </div>
+          </div>
+
+          <span className="h-6 w-px bg-slate-800 hidden sm:block" aria-hidden="true" />
+
+          {/* Base / Generator Flame HP */}
+          <div className="w-28 sm:w-32">
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums mb-0.5">
+              <span className={`font-semibold flex items-center gap-1 ${isFrostpunk ? 'text-orange-300' : 'text-slate-400'}`}>
+                {isFrostpunk && <Flame className="w-3 h-3 text-orange-400" />}
+                {isFrostpunk ? 'FLAME HP' : 'BASE HP'}
+              </span>
+              <span
+                className={
+                  hud.baseHp > hud.maxBaseHp * 0.4 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'
+                }
+              >
+                {hud.baseHp}/{hud.maxBaseHp}
+              </span>
+            </div>
+            <div className="h-2 bg-slate-900 border border-slate-800 rounded-xs overflow-hidden">
+              <div
+                className={`h-full transition-all duration-150 ${
+                  isFrostpunk
+                    ? hud.baseHp > hud.maxBaseHp * 0.4
+                      ? 'bg-orange-500'
+                      : 'bg-rose-500'
+                    : hud.baseHp > hud.maxBaseHp * 0.4
+                      ? 'bg-emerald-500'
+                      : 'bg-rose-500'
+                }`}
+                style={{
+                  width: `${Math.max(0, Math.min(100, (hud.baseHp / hud.maxBaseHp) * 100))}%`,
+                }}
+              />
+            </div>
+          </div>
+
+          {/* Frostpunk Weather + Overdrive */}
+          {isFrostpunk && (
+            <>
+              <div
+                className={`px-2 py-1 rounded border text-[10px] font-mono font-bold flex items-center gap-1.5 ${
+                  hud.isStormWave
+                    ? 'bg-sky-950/90 border-sky-400 text-sky-200'
+                    : 'bg-[#142030] border-slate-700 text-slate-300'
+                }`}
+              >
+                <Snowflake className="w-3 h-3 text-sky-400" />
+                {hud.isStormWave ? '-90°C BLIZZARD' : '-20°C FROST'}
+                {hud.frozenCount > 0 && (
+                  <span className="text-rose-300">· {hud.frozenCount} FRZ</span>
+                )}
+              </div>
+
+              <button
+                onClick={() => {
+                  sim.triggerGeneratorOverdrive();
+                  setHud(sim.getHUDState());
+                }}
+                disabled={hud.overdriveCooldown > 0 || hud.cash < hud.overdriveCost}
+                title="Heats entire map & melts Frost for 16s — 25% Explosion Risk!"
+                className={`px-2.5 py-1 rounded border text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                  hud.overdriveActiveTimer > 0
+                    ? 'bg-orange-500 border-orange-300 text-slate-950'
+                    : hud.overdriveCooldown <= 0 && hud.cash >= hud.overdriveCost
+                      ? 'bg-orange-500/20 hover:bg-orange-500 hover:text-slate-950 border-orange-500/70 text-orange-300'
+                      : 'bg-slate-800 border-slate-700 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                <Flame className="w-3.5 h-3.5" />
+                {hud.overdriveActiveTimer > 0
+                  ? `OVERDRIVE ${Math.ceil(hud.overdriveActiveTimer)}s`
+                  : hud.overdriveCooldown > 0
+                    ? `Overdrive ${Math.ceil(hud.overdriveCooldown)}s`
+                    : `Overdrive $${hud.overdriveCost} (25% Risk)`}
+              </button>
+            </>
+          )}
+
+          {/* Cash */}
+          <div className="px-2.5 py-1 rounded bg-[#142030] border border-amber-500/40 font-mono text-sm font-bold text-amber-300 tabular-nums">
+            ${hud.cash.toLocaleString()}
+          </div>
+
+          {/* Speed */}
+          <div className="flex items-center gap-0.5 p-0.5 rounded bg-[#142030] border border-slate-800">
+            {([0, 1, 1.5, 2] as const).map((spd) => (
+              <button
+                key={spd}
+                onClick={() => {
+                  sim.gameSpeed = spd;
+                  setHud(sim.getHUDState());
+                }}
+                className={`px-2 py-1 rounded text-[11px] font-mono font-bold transition-colors cursor-pointer ${
+                  hud.gameSpeed === spd
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'text-slate-400 hover:text-slate-100'
+                }`}
+                title={spd === 0 ? 'Pause' : `${spd}x Speed`}
+              >
+                {spd === 0 ? <Pause className="w-3.5 h-3.5" /> : `${spd}x`}
+              </button>
+            ))}
+          </div>
+
+          <button
+            onClick={() => {
+              sim.autoSkip = !sim.autoSkip;
+              setHud(sim.getHUDState());
+            }}
+            className={`px-2 py-1 rounded text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+              hud.autoSkip
+                ? 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300'
+                : 'bg-[#142030] border-slate-800 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Auto
+          </button>
+
+          <button
+            onClick={() => {
+              sim.showDamageNumbers = !sim.showDamageNumbers;
+              setHud(sim.getHUDState());
+            }}
+            className={`hidden sm:inline-flex px-2 py-1 rounded text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+              hud.showDamageNumbers
+                ? 'bg-slate-700 border-slate-600 text-slate-100'
+                : 'bg-[#142030] border-slate-800 text-slate-500'
+            }`}
+          >
+            DMG
+          </button>
+
+          {/* Wave Button */}
+          <button
+            onClick={() => {
+              if (hud.phase === 'PREPARING') sim.startNextWave();
+              else sim.skipWave();
+              setHud(sim.getHUDState());
+            }}
+            disabled={hud.phase === 'WAVE_ACTIVE' && !hud.canSkipWave}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-bold uppercase tracking-wide transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+              hud.phase === 'PREPARING' || hud.canSkipWave
+                ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                : 'bg-slate-800 text-slate-400 cursor-not-allowed'
+            }`}
+          >
+            {hud.phase === 'PREPARING' ? (
+              <Play className="w-3.5 h-3.5 fill-current" />
+            ) : (
+              <SkipForward className="w-3.5 h-3.5" />
+            )}
+            {hud.phase === 'PREPARING'
+              ? hud.wave === 0
+                ? 'Start Wave 1'
+                : hud.skipCountdown > 0
+                  ? `Next (${hud.skipCountdown}s)`
+                  : `Wave ${hud.wave + 1}`
+              : hud.canSkipWave
+                ? 'Skip Wave'
+                : `Skip (${hud.skipCountdown}s)`}
+          </button>
+
+          <button
+            onClick={() => setShowPauseModal(true)}
+            className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 cursor-pointer"
+            title="Settings & Audio"
+            aria-label="Settings and Audio"
+          >
+            <Settings className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            onClick={onExit}
+            className="p-1.5 rounded bg-slate-800 hover:bg-rose-950 border border-slate-700 hover:border-rose-600 text-slate-300 hover:text-rose-200 transition-colors cursor-pointer"
+            title="Exit to Lobby"
+            aria-label="Exit Match"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Targeted Ability Instruction Banner */}
+        {targetingAbility && (
+          <div className="pointer-events-auto px-4 py-1.5 rounded bg-sky-950 border-2 border-sky-400 text-xs font-bold text-sky-100 flex items-center gap-3 shadow-xl">
+            <Crosshair className="w-4 h-4 text-sky-300" />
+            <span>
+              CLICK MAP TO DEPLOY {targetingAbility.ability.name.toUpperCase()}
+              {targetingAbility.ability.cashCost
+                ? ` ($${targetingAbility.ability.cashCost.toLocaleString()})`
+                : ''}{' '}
+              — RIGHT-CLICK / ESC TO CANCEL
+            </span>
+            <button
+              onClick={() => setTargetingAbility(null)}
+              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+
+        {/* Boss Health Bar */}
+        {hud.bossBar && (
+          <div className="w-[540px] max-w-[92vw] bg-[#120910] border-2 border-rose-500/80 rounded-md px-4 py-2 shadow-2xl">
+            <div className="flex items-center justify-between text-xs font-bold mb-1">
+              <span className="text-rose-300 font-display text-base uppercase tracking-wider">
+                {hud.bossBar.name}
+              </span>
+              <span className="font-mono text-rose-200 tabular-nums">
+                {hud.bossBar.hp.toLocaleString()} / {hud.bossBar.maxHp.toLocaleString()}
+              </span>
+            </div>
+            <div className="h-3 bg-slate-950 border border-rose-900/70 rounded-xs overflow-hidden">
+              <div
+                className="h-full bg-rose-500 transition-all duration-100"
+                style={{
+                  width: `${Math.max(0, Math.min(100, (hud.bossBar.hp / hud.bossBar.maxHp) * 100))}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Banner */}
+        {hud.bannerMessage && !hud.bossBar && !targetingAbility && (
+          <div className="px-4 py-1 rounded bg-[#0D1521] border border-amber-500/50 text-xs font-semibold text-amber-300 tracking-wide">
+            {hud.bannerMessage}
+          </div>
+        )}
+      </div>
+
+      {/* TOP-RIGHT COMPACT AUDIO MINI-WIDGET */}
+      <div className="hidden md:flex absolute top-3 right-3 z-20 items-center gap-2 px-2.5 py-1.5 rounded-md bg-[#0D1521] border border-slate-700/90 text-[11px] shadow-xl">
+        <Music className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+        <span className="max-w-[140px] truncate font-medium text-slate-200">
+          {musicSnap.nowPlayingTitle}
+        </span>
+        <button
+          onClick={() => {
+            musicManager.unlock();
+            musicManager.skipPhrase();
+          }}
+          className="p-1 rounded hover:bg-slate-800 text-slate-300 cursor-pointer"
+          title="Skip Music Phrase"
+        >
+          <SkipForward className="w-3 h-3" />
+        </button>
+        <button
+          onClick={() => {
+            musicManager.unlock();
+            musicManager.setMuted(!musicSnap.muted);
+          }}
+          className="p-1 rounded hover:bg-slate-800 text-slate-300 cursor-pointer"
+          title={musicSnap.muted ? 'Unmute Audio' : 'Mute Audio'}
+        >
+          {musicSnap.muted ? (
+            <VolumeX className="w-3.5 h-3.5 text-rose-400" />
+          ) : (
+            <Volume2 className="w-3.5 h-3.5 text-sky-400" />
+          )}
+        </button>
+      </div>
+
+      {/* LEFT-SIDE INSPECTOR PANEL */}
+      {selectedTower && selectedDef && selectedStats && (
+        <aside className="absolute top-20 left-2 sm:left-3 bottom-28 w-[340px] max-w-[92vw] z-20 bg-[#0D1521] border border-slate-700 rounded-md p-3 flex flex-col justify-between overflow-y-auto shadow-2xl">
+          <div className="space-y-2.5">
+            {/* Header */}
+            <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-800">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <TowerIcon tower={selectedDef} size={38} className="shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-display text-lg font-bold text-slate-100 truncate leading-tight">
+                    {selectedDef.name}
+                  </div>
+                  <div className="text-[11px] font-mono text-amber-400">
+                    {selectedDef.isSinglePath
+                      ? `Level ${selectedTower.topLevel}/5`
+                      : `Path ${selectedTower.topLevel}-${selectedTower.bottomLevel}`}
+                    {selectedTower.terrainPlacedOn === 'Cliff' && ' · Cliff +15% RNG'}
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedTowerUid(null)}
+                className="p-1 rounded text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Close Inspector"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Frostpunk Status Badges */}
+            {isFrostpunk && (
+              <div className="flex flex-wrap gap-1.5 text-[10px] font-mono font-bold">
+                <span
+                  className={`px-2 py-0.5 rounded border ${
+                    selectedTower.chillLevel >= 100
+                      ? 'bg-sky-950 border-sky-400 text-sky-200'
+                      : selectedTower.chillLevel >= 40
+                        ? 'bg-sky-900/50 border-sky-500/50 text-sky-300'
+                        : selectedTower.isWarm
+                          ? 'bg-orange-950/60 border-orange-500/50 text-orange-300'
+                          : 'bg-slate-800 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  {selectedTower.chillLevel >= 100
+                    ? 'FROZEN (0% FIRE)'
+                    : selectedTower.chillLevel >= 40
+                      ? `CHILLED -30% (${Math.round(selectedTower.chillLevel)}%)`
+                      : selectedTower.isWarm
+                        ? 'WARMTH PROTECTED'
+                        : `CHILL ${Math.round(selectedTower.chillLevel)}%`}
+                </span>
+
+                {selectedTower.lowMoraleTimer > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-rose-950 border border-rose-600 text-rose-200">
+                    LOW MORALE -25% ({Math.ceil(selectedTower.lowMoraleTimer)}s)
+                  </span>
+                )}
+                {selectedTower.engineerBoostTimer > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400 text-amber-200">
+                    CHIEF ENG 4x ({Math.ceil(selectedTower.engineerBoostTimer)}s)
+                  </span>
+                )}
+                {selectedTower.disabledLockTimer > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-rose-950 border border-rose-500 text-rose-200">
+                    LOCKED DISABLED ({Math.ceil(selectedTower.disabledLockTimer)}s)
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Tower HP Bar */}
+            <div className="p-2 rounded bg-[#141E2D] border border-slate-800 space-y-1">
+              <div className="flex items-center justify-between text-[11px] tabular-nums">
+                <span className="text-slate-400 font-semibold flex items-center gap-1">
+                  <Shield className="w-3.5 h-3.5 text-emerald-400" /> Tower HP
+                </span>
+                <span className="font-mono font-semibold text-slate-200">
+                  {Math.ceil(selectedTower.hp)} / {selectedTower.maxHp}
+                  {selectedTower.shield > 0 ? ` (+${Math.ceil(selectedTower.shield)})` : ''}
+                </span>
+              </div>
+              <div className="h-2 bg-slate-950 rounded-xs overflow-hidden">
+                <div
+                  className={`h-full ${
+                    selectedTower.hp / selectedTower.maxHp > 0.5
+                      ? 'bg-emerald-500'
+                      : selectedTower.hp / selectedTower.maxHp > 0.25
+                        ? 'bg-amber-500'
+                        : 'bg-rose-500'
+                  }`}
+                  style={{
+                    width: `${Math.max(0, Math.min(100, (selectedTower.hp / selectedTower.maxHp) * 100))}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Kills, Damage & Targeting */}
+            <div className="grid grid-cols-3 gap-1.5 text-[11px] tabular-nums">
+              <div className="p-2 rounded bg-[#141E2D] border border-slate-800">
+                <div className="text-[10px] text-slate-500 uppercase">Kills</div>
+                <div className="font-mono font-bold text-slate-100">
+                  {selectedTower.kills.toLocaleString()}
+                </div>
+              </div>
+              <div className="p-2 rounded bg-[#141E2D] border border-slate-800">
+                <div className="text-[10px] text-slate-500 uppercase">Total DMG</div>
+                <div className="font-mono font-bold text-amber-400">
+                  {Math.round(selectedTower.totalDamage).toLocaleString()}
+                </div>
+              </div>
+              <button
+                onClick={() => cycleTargetMode(selectedTower)}
+                className="p-2 rounded bg-[#182538] hover:bg-[#1F3047] border border-sky-500/40 text-left cursor-pointer transition-colors"
+                title="Click to cycle targeting priority"
+              >
+                <div className="text-[10px] text-sky-400 uppercase flex items-center gap-1">
+                  <Crosshair className="w-3 h-3" /> Target
+                </div>
+                <div className="font-mono font-bold text-slate-100 truncate">
+                  {selectedTower.targetMode}
+                </div>
+              </button>
+            </div>
+
+            {/* Stats Strip */}
+            <div className="grid grid-cols-3 gap-1.5 px-2.5 py-1.5 rounded bg-[#0A1019] border border-slate-800 text-[10px] font-mono tabular-nums">
+              <div>
+                <span className="text-slate-500">DMG </span>
+                <span className="text-slate-200">{selectedStats.damage}</span>
+              </div>
+              <div>
+                <span className="text-slate-500">RNG </span>
+                <span className="text-slate-200">{selectedStats.range}</span>
+              </div>
+              <div>
+                <span className="text-slate-500">CD </span>
+                <span className="text-slate-200">
+                  {selectedStats.fireRate > 0 ? `${(1 / selectedStats.fireRate).toFixed(2)}s` : '-'}
+                </span>
+              </div>
+            </div>
+
+            {/* Hangar 5-0 VTOL Mode Toggle */}
+            {selectedTower.defId === 'hangar' && selectedTower.topLevel >= 5 && (
+              <button
+                onClick={() => {
+                  sim.toggleHangarVtolMode(selectedTower.uid);
+                  setTick((v) => v + 1);
+                }}
+                className="w-full px-2.5 py-1.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/50 text-sky-300 text-xs font-semibold flex items-center justify-between cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Plane className="w-3.5 h-3.5" />
+                  Heavy VTOL AI Mode
+                </span>
+                <span className="font-mono text-amber-300">
+                  {selectedTower.vtolHuntBoss ? 'HUNT BOSS' : 'GUARD SPOT'}
+                </span>
+              </button>
+            )}
+
+            {/* Spawner Live Interval Telemetry */}
+            {selectedStats.spawnsUnit && (
+              <div className="p-2 rounded bg-[#0A1019] border border-slate-800 text-[11px] space-y-0.5 tabular-nums">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">Deploys</span>
+                  <span className="font-semibold text-sky-300">
+                    {selectedStats.spawnsUnit.unitName} ({selectedStats.spawnsUnit.hp.toLocaleString()} HP)
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">Spawn Interval</span>
+                  <span className="font-mono text-emerald-400">
+                    {selectedStats.spawnCooldownReductionPct &&
+                    selectedStats.spawnCooldownReductionPct > 0 &&
+                    selectedStats.baseSpawnInterval ? (
+                      <>
+                        {selectedStats.baseSpawnInterval.toFixed(1)}s {'->'}{' '}
+                        {selectedStats.spawnsUnit.spawnInterval.toFixed(1)}s (-
+                        {Math.round(selectedStats.spawnCooldownReductionPct * 100)}%)
+                      </>
+                    ) : (
+                      `${selectedStats.spawnsUnit.spawnInterval.toFixed(1)}s`
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Weapon Mode Switcher */}
+            {selectedStats.weaponModes && selectedStats.weaponModes.length > 0 && (
+              <div className="grid grid-cols-2 gap-1">
+                {selectedStats.weaponModes.map((wm, idx) => (
+                  <button
+                    key={wm.id}
+                    onClick={() => {
+                      sim.setWeaponMode(selectedTower.uid, idx);
+                      setTick((v) => v + 1);
+                    }}
+                    className={`px-2 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer truncate ${
+                      selectedTower.selectedWeaponModeIndex === idx
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'bg-[#141E2D] text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    {wm.name}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Selected Tower Abilities (with Paid [$Cost] support) */}
+            {selectedStats.abilities.length > 0 && (
+              <div className="space-y-1">
+                {selectedStats.abilities.map((ab) => {
+                  const cd = selectedTower.abilityCooldowns[ab.id] ?? 0;
+                  const cost = ab.cashCost ?? 0;
+                  const affordable = hud.cash >= cost;
+                  const blocked =
+                    cd > 0 ||
+                    !affordable ||
+                    selectedTower.rebuildTimer > 0 ||
+                    selectedTower.disabledLockTimer > 0 ||
+                    selectedTower.chillLevel >= 100;
+                  return (
+                    <button
+                      key={ab.id}
+                      disabled={blocked}
+                      onClick={() =>
+                        handleActivateAbility({
+                          towerUid: selectedTower.uid,
+                          towerDefId: selectedTower.defId,
+                          ability: ab,
+                        })
+                      }
+                      title={ab.description}
+                      className={`w-full px-2.5 py-1.5 rounded text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        !blocked
+                          ? 'bg-emerald-500/20 border border-emerald-500/60 text-emerald-300 hover:bg-emerald-500/30'
+                          : 'bg-slate-800 border border-slate-700 text-slate-500 cursor-not-allowed'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        <Zap className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{ab.name}</span>
+                        {cost > 0 && (
+                          <span className="font-mono text-[10px] text-amber-300 shrink-0">
+                            [${cost.toLocaleString()}]
+                          </span>
+                        )}
+                      </span>
+                      <span className="font-mono tabular-nums shrink-0">
+                        {cd > 0
+                          ? `${Math.ceil(cd)}s`
+                          : !affordable
+                            ? 'LOW $'
+                            : ab.requiresTarget
+                              ? 'TARGET'
+                              : 'READY'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Paths */}
+            <div className="grid grid-cols-2 gap-2">
+              {renderPathColumn(selectedTower, 'top')}
+              {renderPathColumn(selectedTower, 'bottom')}
+            </div>
+          </div>
+
+          <button
+            disabled={selectedTower.disabledLockTimer > 0}
+            onClick={() => {
+              if (selectedTower.disabledLockTimer > 0) return;
+              sim.sellTower(selectedTower.uid);
+              setSelectedTowerUid(null);
+              setHud(sim.getHUDState());
+            }}
+            className={`mt-3 w-full py-2 px-3 rounded border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shrink-0 tabular-nums ${
+              selectedTower.disabledLockTimer > 0
+                ? 'bg-slate-900 border-slate-700 text-slate-500 cursor-not-allowed'
+                : 'bg-rose-950/75 hover:bg-rose-600 border-rose-700/70 text-rose-200 hover:text-white cursor-pointer'
+            }`}
+          >
+            {selectedTower.disabledLockTimer > 0 ? (
+              <>
+                <Lock className="w-3.5 h-3.5" />
+                LOCKED ({Math.ceil(selectedTower.disabledLockTimer)}s)
+              </>
+            ) : (
+              <>
+                <Trash2 className="w-3.5 h-3.5" />
+                Sell (+${Math.round(selectedTower.investedCash * 0.7).toLocaleString()})
+              </>
+            )}
+          </button>
+        </aside>
+      )}
+
+      {/* ON-SCREEN CAMERA ROTATE / ZOOM CONTROLS (MOBILE & DESKTOP CONVENIENCE) */}
+      <div className="fixed right-3 bottom-28 sm:bottom-14 z-20 flex flex-col gap-1.5">
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => cameraControlsRef.current?.rotateBy(-0.45)}
+            className="p-2 rounded bg-[#0D1521] border border-slate-700 text-slate-200 hover:border-amber-400 cursor-pointer shadow-lg"
+            title="Rotate Camera Left (Q)"
+            aria-label="Rotate Camera Left"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => cameraControlsRef.current?.rotateBy(0.45)}
+            className="p-2 rounded bg-[#0D1521] border border-slate-700 text-slate-200 hover:border-amber-400 cursor-pointer shadow-lg"
+            title="Rotate Camera Right (E)"
+            aria-label="Rotate Camera Right"
+          >
+            <RotateCw className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => cameraControlsRef.current?.zoomBy(0.84)}
+            className="p-2 rounded bg-[#0D1521] border border-slate-700 text-slate-200 hover:border-sky-400 cursor-pointer shadow-lg"
+            title="Zoom In"
+            aria-label="Zoom In"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => cameraControlsRef.current?.zoomBy(1.18)}
+            className="p-2 rounded bg-[#0D1521] border border-slate-700 text-slate-200 hover:border-sky-400 cursor-pointer shadow-lg"
+            title="Zoom Out"
+            aria-label="Zoom Out"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* BOTTOM-CENTER ACTIVE ABILITIES + 6-SLOT LOADOUT DOCK */}
+      <div className="absolute bottom-2 safe-pb left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 pointer-events-none max-w-[96vw]">
+        {hud.abilitySummary.length > 0 && (
+          <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto bg-[#0D1521] border border-slate-700/90 rounded-md px-2.5 py-1.5 shadow-xl max-w-full">
+            {hud.abilitySummary.map((item, idx) => {
+              const cost = item.ability.cashCost ?? 0;
+              const affordable = hud.cash >= cost;
+              const ready = item.readyCount > 0 && affordable;
+              const hotkey = ABILITY_HOTKEYS[idx];
+              return (
+                <button
+                  key={`${item.towerId}:${item.ability.id}`}
+                  disabled={!ready}
+                  onClick={() =>
+                    handleActivateAbility({
+                      towerDefId: item.towerId,
+                      ability: item.ability,
+                    })
+                  }
+                  title={item.ability.description}
+                  className={`px-2.5 py-1 rounded border text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                    ready
+                      ? 'bg-emerald-500/20 border-emerald-500/70 text-emerald-300 hover:bg-emerald-500/30'
+                      : 'bg-[#141E2D] border-slate-800 text-slate-500 cursor-not-allowed'
+                  }`}
+                >
+                  {hotkey && (
+                    <span className="px-1 rounded bg-slate-900 text-[10px] font-mono text-slate-400">
+                      {hotkey}
+                    </span>
+                  )}
+                  <Zap className="w-3 h-3" />
+                  <span>{item.ability.name}</span>
+                  {cost > 0 && (
+                    <span className="font-mono text-[10px] text-amber-300">
+                      [${cost.toLocaleString()}]
+                    </span>
+                  )}
+                  <span className="font-mono text-[10px]">
+                    {item.readyCount <= 0
+                      ? `${Math.ceil(item.minCooldown)}s`
+                      : !affordable
+                        ? 'LOW $'
+                        : `${item.readyCount}/${item.totalCount}`}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 6-Slot Loadout Dock */}
+        <div className="pointer-events-auto bg-[#0D1521] border border-slate-700/90 rounded-md p-1.5 flex items-center gap-1.5 shadow-2xl overflow-x-auto max-w-full">
+          {loadout.map((tid, idx) => {
+            const def = getTowerById(tid);
+            if (!def) return null;
+            const placed = hud.placedCounts[def.id] ?? 0;
+            const atLimit = placed >= def.placementLimit;
+            const affordable = hud.cash >= def.placementCost;
+            const active = placingTowerId === def.id;
+
+            return (
+              <button
+                key={`${def.id}-${idx}`}
+                onClick={() => {
+                  if (atLimit) return;
+                  setTargetingAbility(null);
+                  setPlacingTowerId((prev) => (prev === def.id ? null : def.id));
+                  setSelectedTowerUid(null);
+                }}
+                disabled={atLimit}
+                className={`relative px-2.5 py-1.5 rounded border flex items-center gap-2 transition-colors cursor-pointer shrink-0 ${
+                  active
+                    ? 'bg-amber-500/25 border-amber-400'
+                    : atLimit
+                      ? 'bg-[#121A26] border-slate-800 opacity-50 cursor-not-allowed'
+                      : affordable
+                        ? 'bg-[#141E2D] border-slate-700 hover:border-amber-500/80'
+                        : 'bg-[#121A26] border-slate-800 opacity-75'
+                }`}
+              >
+                <span className="text-[10px] font-mono font-bold text-slate-400 absolute top-0.5 left-1">
+                  {idx + 1}
+                </span>
+                <TowerIcon tower={def} size={28} className="ml-1.5" />
+                <div className="text-left">
+                  <div className="text-[11px] font-bold text-slate-100 leading-tight max-w-[90px] truncate">
+                    {def.name}
+                  </div>
+                  <div className="flex items-center gap-1 text-[10px] font-mono tabular-nums">
+                    <span className={affordable ? 'text-amber-400 font-bold' : 'text-rose-400'}>
+                      ${def.placementCost}
+                    </span>
+                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-400">
+                      {placed}/{def.placementLimit}
+                    </span>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Desktop Camera Keybind Hint */}
+      <div className="hidden lg:block absolute bottom-3 right-3 z-10 px-2.5 py-1 rounded bg-[#0D1521]/90 border border-slate-800 text-[10px] font-mono text-slate-400 pointer-events-none">
+        WASD Pan · Q/E or R-Drag Orbit · Wheel Zoom · Space Wave
+      </div>
+
+      {/* Settings & Audio Modal */}
+      {showPauseModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-lg bg-[#0D1521] border border-slate-700 p-5 space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h2 className="font-display text-2xl font-bold text-slate-100">
+                Tactical Audio & Graphics Settings
+              </h2>
+              <button
+                onClick={() => setShowPauseModal(false)}
+                className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <AudioPanel compact />
+
+            <div className="p-4 rounded-lg bg-[#121C2A] border border-slate-800 space-y-3">
+              <div className="text-xs font-semibold text-slate-200 uppercase tracking-wider">
+                3D Graphics Quality
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(['high', 'balanced', 'mobile'] as GraphicsQuality[]).map((q) => (
+                  <button
+                    key={q}
+                    onClick={() => onSetGraphicsQuality(q)}
+                    className={`py-2 px-3 rounded border text-xs font-bold uppercase cursor-pointer ${
+                      graphicsQuality === q
+                        ? 'bg-amber-500 text-slate-950 border-amber-400'
+                        : 'bg-[#0D1521] border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+
+              <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
+                <span className="text-xs text-slate-300">
+                  Mobile Tap-to-Preview Placement Confirm
+                </span>
+                <button
+                  onClick={onToggleTouchConfirm}
+                  className={`px-3 py-1 rounded text-xs font-semibold border cursor-pointer ${
+                    touchConfirmPlacement
+                      ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
+                      : 'bg-slate-800 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {touchConfirmPlacement ? 'On' : 'Off'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Victory / Defeat Modal */}
+      {isGameOver && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-lg bg-[#121C2A] border border-slate-700 p-6 space-y-5 shadow-2xl">
+            <div className="space-y-1">
+              <h2
+                className={`font-display text-3xl font-bold ${
+                  hud.phase === 'VICTORY' ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              >
+                {hud.phase === 'VICTORY'
+                  ? isFrostpunk
+                    ? 'The Flames Endure'
+                    : 'Operation Accomplished'
+                  : isFrostpunk
+                    ? 'The Generator Extinguished'
+                    : 'Base Overrun'}
+              </h2>
+              <p className="text-sm text-slate-300">
+                {map.name} · {mode.name} Mode
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 p-3.5 rounded bg-[#0B111A] border border-slate-800 text-xs tabular-nums">
+              <div>
+                <div className="text-slate-400">Wave Reached</div>
+                <div className="font-mono text-base font-semibold text-slate-100">{hud.wave}</div>
+              </div>
+              <div>
+                <div className="text-slate-400">Total Damage</div>
+                <div className="font-mono text-base font-semibold text-amber-400">
+                  {hud.totalDamageDealt.toLocaleString()}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-400">Hostiles Neutralized</div>
+                <div className="font-mono text-base font-semibold text-slate-100">
+                  {hud.totalKills.toLocaleString()}
+                </div>
+              </div>
+              <div>
+                <div className="text-slate-400">Rewards Earned</div>
+                <div className="font-mono text-sm font-semibold text-sky-400">
+                  {hud.phase === 'VICTORY'
+                    ? `${mode.goldReward} Gold · ${mode.crystalReward} Crystals`
+                    : 'Partial Salvage'}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3">
+              <button
+                onClick={onExit}
+                className="px-4 py-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium transition-colors cursor-pointer"
+              >
+                Return to Base
+              </button>
+              <button
+                onClick={handleRestartMatch}
+                className="flex items-center gap-1.5 px-5 py-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-semibold transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Play Again
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
