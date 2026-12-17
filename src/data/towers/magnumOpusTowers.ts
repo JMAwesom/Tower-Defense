@@ -689,7 +689,7 @@ export const MAGNUM_OPUS_TOWERS: TowerDefinition[] = [
     placementLimit: 1,
     terrainType: 'Land',
     baseStats: {
-      damage: 0, fireRate: 0, range: 120, maxHp: 5000, damageType: 'Golden', canTowerAttack: false,
+      damage: 0, fireRate: 0, range: 120, maxHp: 5000, damageType: 'Golden', canTowerAttack: false, noHeal: true,
       spawnSlots: [{ slot: 'mega', unitName: 'Mega Z.E.D. Mk. I', hp: 14000, speed: 22, damage: 900, fireRate: 1.5, range: 230, splashRadius: 60, damageType: 'Laser', stealthDetection: true, airTargeting: true, ignoreResistances: true, immuneToStun: true, spawnInterval: 180, maxActiveUnits: 1, unitRole: 'tank', color: '#FACC15', size: 26 }],
     },
     topPath: [

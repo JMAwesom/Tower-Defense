@@ -255,6 +255,28 @@ export const EVENTS_LIST: EventDefinition[] = [
     normalRewards: { gold: 2400, crystals: 240, eventCoins: 260, moCores: 3 },
     nightmareRewards: { gold: 5600, crystals: 620, eventCoins: 580, moCores: 5 },
   },
+  {
+    id: 'event_evolutions',
+    name: 'Operation: Evolutions',
+    subtitle: 'Rogue AI Lab · 30 Waves · Boss: Rogue Omega Mainframe',
+    themeLabel: 'EVOLUTION PROTOCOL',
+    realm: 'standard',
+    mapId: 'event_evolutions',
+    totalWaves: 30,
+    bossName: 'Rogue Omega Mainframe',
+    rewardTowerId: 'evolved_ranger',
+    description:
+      'Escort the Lead Research Scientist convoy out of Orbital Sector-7 while enraged lab robotics and rogue AI mechs seal the compound.',
+    mechanicBullets: [
+      'ESCORT OBJECTIVE: Protect the fleeing Scientist Convoy crossing the sector while fending off furious lab robots!',
+      'Awards Research Points (RP) to upgrade the Orbital Research Lab Facility (Coins → Crystals → Space Station) and unlock Evolved Towers.',
+      'Wave 25 Sub-Boss Sentinel Alpha & Wave 30 Final Boss Rogue Omega Mainframe.',
+    ],
+    accentColor: '#A855F7',
+    badgeColor: '#38BDF8',
+    normalRewards: { gold: 2200, crystals: 220, eventCoins: 220, moCores: 3, rp: 120 },
+    nightmareRewards: { gold: 5200, crystals: 560, eventCoins: 520, moCores: 5, rp: 260 },
+  },
 ];
 
 export const EVENT_MAPS: MapDefinition[] = [
@@ -381,43 +403,29 @@ export const EVENT_MAPS: MapDefinition[] = [
     hasRailroad: true,
     difficultyLabel: 'Nightmare',
     description:
-      'Fractured glacier valley around a Twin-Core Coal Generator with supply Railroad tracks and Coal Sled routes.',
+      'Fractured glacier gorge around a Twin-Core Coal Generator with tight shorter lanes, supply Railroad tracks, and Coal Sled routes.',
     trackWidth: 44,
-    generatorPos: { x: 600, y: 360 },
+    generatorPos: { x: 840, y: 360 },
     railPaths: [
       [
-        { x: 35, y: 215 },
-        { x: 190, y: 215 },
-        { x: 190, y: 595 },
-        { x: 525, y: 595 },
-        { x: 525, y: 425 },
-        { x: 600, y: 425 },
-      ],
-      [
-        { x: 1165, y: 505 },
-        { x: 1010, y: 505 },
-        { x: 1010, y: 125 },
-        { x: 675, y: 125 },
-        { x: 675, y: 295 },
-        { x: 600, y: 295 },
+        { x: 20, y: 270 },
+        { x: 300, y: 270 },
+        { x: 300, y: 425 },
+        { x: 780, y: 425 },
       ],
     ],
     paths: [
       [
-        { x: -20, y: 145 },
-        { x: 255, y: 145 },
-        { x: 255, y: 530 },
-        { x: 460, y: 530 },
-        { x: 460, y: 360 },
-        { x: 600, y: 360 },
+        { x: -20, y: 255 },
+        { x: 260, y: 255 },
+        { x: 260, y: 360 },
+        { x: 840, y: 360 },
       ],
       [
-        { x: 1220, y: 575 },
-        { x: 945, y: 575 },
-        { x: 945, y: 185 },
-        { x: 740, y: 185 },
-        { x: 740, y: 360 },
-        { x: 600, y: 360 },
+        { x: -20, y: 465 },
+        { x: 260, y: 465 },
+        { x: 260, y: 360 },
+        { x: 840, y: 360 },
       ],
     ],
     zones: [
@@ -713,6 +721,41 @@ export const EVENT_MAPS: MapDefinition[] = [
       roadBorder: '#374151',
       waterColor: '#4C1D95',
       cliffColor: '#52525B',
+    },
+  },
+  {
+    id: 'event_evolutions',
+    name: 'Orbital Research Sector-7',
+    realm: 'standard',
+    eventId: 'event_evolutions',
+    difficultyLabel: 'Hard',
+    description:
+      'Clean-room laboratory corridor & launch gantry where fleeing scientists evacuate through swarming rogue robots.',
+    trackWidth: 42,
+    paths: [
+      [
+        { x: -20, y: 180 },
+        { x: 280, y: 180 },
+        { x: 280, y: 520 },
+        { x: 610, y: 520 },
+        { x: 610, y: 170 },
+        { x: 920, y: 170 },
+        { x: 920, y: 420 },
+        { x: 1220, y: 420 },
+      ],
+    ],
+    zones: [
+      { id: 'evo_gantry_w', type: 'Cliff', shape: 'rect', x: 350, y: 265, w: 180, h: 165, label: 'Test Bay Gantry (+15% RNG)' },
+      { id: 'evo_reactor_e', type: 'Cliff', shape: 'rect', x: 685, y: 265, w: 165, h: 165, label: 'Cryo-Core Deck (+15% RNG)' },
+      { id: 'evo_coolant', type: 'Naval', shape: 'rect', x: 975, y: 125, w: 185, h: 210, label: 'Reactor Coolant Basin' },
+    ],
+    theme: {
+      groundColor: '#0F172A',
+      groundAccent: '#1E293B',
+      roadColor: '#334155',
+      roadBorder: '#38BDF8',
+      waterColor: '#0E7490',
+      cliffColor: '#475569',
     },
   },
 ];
@@ -1685,6 +1728,174 @@ export const EVENT_ENEMIES: Record<string, EnemyArchetype> = {
     color: '#1E1B4B', accentColor: '#E879F9', traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'], resistances: { Bullet: 0.4, Explosive: 0.45 }, attackType: 'aoe', attackDamage: 160, attackRange: 240, attackCooldown: 9, attackSplash: 130, regenPerSec: 240,
     description: 'Wave 30 final boss. A void apex that tears the crossroad apart.',
   },
+  // Wave-smoothing light early variants (no Armor/Stealth/Flying in early waves)
+  iron_infantry: {
+    id: 'iron_infantry',
+    name: 'Clockwork Rifleman',
+    hp: 210,
+    speed: 58,
+    cashReward: 34,
+    baseDamage: 10,
+    radius: 12,
+    color: '#92400E',
+    accentColor: '#FDE68A',
+    traits: [],
+    resistances: {},
+    attackType: 'single',
+    attackDamage: 14,
+    attackRange: 110,
+    attackCooldown: 2.4,
+    description: 'Early brass-plate sky-infantry without heavy armor.',
+  },
+  tide_runner: {
+    id: 'tide_runner',
+    name: 'Reef Skitterer',
+    hp: 195,
+    speed: 74,
+    cashReward: 32,
+    baseDamage: 10,
+    radius: 11,
+    color: '#EA580C',
+    accentColor: '#FDE047',
+    traits: [],
+    resistances: {},
+    attackType: 'none',
+    attackDamage: 0,
+    attackRange: 0,
+    attackCooldown: 0,
+    description: 'Unarmored juvenile reef crawler swarming early beach waves.',
+  },
+  ww1_conscript: {
+    id: 'ww1_conscript',
+    name: 'Trench Rifleman',
+    hp: 580,
+    speed: 52,
+    cashReward: 68,
+    baseDamage: 14,
+    radius: 13,
+    color: '#78716C',
+    accentColor: '#F59E0B',
+    traits: [],
+    resistances: {},
+    attackType: 'single',
+    attackDamage: 24,
+    attackRange: 120,
+    attackCooldown: 2.2,
+    description: 'Temporal trench infantry surging out of Wave 6-7 WW1 rifts.',
+  },
+  // Event 11: Operation Evolutions (Rogue AI / Pissed-Off Robots)
+  rogue_servo_bot: {
+    id: 'rogue_servo_bot',
+    name: 'Enraged Lab Servo-Bot',
+    hp: 220,
+    speed: 68,
+    cashReward: 36,
+    baseDamage: 12,
+    radius: 12,
+    color: '#64748B',
+    accentColor: '#EF4444',
+    traits: [],
+    resistances: {},
+    attackType: 'single',
+    attackDamage: 18,
+    attackRange: 95,
+    attackCooldown: 2.1,
+    description: 'Overridden service droid hunting the fleeing research team.',
+  },
+  rogue_stealth_bot: {
+    id: 'rogue_stealth_bot',
+    name: 'Infiltrator Assassin-Bot',
+    hp: 460,
+    speed: 82,
+    cashReward: 58,
+    baseDamage: 15,
+    radius: 13,
+    color: '#1E1B4B',
+    accentColor: '#F43F5E',
+    traits: ['Stealth'],
+    resistances: {},
+    attackType: 'single',
+    attackDamage: 28,
+    attackRange: 115,
+    attackCooldown: 2.0,
+    description: 'Optic-cloaked security droid stalking the lab perimeter.',
+  },
+  rogue_security_drone: {
+    id: 'rogue_security_drone',
+    name: 'Rogue Security Drone',
+    hp: 720,
+    speed: 86,
+    cashReward: 84,
+    baseDamage: 18,
+    radius: 14,
+    color: '#0E7490',
+    accentColor: '#FB7185',
+    traits: ['Flying'],
+    resistances: {},
+    attackType: 'single',
+    attackDamage: 34,
+    attackRange: 145,
+    attackCooldown: 2.0,
+    description: 'Rogue AI quad-rotor sweeping the test gantry from above.',
+  },
+  rogue_assault_mech: {
+    id: 'rogue_assault_mech',
+    name: 'Rogue Loader-Mech',
+    hp: 2900,
+    speed: 36,
+    cashReward: 215,
+    baseDamage: 30,
+    radius: 19,
+    color: '#312E81',
+    accentColor: '#A855F7',
+    traits: ['Armored'],
+    resistances: { Bullet: 0.45, Explosive: 0.65 },
+    attackType: 'aoe',
+    attackDamage: 72,
+    attackRange: 160,
+    attackCooldown: 2.8,
+    attackSplash: 75,
+    description: 'Heavy industrial exo-loader rampaging through Sector-7.',
+  },
+  boss_rogue_sentinel_alpha: {
+    id: 'boss_rogue_sentinel_alpha',
+    name: 'Sentinel Alpha MK-IV',
+    hp: 34000,
+    speed: 28,
+    cashReward: 3800,
+    baseDamage: 999,
+    radius: 32,
+    color: '#1E293B',
+    accentColor: '#A855F7',
+    traits: ['Boss', 'Armored', 'StunImmune'],
+    resistances: { Bullet: 0.35, Explosive: 0.5 },
+    attackType: 'aoe',
+    attackDamage: 125,
+    attackRange: 230,
+    attackCooldown: 9.0,
+    attackSplash: 115,
+    description: 'Wave 25 Sub-Boss: rogue facility guardian locking plasma beams onto towers.',
+  },
+  boss_rogue_mainframe: {
+    id: 'boss_rogue_mainframe',
+    name: 'Rogue Omega Mainframe',
+    hp: 78000,
+    speed: 25,
+    cashReward: 8400,
+    baseDamage: 999,
+    radius: 36,
+    color: '#0F172A',
+    accentColor: '#F43F5E',
+    traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'],
+    resistances: { Bullet: 0.3, Explosive: 0.45, Laser: 0.6 },
+    attackType: 'stun',
+    attackDamage: 170,
+    attackRange: 255,
+    attackCooldown: 9.5,
+    attackSplash: 140,
+    attackStun: 1.3,
+    description: 'Wave 30 Final Boss: mobile Omega AI chassis trying to wipe out the Evolutions team.',
+  },
 };
 
 export function getEventById(id?: string): EventDefinition | undefined {
@@ -1713,11 +1924,11 @@ export function generateEventWave(
       groups.push({ enemyId: 'tb_speedy_raider', count: c(8), interval: 0.7, delay: 0, pathIndex: 0 });
     } else {
       groups.push({ enemyId: 'tb_speedy_raider', count: c(5 + Math.floor(scale * 0.7)), interval: 0.6, delay: 0, pathIndex: 0 });
-      if (waveNumber >= 4) {
-        groups.push({ enemyId: 'tb_abnormal_mutant', count: c(1 + Math.floor(scale * 0.3)), interval: 2.0, delay: 2, pathIndex: 0 });
-      }
       if (waveNumber >= 6) {
         groups.push({ enemyId: 'tb_hidden_shade', count: c(2 + Math.floor(scale * 0.35)), interval: 1.2, delay: 1, pathIndex: 0 });
+      }
+      if (waveNumber >= 8) {
+        groups.push({ enemyId: 'tb_abnormal_mutant', count: c(1 + Math.floor((waveNumber - 6) * 0.3)), interval: 2.0, delay: 2, pathIndex: 0 });
       }
       if (waveNumber >= 10) {
         groups.push({ enemyId: 'tb_void_wraith', count: c(2 + Math.floor((waveNumber - 8) * 0.3)), interval: 1.6, delay: 3, pathIndex: 0 });
@@ -1733,11 +1944,11 @@ export function generateEventWave(
   } else if (eventId === 'event_red_dawn') {
     if (waveNumber === 1) {
       groups.push({ enemyId: 'heavy_zombie', count: c(8), interval: 0.9, delay: 0, pathIndex: 0 });
-    } else if (waveNumber === 2) {
-      groups.push({ enemyId: 'mutated_stalker', count: c(7), interval: 0.85, delay: 0, pathIndex: 0 });
+    } else if (waveNumber < 5) {
+      groups.push({ enemyId: 'heavy_zombie', count: c(6 + Math.floor(scale * 0.8)), interval: 0.75, delay: 0, pathIndex: 0 });
     } else {
       groups.push({ enemyId: 'heavy_zombie', count: c(6 + Math.floor(scale * 0.85)), interval: 0.55, delay: 0, pathIndex: 0 });
-      groups.push({ enemyId: 'mutated_stalker', count: c(4 + Math.floor(scale * 0.65)), interval: 0.65, delay: 1.5, pathIndex: 0 });
+      groups.push({ enemyId: 'mutated_stalker', count: c(3 + Math.floor((waveNumber - 4) * 0.65)), interval: 0.65, delay: 1.5, pathIndex: 0 });
       if (waveNumber >= 8) {
         groups.push({ enemyId: 'rad_juggernaut', count: c(1 + Math.floor((waveNumber - 6) * 0.35)), interval: 1.7, delay: 3, pathIndex: 0 });
       }
@@ -1754,14 +1965,17 @@ export function generateEventWave(
     }
   } else if (eventId === 'event_iron_empire') {
     if (waveNumber === 1) {
-      groups.push({ enemyId: 'armored_grunt', count: c(7), interval: 0.95, delay: 0, pathIndex: 0 });
-    } else if (waveNumber === 2) {
-      groups.push({ enemyId: 'clockwork_paratrooper', count: c(6), interval: 0.9, delay: 0, pathIndex: lane(1) });
+      groups.push({ enemyId: 'iron_infantry', count: c(8), interval: 0.9, delay: 0, pathIndex: 0 });
+    } else if (waveNumber < 6) {
+      groups.push({ enemyId: 'iron_infantry', count: c(6 + Math.floor(scale * 0.8)), interval: 0.7, delay: 0, pathIndex: lane(waveNumber) });
     } else {
-      groups.push({ enemyId: 'clockwork_paratrooper', count: c(5 + Math.floor(scale * 0.75)), interval: 0.65, delay: 0, pathIndex: lane(waveNumber) });
-      groups.push({ enemyId: 'iron_fighter_escort', count: c(3 + Math.floor(scale * 0.5)), interval: 0.85, delay: 1.8, pathIndex: 1 % Math.max(1, pathCount) });
+      groups.push({ enemyId: 'iron_infantry', count: c(5 + Math.floor(scale * 0.75)), interval: 0.65, delay: 0, pathIndex: lane(waveNumber) });
+      groups.push({ enemyId: 'iron_fighter_escort', count: c(2 + Math.floor((waveNumber - 5) * 0.5)), interval: 0.85, delay: 1.8, pathIndex: 1 % Math.max(1, pathCount) });
       if (waveNumber >= 8) {
-        groups.push({ enemyId: 'steampunk_zeppelin', count: c(1 + Math.floor((waveNumber - 6) * 0.3)), interval: 2.2, delay: 3, pathIndex: 1 % Math.max(1, pathCount) });
+        groups.push({ enemyId: 'clockwork_paratrooper', count: c(3 + Math.floor((waveNumber - 6) * 0.55)), interval: 0.85, delay: 2.2, pathIndex: lane(1) });
+      }
+      if (waveNumber >= 10) {
+        groups.push({ enemyId: 'steampunk_zeppelin', count: c(1 + Math.floor((waveNumber - 8) * 0.3)), interval: 2.2, delay: 3, pathIndex: 1 % Math.max(1, pathCount) });
       }
     }
     if (waveNumber === 25) {
@@ -1774,12 +1988,12 @@ export function generateEventWave(
   } else if (eventId === 'event_hollowed') {
     if (waveNumber === 1) {
       groups.push({ enemyId: 'zombie', count: c(10), interval: 0.8, delay: 0, pathIndex: 0 });
-    } else if (waveNumber === 2) {
-      groups.push({ enemyId: 'spectral_echo', count: c(7), interval: 0.85, delay: 0, pathIndex: 0 });
+    } else if (waveNumber < 5) {
+      groups.push({ enemyId: 'zombie', count: c(8 + Math.floor(scale * 0.8)), interval: 0.7, delay: 0, pathIndex: 0 });
     } else {
-      groups.push({ enemyId: 'spectral_echo', count: c(5 + Math.floor(scale * 0.7)), interval: 0.6, delay: 0, pathIndex: 0 });
-      if (waveNumber >= 5) {
-        groups.push({ enemyId: 'hollow_knight', count: c(1 + Math.floor((waveNumber - 4) * 0.35)), interval: 1.6, delay: 2.5, pathIndex: 0 });
+      groups.push({ enemyId: 'spectral_echo', count: c(4 + Math.floor((waveNumber - 4) * 0.7)), interval: 0.6, delay: 0, pathIndex: 0 });
+      if (waveNumber >= 8) {
+        groups.push({ enemyId: 'hollow_knight', count: c(1 + Math.floor((waveNumber - 6) * 0.35)), interval: 1.6, delay: 2.5, pathIndex: 0 });
       }
       if (waveNumber >= 14) {
         groups.push({ enemyId: 'void_reaver', count: c(2 + Math.floor((waveNumber - 12) * 0.35)), interval: 1.4, delay: 4, pathIndex: 0 });
@@ -1844,14 +2058,13 @@ export function generateEventWave(
   } else if (eventId === 'event_division_part1') {
     if (waveNumber === 1) {
       groups.push({ enemyId: 'riot_looter', count: c(9), interval: 0.85, delay: 0, pathIndex: 0 });
-    } else if (waveNumber === 2) {
-      groups.push({ enemyId: 'riot_looter', count: c(8), interval: 0.75, delay: 0, pathIndex: 0 });
-      groups.push({ enemyId: 'cleaner_pyro', count: c(3), interval: 1.2, delay: 2, pathIndex: 0 });
+    } else if (waveNumber < 8) {
+      groups.push({ enemyId: 'riot_looter', count: c(7 + Math.floor(scale * 0.8)), interval: 0.65, delay: 0, pathIndex: 0 });
     } else {
       groups.push({ enemyId: 'riot_looter', count: c(6 + Math.floor(scale * 0.8)), interval: 0.55, delay: 0, pathIndex: 0 });
-      groups.push({ enemyId: 'cleaner_pyro', count: c(3 + Math.floor(scale * 0.55)), interval: 0.9, delay: 1.5, pathIndex: 0 });
-      if (waveNumber >= 7) {
-        groups.push({ enemyId: 'lmb_shield', count: c(1 + Math.floor((waveNumber - 5) * 0.35)), interval: 1.7, delay: 3, pathIndex: 0 });
+      groups.push({ enemyId: 'cleaner_pyro', count: c(3 + Math.floor((waveNumber - 6) * 0.55)), interval: 0.9, delay: 1.5, pathIndex: 0 });
+      if (waveNumber >= 9) {
+        groups.push({ enemyId: 'lmb_shield', count: c(1 + Math.floor((waveNumber - 7) * 0.35)), interval: 1.7, delay: 3, pathIndex: 0 });
       }
       if (waveNumber >= 13) {
         groups.push({ enemyId: 'jetpack_raider', count: c(3 + Math.floor((waveNumber - 11) * 0.4)), interval: 1.0, delay: 4, pathIndex: 0 });
@@ -1890,8 +2103,8 @@ export function generateEventWave(
     } else {
       groups.push({ enemyId: 'plague_elf', count: c(6 + Math.floor(scale * 0.85)), interval: 0.55, delay: 0, pathIndex: 0 });
       groups.push({ enemyId: 'toxic_reindeer', count: c(3 + Math.floor(scale * 0.55)), interval: 0.9, delay: 1.5, pathIndex: 0 });
-      if (waveNumber >= 7) {
-        groups.push({ enemyId: 'plague_nutcracker', count: c(1 + Math.floor((waveNumber - 5) * 0.35)), interval: 1.7, delay: 3, pathIndex: 0 });
+      if (waveNumber >= 8) {
+        groups.push({ enemyId: 'plague_nutcracker', count: c(1 + Math.floor((waveNumber - 6) * 0.35)), interval: 1.7, delay: 3, pathIndex: 0 });
       }
       if (waveNumber >= 13) {
         groups.push({ enemyId: 'frostbite_drone', count: c(3 + Math.floor((waveNumber - 11) * 0.38)), interval: 1.0, delay: 4, pathIndex: 0 });
@@ -1906,12 +2119,17 @@ export function generateEventWave(
     }
   } else if (eventId === 'event_summer_break') {
     if (waveNumber === 1) {
-      groups.push({ enemyId: 'crab_crawler', count: c(9), interval: 0.8, delay: 0, pathIndex: 0 });
+      groups.push({ enemyId: 'tide_runner', count: c(9), interval: 0.8, delay: 0, pathIndex: 0 });
     } else {
-      groups.push({ enemyId: 'crab_crawler', count: c(6 + Math.floor(scale * 0.85)), interval: 0.55, delay: 0, pathIndex: 0 });
-      groups.push({ enemyId: 'fish_person_raider', count: c(4 + Math.floor(scale * 0.6)), interval: 0.8, delay: 1.5, pathIndex: 0 });
+      groups.push({ enemyId: 'tide_runner', count: c(6 + Math.floor(scale * 0.8)), interval: 0.58, delay: 0, pathIndex: 0 });
+      if (waveNumber >= 5) {
+        groups.push({ enemyId: 'fish_person_raider', count: c(3 + Math.floor((waveNumber - 4) * 0.6)), interval: 0.8, delay: 1.5, pathIndex: 0 });
+      }
       if (waveNumber >= 8) {
-        groups.push({ enemyId: 'abyssal_harpooner', count: c(1 + Math.floor((waveNumber - 6) * 0.35)), interval: 1.65, delay: 3, pathIndex: 0 });
+        groups.push({ enemyId: 'crab_crawler', count: c(4 + Math.floor((waveNumber - 6) * 0.5)), interval: 0.7, delay: 2.2, pathIndex: 0 });
+      }
+      if (waveNumber >= 10) {
+        groups.push({ enemyId: 'abyssal_harpooner', count: c(1 + Math.floor((waveNumber - 8) * 0.35)), interval: 1.65, delay: 3, pathIndex: 0 });
       }
       if (waveNumber >= 14) {
         groups.push({ enemyId: 'storm_wyvern', count: c(2 + Math.floor((waveNumber - 12) * 0.35)), interval: 1.4, delay: 4, pathIndex: 0 });
@@ -1924,17 +2142,45 @@ export function generateEventWave(
       groups.push({ enemyId: 'boss_kraken_king', count: 1, interval: 1, delay: 5.5, pathIndex: 0 });
       bossAnnouncement = 'WAVE 30 — FINAL BOSS: THE KRAKEN-KING!';
     }
+  } else if (eventId === 'event_evolutions') {
+    if (waveNumber === 1) {
+      groups.push({ enemyId: 'rogue_servo_bot', count: c(9), interval: 0.8, delay: 0, pathIndex: 0 });
+    } else {
+      groups.push({ enemyId: 'rogue_servo_bot', count: c(6 + Math.floor(scale * 0.8)), interval: 0.55, delay: 0, pathIndex: 0 });
+      if (waveNumber >= 5) {
+        groups.push({ enemyId: 'rogue_stealth_bot', count: c(3 + Math.floor((waveNumber - 4) * 0.5)), interval: 0.9, delay: 1.5, pathIndex: 0 });
+      }
+      if (waveNumber >= 6) {
+        groups.push({ enemyId: 'rogue_security_drone', count: c(3 + Math.floor((waveNumber - 5) * 0.45)), interval: 1.0, delay: 2.2, pathIndex: 0 });
+      }
+      if (waveNumber >= 8) {
+        groups.push({ enemyId: 'rogue_assault_mech', count: c(1 + Math.floor((waveNumber - 7) * 0.35)), interval: 1.8, delay: 3.0, pathIndex: 0 });
+      }
+    }
+    if (waveNumber === 25) {
+      groups.push({ enemyId: 'boss_rogue_sentinel_alpha', count: 1, interval: 1, delay: 5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 25 — SUB-BOSS: SENTINEL ALPHA MK-IV!';
+    } else if (waveNumber === 30) {
+      groups.push({ enemyId: 'boss_rogue_mainframe', count: 1, interval: 1, delay: 5.5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 30 — FINAL BOSS: ROGUE OMEGA MAINFRAME!';
+    }
   } else {
     // event_paradox_protocol (30 waves, Era shifts every 5 waves)
     const eraIndex = Math.floor((waveNumber - 1) / 5) % 3;
     if (waveNumber === 1) {
-      groups.push({ enemyId: 'armored_grunt', count: c(8), interval: 0.85, delay: 0, pathIndex: 0 });
+      groups.push({ enemyId: 'heavy_zombie', count: c(8), interval: 0.85, delay: 0, pathIndex: 0 });
     } else if (eraIndex === 0) {
       groups.push({ enemyId: 'heavy_zombie', count: c(6 + Math.floor(scale * 0.85)), interval: 0.55, delay: 0, pathIndex: 0 });
-      groups.push({ enemyId: 'armored_grunt', count: c(5 + Math.floor(scale * 0.6)), interval: 0.75, delay: 1.5, pathIndex: 0 });
+      if (waveNumber >= 8) {
+        groups.push({ enemyId: 'armored_grunt', count: c(4 + Math.floor((waveNumber - 6) * 0.55)), interval: 0.75, delay: 1.5, pathIndex: 0 });
+      }
     } else if (eraIndex === 1) {
-      groups.push({ enemyId: 'ww1_stormtrooper', count: c(4 + Math.floor(scale * 0.45)), interval: 1.0, delay: 0, pathIndex: 0 });
-      groups.push({ enemyId: 'heavy_tank', count: c(2 + Math.floor((waveNumber - 5) * 0.25)), interval: 1.7, delay: 2.5, pathIndex: 0 });
+      if (waveNumber < 8) {
+        groups.push({ enemyId: 'ww1_conscript', count: c(6 + Math.floor(scale * 0.55)), interval: 0.8, delay: 0, pathIndex: 0 });
+      } else {
+        groups.push({ enemyId: 'ww1_stormtrooper', count: c(4 + Math.floor(scale * 0.45)), interval: 1.0, delay: 0, pathIndex: 0 });
+        groups.push({ enemyId: 'heavy_tank', count: c(2 + Math.floor((waveNumber - 7) * 0.25)), interval: 1.7, delay: 2.5, pathIndex: 0 });
+      }
     } else {
       groups.push({ enemyId: 'cyber_drone_elite', count: c(4 + Math.floor(scale * 0.45)), interval: 0.85, delay: 0, pathIndex: 0 });
       groups.push({ enemyId: 'laser_mech', count: c(2 + Math.floor((waveNumber - 9) * 0.25)), interval: 1.5, delay: 2.5, pathIndex: 0 });

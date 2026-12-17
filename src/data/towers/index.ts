@@ -7,6 +7,7 @@ import { WATER_AIR_TOWERS } from './waterAirTowers';
 import { FROSTPUNK_TOWERS } from './frostpunkTowers';
 
 import { MAGNUM_OPUS_TOWERS } from './magnumOpusTowers';
+import { EVOLVED_TOWERS } from './evolvedTowers';
 
 // Standard GDA TDX Roster (isolated from Frostpunk Chapter 1)
 export const TOWER_LIST: TowerDefinition[] = [
@@ -15,6 +16,7 @@ export const TOWER_LIST: TowerDefinition[] = [
   ...EVENT_TOWERS,
   ...CUSTOM_TOWERS,
   ...WATER_AIR_TOWERS,
+  ...EVOLVED_TOWERS,
   ...MAGNUM_OPUS_TOWERS,
 ];
 
@@ -37,4 +39,4 @@ export function getTowerById(id: string): TowerDefinition | undefined {
   return TOWER_REGISTRY[id] ?? FROSTPUNK_TOWER_REGISTRY[id];
 }
 
-export { GOLD_TOWERS, CRYSTAL_TOWERS, EVENT_TOWERS, CUSTOM_TOWERS, FROSTPUNK_TOWERS, MAGNUM_OPUS_TOWERS };
+export { GOLD_TOWERS, CRYSTAL_TOWERS, EVENT_TOWERS, CUSTOM_TOWERS, FROSTPUNK_TOWERS, MAGNUM_OPUS_TOWERS, EVOLVED_TOWERS };

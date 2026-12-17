@@ -5,11 +5,11 @@ import { buildTowerMesh3D } from '../engine3d/models3d';
 
 export type PortraitPreview = 'base' | 'top' | 'bottom';
 
-// Upgrade levels shown for each preview mode: base (0-0), top-heavy (5-2), bottom-heavy (2-5).
+// Upgrade levels shown for each preview mode: base (0-0), Top Path (5-0), Bottom Path (0-5).
 const PREVIEW_LEVELS: Record<PortraitPreview, [number, number]> = {
   base: [0, 0],
-  top: [5, 2],
-  bottom: [2, 5],
+  top: [5, 0],
+  bottom: [0, 5],
 };
 
 interface TowerPortrait3DProps {
@@ -108,6 +108,16 @@ export function TowerPortrait3D({ tower, preview, height = 260, researchPhase }:
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
       model.rotation.y += dt * 0.5;
+      const spinPivot = model.userData.spinPivot as THREE.Object3D | undefined;
+      if (spinPivot) spinPivot.rotation.y += dt * 1.4;
+      const rotorPivot = model.userData.rotorPivot as THREE.Object3D | undefined;
+      if (rotorPivot) rotorPivot.rotation.y += dt * 10;
+      const wingRotors = model.userData.wingRotors as THREE.Object3D[] | undefined;
+      if (wingRotors) {
+        for (const wr of wingRotors) wr.rotation.x += dt * 12;
+      }
+      const shieldDome = model.userData.shieldDome as THREE.Object3D | undefined;
+      if (shieldDome) shieldDome.rotation.y += dt * 0.5;
       renderer.render(scene, camera);
       frameId = requestAnimationFrame(animate);
     };

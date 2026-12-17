@@ -1,4 +1,4 @@
-export type TowerCategory = 'Gold' | 'Crystal' | 'Event' | 'Custom' | 'Frostpunk' | 'MagnumOpus';
+export type TowerCategory = 'Gold' | 'Crystal' | 'Event' | 'Custom' | 'Frostpunk' | 'MagnumOpus' | 'Evolved';
 
 export type TowerRole =
   | 'DPS'
@@ -85,7 +85,9 @@ export type AbilityEffectType =
   | 'aegis_orbital_lance'
   | 'festive_chime'
   | 'lifeguard_rescue'
-  | 'polar_blizzard_charge';
+  | 'polar_blizzard_charge'
+  | 'oil_ignition'
+  | 'radar_jam';
 
 export interface AbilityDefinition {
   id: string;
@@ -144,10 +146,13 @@ export interface UnitSpawnConfig {
   maxActiveUnits: number;
   countPerSpawn?: number; // spawns N units per trigger with staggered formation delay
   staggerDelay?: number; // seconds between staggered formation spawns (default 0.3s)
-  unitLayer?: 'ground' | 'air'; // explicit altitude layer ('air' renders & moves in sky)
+  unitLayer?: 'ground' | 'air' | 'water'; // explicit altitude layer ('air' renders & moves in sky; 'water' in naval lanes)
   flightAltitude?: number; // sky height in 3D world units
   orbitRadius?: number; // orbit circle radius in arena px (e.g. AC-130)
   isFlying?: boolean;
+  isSubmerged?: boolean;
+  ignoreFirstHit?: boolean;
+  canHitSubmerged?: boolean;
   isKamikazeDrone?: boolean;
   isTrain?: boolean;
   isMech?: boolean;
@@ -192,6 +197,7 @@ export interface UnitSpawnConfig {
     | 'ghost_ship'
     | 'sentry'
     | 'submarine'
+    | 'boat'
     | 'gunship'
     | 'snow_express';
   dropshipPayload?: DropshipPayloadItem[];
@@ -312,11 +318,28 @@ export interface TowerBaseStats {
   noHeal?: boolean;
   executeThreshold?: number;
   prismRampWidthBonus?: boolean;
+  groundTargeting?: boolean; // default true; AA Turret sets false so it targets Air only
+  markDamageBonusPct?: number; // Sniper 0.10, Coastal Battery Spotted Shells 0.20
+  multiLockCount?: number; // Evolved Missile Trooper multi-lock (4 targets at once)
+  cloakTargets?: 'all' | 'submarine';
   buffAura?: BuffAuraConfig;
   spawnsUnit?: UnitSpawnConfig;
   spawnSlots?: UnitSpawnConfig[];
   mineConfig?: MineConfig;
   weaponModes?: WeaponMode[];
+}
+
+export interface SpawnSlotPatch extends Partial<UnitSpawnConfig> {
+  slot: string;
+  hpAdd?: number;
+  damageAdd?: number;
+  fireRateAdd?: number;
+  rangeAdd?: number;
+  speedAdd?: number;
+  splashRadiusAdd?: number;
+  maxActiveAdd?: number;
+  countPerSpawnAdd?: number;
+  spawnIntervalDelta?: number;
 }
 
 export interface UpgradeTier {
@@ -325,6 +348,7 @@ export interface UpgradeTier {
   cost: number;
   description: string;
   damageAdd?: number;
+  damageOverride?: number;
   fireRateAdd?: number;
   rangeAdd?: number;
   maxHpAdd?: number;
@@ -354,6 +378,7 @@ export interface UpgradeTier {
   mapWideRange?: boolean;
   stealthDetection?: boolean;
   airTargeting?: boolean;
+  groundTargeting?: boolean;
   ignoreResistances?: boolean;
   isContinuousBeam?: boolean;
   isLightningArc?: boolean;
@@ -372,11 +397,22 @@ export interface UpgradeTier {
   radiationCloudDurationAdd?: number;
   executeThreshold?: number;
   prismRampWidthBonus?: boolean;
+  markDamageBonusPct?: number;
+  multiLockCountAdd?: number;
+  clusterBombletsAdd?: number;
+  cloakTargets?: 'all' | 'submarine';
   buffAuraOverride?: BuffAuraConfig;
   spawnsUnitOverride?: UnitSpawnConfig;
   spawnSlotUpdates?: UnitSpawnConfig[];
+  spawnSlotPatches?: SpawnSlotPatch[];
   mineConfigOverride?: MineConfig;
   weaponModesOverride?: WeaponMode[];
+  oilSlickConfig?: { radius: number; slowPct: number; burnDps: number; spread?: boolean };
+  barrageBalloonConfig?: { radius: number; dps: number; slowPct: number; groundDuration: number };
+  radarJamConfig?: { radius: number; duration: number; jamsGround?: boolean };
+  droneSwarmConfig?: { count: number; stunAirDuration: number; damage: number };
+  zeppelinSensorConfig?: { radius: number; pulseInterval?: number; globalPulseDuration?: number; permanentReveal?: boolean };
+  landingCraftConfig?: { troopCount: number; unitHpAdd: number; beachBarrageDamage?: number; beachBarrageRadius?: number };
   grantsAbility?: AbilityDefinition;
 }
 
@@ -435,7 +471,15 @@ export type TowerSilhouette =
   | 'mo_foundry'
   | 'mo_prism'
   | 'mo_valkyrie'
-  | 'mo_aegis';
+  | 'mo_aegis'
+  | 'evolved_ranger'
+  | 'evolved_missile'
+  | 'evolved_juggernaut'
+  | 'evolved_railgunner'
+  | 'evolved_cryo'
+  | 'evolved_artillery'
+  | 'evolved_heli'
+  | 'evolved_medic';
 
 export interface VisualConfig {
   silhouette: TowerSilhouette;
@@ -453,8 +497,9 @@ export interface TowerDefinition {
   role: TowerRole;
   description: string;
   unlockCost: number;
-  unlockCurrency: 'Gold' | 'Crystals' | 'Tokens' | 'Event' | 'EventCoins' | 'MOCores';
-  unlockType?: 'standard' | 'research' | 'secret';
+  unlockCurrency: 'Gold' | 'Crystals' | 'Tokens' | 'Event' | 'EventCoins' | 'MOCores' | 'RP';
+  unlockType?: 'standard' | 'research' | 'secret' | 'evolved';
+  researchTierRequired?: number; // Lab Level 1..4 required to research/unlock Evolved towers (Tiers 3-5 gate at Lab Lv >= 2/3/4)
   placementCost: number;
   placementLimit: number; // e.g., 4, 6, 8, 12, 99
   terrainType: TerrainType;
@@ -527,6 +572,11 @@ export interface ComputedTowerStats {
   noHeal: boolean;
   executeThreshold: number;
   prismRampWidthBonus: boolean;
+  groundTargeting: boolean;
+  markDamageBonusPct: number;
+  multiLockCount: number;
+  clusterBomblets: number;
+  cloakTargets: 'all' | 'submarine';
   buffAura?: BuffAuraConfig;
   spawnsUnit?: UnitSpawnConfig;
   spawnSlots: UnitSpawnConfig[];
@@ -534,6 +584,12 @@ export interface ComputedTowerStats {
   baseSpawnInterval?: number;
   spawnCooldownReductionPct?: number;
   mineConfig?: MineConfig;
+  oilSlickConfig?: { radius: number; slowPct: number; burnDps: number; spread?: boolean };
+  barrageBalloonConfig?: { radius: number; dps: number; slowPct: number; groundDuration: number };
+  radarJamConfig?: { radius: number; duration: number; jamsGround?: boolean };
+  droneSwarmConfig?: { count: number; stunAirDuration: number; damage: number };
+  zeppelinSensorConfig?: { radius: number; pulseInterval?: number; globalPulseDuration?: number; permanentReveal?: boolean };
+  landingCraftConfig?: { troopCount: number; unitHpAdd: number; beachBarrageDamage?: number; beachBarrageRadius?: number };
   weaponModes?: WeaponMode[];
   abilities: AbilityDefinition[];
 }
@@ -621,6 +677,11 @@ export function computeTowerStats(
     noHeal: Boolean(b.noHeal),
     executeThreshold: b.executeThreshold ?? 0,
     prismRampWidthBonus: Boolean(b.prismRampWidthBonus),
+    groundTargeting: b.groundTargeting !== false,
+    markDamageBonusPct: b.markDamageBonusPct ?? (b.spotterMark ? 0.1 : 0),
+    multiLockCount: b.multiLockCount ?? 1,
+    clusterBomblets: b.clusterBomblets ?? 0,
+    cloakTargets: b.cloakTargets ?? 'all',
     buffAura: b.buffAura ? { ...b.buffAura } : undefined,
     spawnsUnit: undefined,
     spawnSlots: [],
@@ -635,6 +696,7 @@ export function computeTowerStats(
   const tocTopConverted = isTocTopPathConversion(def.id, topLevel, bottomLevel);
 
   const applyTier = (tier: UpgradeTier, suppressSpawnOverride = false) => {
+    if (tier.damageOverride !== undefined) stats.damage = tier.damageOverride;
     if (tier.damageAdd) stats.damage += tier.damageAdd;
     if (tier.fireRateAdd) stats.fireRate += tier.fireRateAdd;
     if (tier.rangeAdd) stats.range += tier.rangeAdd;
@@ -677,6 +739,12 @@ export function computeTowerStats(
     if (tier.radiationCloudDurationAdd) stats.radiationCloudDuration += tier.radiationCloudDurationAdd;
     if (tier.executeThreshold) stats.executeThreshold = Math.max(stats.executeThreshold, tier.executeThreshold);
     if (tier.prismRampWidthBonus) stats.prismRampWidthBonus = true;
+    if (tier.markDamageBonusPct !== undefined) {
+      stats.markDamageBonusPct = Math.max(stats.markDamageBonusPct, tier.markDamageBonusPct);
+    }
+    if (tier.multiLockCountAdd) stats.multiLockCount += tier.multiLockCountAdd;
+    if (tier.clusterBombletsAdd) stats.clusterBomblets += tier.clusterBombletsAdd;
+    if (tier.cloakTargets) stats.cloakTargets = tier.cloakTargets;
     if (tier.damageTypeOverride) stats.damageType = tier.damageTypeOverride;
     if (tier.canTowerAttackOverride !== undefined) stats.canTowerAttack = tier.canTowerAttackOverride;
     if (tier.mapWideRange) {
@@ -685,6 +753,7 @@ export function computeTowerStats(
     }
     if (tier.stealthDetection) stats.stealthDetection = true;
     if (tier.airTargeting) stats.airTargeting = true;
+    if (tier.groundTargeting !== undefined) stats.groundTargeting = tier.groundTargeting;
     if (tier.ignoreResistances) stats.ignoreResistances = true;
     if (tier.isContinuousBeam) stats.isContinuousBeam = true;
     if (tier.isLightningArc) stats.isLightningArc = true;
@@ -693,10 +762,50 @@ export function computeTowerStats(
     if (tier.buffAuraOverride) {
       stats.buffAura = { ...(stats.buffAura ?? {}), ...tier.buffAuraOverride };
     }
+    if (tier.oilSlickConfig) stats.oilSlickConfig = { ...tier.oilSlickConfig };
+    if (tier.barrageBalloonConfig) stats.barrageBalloonConfig = { ...tier.barrageBalloonConfig };
+    if (tier.radarJamConfig) stats.radarJamConfig = { ...tier.radarJamConfig };
+    if (tier.droneSwarmConfig) stats.droneSwarmConfig = { ...tier.droneSwarmConfig };
+    if (tier.zeppelinSensorConfig) stats.zeppelinSensorConfig = { ...tier.zeppelinSensorConfig };
+    if (tier.landingCraftConfig) stats.landingCraftConfig = { ...tier.landingCraftConfig };
     if (!suppressSpawnOverride && tier.spawnSlotUpdates) {
       for (const upd of tier.spawnSlotUpdates) {
         const key = upd.slot ?? 'primary';
         slotMap.set(key, { ...upd, slot: key });
+      }
+    }
+    if (!suppressSpawnOverride && tier.spawnSlotPatches) {
+      for (const patch of tier.spawnSlotPatches) {
+        const key = patch.slot ?? 'primary';
+        const existing = slotMap.get(key);
+        if (!existing) continue;
+        const next: UnitSpawnConfig = { ...existing };
+        if (patch.hpAdd) next.hp += patch.hpAdd;
+        if (patch.damageAdd) next.damage += patch.damageAdd;
+        if (patch.fireRateAdd) next.fireRate += patch.fireRateAdd;
+        if (patch.rangeAdd) next.range += patch.rangeAdd;
+        if (patch.speedAdd) next.speed += patch.speedAdd;
+        if (patch.splashRadiusAdd) next.splashRadius = (next.splashRadius ?? 0) + patch.splashRadiusAdd;
+        if (patch.maxActiveAdd) next.maxActiveUnits = Math.max(1, next.maxActiveUnits + patch.maxActiveAdd);
+        if (patch.countPerSpawnAdd) next.countPerSpawn = (next.countPerSpawn ?? 1) + patch.countPerSpawnAdd;
+        if (patch.spawnIntervalDelta) {
+          next.spawnInterval = Math.max(2.5, Number((next.spawnInterval + patch.spawnIntervalDelta).toFixed(2)));
+        }
+        if (patch.hp !== undefined) next.hp = patch.hp;
+        if (patch.damage !== undefined) next.damage = patch.damage;
+        if (patch.fireRate !== undefined) next.fireRate = patch.fireRate;
+        if (patch.spawnInterval !== undefined) next.spawnInterval = patch.spawnInterval;
+        if (patch.maxActiveUnits !== undefined) next.maxActiveUnits = patch.maxActiveUnits;
+        if (patch.countPerSpawn !== undefined) next.countPerSpawn = patch.countPerSpawn;
+        if (patch.stealthDetection !== undefined) next.stealthDetection = patch.stealthDetection;
+        if (patch.airTargeting !== undefined) next.airTargeting = patch.airTargeting;
+        if (patch.ignoreResistances !== undefined) next.ignoreResistances = patch.ignoreResistances;
+        if (patch.ignoreFirstHit !== undefined) next.ignoreFirstHit = patch.ignoreFirstHit;
+        if (patch.canHitSubmerged !== undefined) next.canHitSubmerged = patch.canHitSubmerged;
+        if (patch.isSubmerged !== undefined) next.isSubmerged = patch.isSubmerged;
+        if (patch.stunDuration !== undefined) next.stunDuration = patch.stunDuration;
+        if (patch.unitName !== undefined) next.unitName = patch.unitName;
+        slotMap.set(key, next);
       }
     }
     if (!suppressSpawnOverride && tier.spawnsUnitOverride) {

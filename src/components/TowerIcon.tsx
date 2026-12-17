@@ -305,6 +305,75 @@ export const TowerIcon: React.FC<TowerIconProps> = ({ tower, size = 36, classNam
         </>
       )}
 
+      {silhouette === 'evolved_ranger' && (
+        <>
+          <polygon points="20,6 28,20 20,34 12,20" fill={secondaryColor} />
+          <rect x="20" y="17.5" width="16" height="5" rx="1.2" fill={accentColor} />
+          <circle cx="20" cy="20" r="4" fill="#E2E8F0" />
+        </>
+      )}
+
+      {silhouette === 'evolved_cryo' && (
+        <>
+          <polygon points="20,7 31,20 20,33 9,20" fill={secondaryColor} />
+          <circle cx="20" cy="20" r="5" fill={accentColor} />
+          <rect x="22" y="18" width="14" height="4" rx="1" fill="#38BDF8" />
+        </>
+      )}
+
+      {silhouette === 'evolved_missile' && (
+        <>
+          <rect x="11" y="11" width="18" height="18" rx="3" fill={secondaryColor} />
+          <circle cx="15" cy="15" r="2.6" fill={accentColor} />
+          <circle cx="25" cy="15" r="2.6" fill={accentColor} />
+          <circle cx="15" cy="25" r="2.6" fill={accentColor} />
+          <circle cx="25" cy="25" r="2.6" fill={accentColor} />
+        </>
+      )}
+
+      {silhouette === 'evolved_medic' && (
+        <>
+          <circle cx="20" cy="20" r="10.5" fill={secondaryColor} />
+          <rect x="17.5" y="13" width="5" height="14" rx="1" fill={accentColor} />
+          <rect x="13" y="17.5" width="14" height="5" rx="1" fill={accentColor} />
+        </>
+      )}
+
+      {silhouette === 'evolved_juggernaut' && (
+        <>
+          <rect x="9" y="11" width="20" height="18" rx="3" fill={secondaryColor} />
+          <rect x="21" y="13.5" width="15" height="4" rx="1" fill={accentColor} />
+          <rect x="21" y="22.5" width="15" height="4" rx="1" fill={accentColor} />
+          <circle cx="19" cy="20" r="4" fill="#38BDF8" />
+        </>
+      )}
+
+      {silhouette === 'evolved_railgunner' && (
+        <>
+          <circle cx="14" cy="20" r="7" fill={secondaryColor} />
+          <rect x="17" y="17" width="19" height="2.4" rx="0.8" fill={accentColor} />
+          <rect x="17" y="20.6" width="19" height="2.4" rx="0.8" fill={accentColor} />
+          <circle cx="34" cy="20" r="2.2" fill="#E0F2FE" />
+        </>
+      )}
+
+      {silhouette === 'evolved_artillery' && (
+        <>
+          <rect x="9" y="13" width="18" height="14" rx="3" fill={secondaryColor} />
+          <rect x="19" y="16" width="16" height="8" rx="2" fill={accentColor} transform="rotate(-18 19 20)" />
+          <circle cx="18" cy="20" r="3.5" fill="#FDE047" />
+        </>
+      )}
+
+      {silhouette === 'evolved_heli' && (
+        <>
+          <ellipse cx="20" cy="20" rx="10" ry="5.5" fill={secondaryColor} />
+          <line x1="7" y1="9" x2="33" y2="31" stroke={accentColor} strokeWidth="2.4" strokeLinecap="round" />
+          <line x1="33" y1="9" x2="7" y2="31" stroke={accentColor} strokeWidth="2.4" strokeLinecap="round" />
+          <circle cx="20" cy="20" r="2.6" fill="#E0F2FE" />
+        </>
+      )}
+
       {(silhouette === 'soldier' ||
         silhouette === 'heavy' ||
         silhouette === 'sniper' ||

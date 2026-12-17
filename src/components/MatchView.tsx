@@ -409,7 +409,12 @@ export const MatchView: React.FC<MatchViewProps> = ({
         setHud(sim.getHUDState());
       } else if ((e.key === 'Backspace' || e.key === 'Delete') && selectedTowerUidRef.current) {
         const tw = sim.towers.find((t) => t.uid === selectedTowerUidRef.current);
-        if (tw && tw.disabledLockTimer <= 0) {
+        if (
+          tw &&
+          tw.disabledLockTimer <= 0 &&
+          !tw.permanentlyFrozen &&
+          !(tw.chillLevel >= 100 && isFrostpunk)
+        ) {
           sim.sellTower(selectedTowerUidRef.current);
           setSelectedTowerUid(null);
           setHud(sim.getHUDState());
@@ -722,6 +727,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
                   : hud.isStormWave
                     ? '-90°C BLIZZARD'
                     : '-20°C FROST'}
+                <span className="text-orange-300">· HEAT T{hud.heatPowerTier ?? 1}</span>
                 {hud.frozenCount > 0 && (
                   <span className="text-rose-300">· {hud.frozenCount} FRZ</span>
                 )}
@@ -986,6 +992,24 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 </span>
               );
             })()}
+
+            {activeEvent.id === 'event_evolutions' && (
+              <span
+                className={`px-2.5 py-0.5 rounded border font-mono font-bold ${
+                  hud.scientistRescued
+                    ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-300'
+                    : (hud.scientistEscortHp ?? 0) > 0
+                      ? 'bg-sky-950/85 border-sky-400/70 text-sky-200'
+                      : 'bg-rose-950/85 border-rose-500/70 text-rose-300'
+                }`}
+              >
+                {hud.scientistRescued
+                  ? 'LEAD SCIENTIST EXTRACTED (+RP SECURED)'
+                  : (hud.scientistEscortHp ?? 0) > 0
+                    ? `SCIENTIST CONVOY: ${Math.ceil(hud.scientistEscortHp ?? 0).toLocaleString()} / ${Math.ceil(hud.scientistEscortMaxHp ?? 1).toLocaleString()} HP`
+                    : 'SCIENTIST CONVOY LOST'}
+              </span>
+            )}
           </div>
         )}
 
@@ -1555,32 +1579,50 @@ export const MatchView: React.FC<MatchViewProps> = ({
             </div>
           </div>
 
-          <button
-            disabled={selectedTower.disabledLockTimer > 0}
-            onClick={() => {
-              if (selectedTower.disabledLockTimer > 0) return;
-              sim.sellTower(selectedTower.uid);
-              setSelectedTowerUid(null);
-              setHud(sim.getHUDState());
-            }}
-            className={`mt-3 w-full py-2 px-3 rounded border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shrink-0 tabular-nums ${
-              selectedTower.disabledLockTimer > 0
-                ? 'bg-slate-900 border-slate-700 text-slate-500 cursor-not-allowed'
-                : 'bg-rose-950/75 hover:bg-rose-600 border-rose-700/70 text-rose-200 hover:text-white cursor-pointer'
-            }`}
-          >
-            {selectedTower.disabledLockTimer > 0 ? (
-              <>
-                <Lock className="w-3.5 h-3.5" />
-                LOCKED: {formatLockoutMMSS(selectedTower.disabledLockTimer)}
-              </>
-            ) : (
-              <>
-                <Trash2 className="w-3.5 h-3.5" />
-                Sell (+${Math.round(selectedTower.investedCash * 0.7).toLocaleString()})
-              </>
-            )}
-          </button>
+          {(() => {
+            const freezeLocked = Boolean(
+              selectedTower.permanentlyFrozen || (selectedTower.chillLevel >= 100 && isFrostpunk)
+            );
+            const sellBlocked = selectedTower.disabledLockTimer > 0 || freezeLocked;
+            return (
+              <button
+                disabled={sellBlocked}
+                onClick={() => {
+                  if (sellBlocked) return;
+                  sim.sellTower(selectedTower.uid);
+                  setSelectedTowerUid(null);
+                  setHud(sim.getHUDState());
+                }}
+                className={`mt-3 w-full py-2 px-3 rounded border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shrink-0 tabular-nums ${
+                  sellBlocked
+                    ? 'bg-slate-900 border-slate-700 text-slate-500 cursor-not-allowed'
+                    : 'bg-rose-950/75 hover:bg-rose-600 border-rose-700/70 text-rose-200 hover:text-white cursor-pointer'
+                }`}
+              >
+                {selectedTower.permanentlyFrozen ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5 text-sky-400" />
+                    FROZEN SOLID · UNSELLABLE
+                  </>
+                ) : freezeLocked ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5 text-sky-300" />
+                    FROZEN · CANNOT SELL
+                  </>
+                ) : selectedTower.disabledLockTimer > 0 ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5" />
+                    LOCKED: {formatLockoutMMSS(selectedTower.disabledLockTimer)}
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Sell (+${Math.round(selectedTower.investedCash * 0.7).toLocaleString()})
+                  </>
+                )}
+              </button>
+            );
+          })()}
         </aside>
       )}
 

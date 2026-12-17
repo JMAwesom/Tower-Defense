@@ -115,6 +115,10 @@ export class GameSimulation {
   public activeEra: ParadoxEra = 'Industrial Surge';
   private coalSledTimer = 14;
   private snapshotTimer = 0;
+  private paidWaves = new Set<number>();
+  public scientistEscortHp = 0;
+  public scientistEscortMaxHp = 0;
+  public scientistRescued = false;
 
   // Secret unlock challenge tracking
   public hadBaseDamage = false;
@@ -156,7 +160,7 @@ export class GameSimulation {
         id: isNm ? 'event_nightmare' : 'event_normal',
         name: `${ev.name} (${isNm ? 'Nightmare' : 'Normal'})`,
         subtitle: ev.subtitle,
-        startingCash: isNm ? 1950 : 1550,
+        startingCash: isNm ? 2600 : 2000,
         startingBaseHp: isNm ? 200 : 250,
         totalWaves: ev.totalWaves,
         hpMultiplier: isNm ? 1.75 : 1.25,
@@ -166,6 +170,10 @@ export class GameSimulation {
         description: ev.description,
         bossName: ev.bossName,
       };
+      if (this.eventId === 'event_evolutions') {
+        this.scientistEscortMaxHp = isNm ? 2600 : 3400;
+        this.scientistEscortHp = this.scientistEscortMaxHp;
+      }
     } else {
       const modeList = this.realm === 'frostpunk' ? FROSTPUNK_MODES : GAME_MODES;
       this.mode = modeList.find((m) => m.id === modeId) ?? modeList[0];
@@ -205,10 +213,25 @@ export class GameSimulation {
   }
 
   public get coldStageTemp(): number {
-    if (this.eventId !== 'event_great_whiteout') return this.isStormWave ? -90 : -40;
-    if (this.wave >= 20) return -120;
-    if (this.wave >= 10) return -80;
-    return -40;
+    // Drops every 2 waves from -20C down to -120C across Frostpunk & Great Whiteout
+    const step = Math.floor(Math.max(0, this.wave - 1) / 2);
+    const baseTemp = Math.max(-120, -20 - step * 10);
+    const stormPenalty = this.isStormWave ? -20 : 0;
+    return Math.max(-120, baseTemp + stormPenalty);
+  }
+
+  public getHeatPowerTier(): number {
+    if (this.realm !== 'frostpunk') return 1;
+    const warmHubs = this.towers.filter(
+      (t) =>
+        t.defId === 'steam_hub' &&
+        t.rebuildTimer <= 0 &&
+        !t.permanentlyFrozen &&
+        t.chillLevel < 100 &&
+        !(t.steamExtinguishTimer && t.steamExtinguishTimer > 0)
+    ).length;
+    const overdriveBonus = this.overdriveActiveTimer > 0 ? 2 : 0;
+    return Math.min(4, 1 + warmHubs + overdriveBonus);
   }
 
   public setBanner(msg: string, duration = 3.5) {
@@ -241,6 +264,45 @@ export class GameSimulation {
     this.wave += 1;
     this.phase = 'WAVE_ACTIVE';
     this.waveElapsed = 0;
+
+    if (
+      this.eventId === 'event_evolutions' &&
+      !this.scientistRescued &&
+      this.scientistEscortHp > 0 &&
+      !this.units.some((u) => u.unitRole === 'scientist_convoy')
+    ) {
+      const path = this.map.paths[0];
+      const spawnIdx = Math.min(path.length - 2, 1);
+      const startPt = path[spawnIdx] ?? path[0];
+      this.units.push({
+        uid: nextUid('sci'),
+        ownerTowerUid: 'env_scientist',
+        name: 'Lead Research Scientist',
+        x: startPt.x,
+        y: startPt.y,
+        hp: this.scientistEscortHp,
+        maxHp: this.scientistEscortMaxHp,
+        speed: 14,
+        damage: 0,
+        fireRate: 0,
+        fireCooldown: 0,
+        range: 0,
+        splashRadius: 0,
+        damageType: 'Laser',
+        stealthDetection: false,
+        airTargeting: false,
+        ignoreResistances: false,
+        stunDuration: 0,
+        isFlying: false,
+        unitRole: 'scientist_convoy',
+        pathIndex: 0,
+        waypointIndex: spawnIdx + 1,
+        color: '#22D3EE',
+        size: 17,
+        angle: 0,
+      });
+      this.setBanner('ESCORT ACTIVE: PROTECT THE LEAD SCIENTIST TO EXTRACTION!', 4.0);
+    }
     // Oil Derrick: each wave leaves a slowing oil spill on the road nearest the rig.
     for (const rig of this.towers) {
       if (rig.defId !== 'oil_derrick' || rig.rebuildTimer > 0) continue;
@@ -370,15 +432,17 @@ export class GameSimulation {
       }
       return;
     }
-    // Allow early skip once spawns finish or after 8s -> transitions cleanly into 5.0s prep countdown
+    // Allow early skip once spawns finish or after 8s -> pays wave economy once (via paidWaves) & enters 5.0s prep
     if (this.pendingSpawns.length === 0 || this.waveElapsed > 8) {
       if (this.mode.totalWaves > 0 && this.wave >= this.mode.totalWaves) return;
       const bonus = 75 + this.wave * 15;
+      const ecoPayout = this.payWaveEconomy(this.wave);
       this.cash += bonus;
+      const totalGain = bonus + ecoPayout;
       soundEngine.playCash();
       this.phase = 'PREPARING';
       this.betweenWaveTimer = 5.0;
-      this.setBanner(`Wave Skipped (+$${bonus}) · Next Wave in 5.0s`, 3.5);
+      this.setBanner(`Wave Skipped (+$${totalGain.toLocaleString()}) · Next Wave in 5.0s`, 3.5);
     }
   }
 
@@ -504,7 +568,7 @@ export class GameSimulation {
 
   public upgradeTower(towerUid: string, path: 'top' | 'bottom'): boolean {
     const tower = this.towers.find((t) => t.uid === towerUid);
-    if (!tower || tower.rebuildTimer > 0 || tower.disabledLockTimer > 0) return false;
+    if (!tower || tower.rebuildTimer > 0 || tower.disabledLockTimer > 0 || tower.permanentlyFrozen) return false;
     const cost = this.getUpgradeCost(tower, path);
     if (cost === null || this.cash < cost) return false;
 
@@ -562,8 +626,13 @@ export class GameSimulation {
     const idx = this.towers.findIndex((t) => t.uid === towerUid);
     if (idx === -1) return 0;
     const tower = this.towers[idx];
-    if (tower.disabledLockTimer > 0) {
-      this.addFloatingText(tower.x, tower.y - 18, 'LOCKED: CANNOT SELL', '#F43F5E');
+    if (tower.disabledLockTimer > 0 || tower.permanentlyFrozen) {
+      this.addFloatingText(
+        tower.x,
+        tower.y - 18,
+        tower.permanentlyFrozen ? 'FROZEN SOLID: UNSELLABLE' : 'LOCKED: CANNOT SELL',
+        tower.permanentlyFrozen ? '#7DD3FC' : '#F43F5E'
+      );
       soundEngine.playAlert();
       return 0;
     }
@@ -572,9 +641,7 @@ export class GameSimulation {
     this.towers.splice(idx, 1);
     this.units = this.units.filter((u) => u.ownerTowerUid !== towerUid);
     this.mines = this.mines.filter((m) => m.ownerTowerUid !== towerUid);
-    this.hazardZones = this.hazardZones.filter(
-      (hz) => !(hz.ownerTowerUid === towerUid && hz.kind === 'patrol_circle')
-    );
+    this.hazardZones = this.hazardZones.filter((hz) => hz.ownerTowerUid !== towerUid);
     soundEngine.playCash();
     this.addFloatingText(tower.x, tower.y - 14, `+$${refund}`, '#FACC15');
     return refund;
@@ -659,9 +726,11 @@ export class GameSimulation {
     this.overdriveCooldown = 35;
     this.overdriveActiveTimer = 10;
 
-    // Immediately thaw all towers
+    // Immediately thaw non-permanently-frozen towers
     for (const t of this.towers) {
-      t.chillLevel = 0;
+      if (!t.permanentlyFrozen) {
+        t.chillLevel = 0;
+      }
     }
 
     // Strip Frost Armor from active enemies
@@ -870,7 +939,7 @@ export class GameSimulation {
     targetY?: number
   ): boolean {
     const tower = this.towers.find((t) => t.uid === towerUid);
-    if (!tower || tower.rebuildTimer > 0 || tower.disabledLockTimer > 0 || tower.chillLevel >= 100) {
+    if (!tower || tower.rebuildTimer > 0 || tower.disabledLockTimer > 0 || tower.chillLevel >= 100 || tower.permanentlyFrozen) {
       return false;
     }
     const stats = this.getEffectiveTowerStats(tower);
@@ -901,7 +970,7 @@ export class GameSimulation {
   ): boolean {
     let triggered = false;
     for (const t of this.towers) {
-      if (t.defId === towerDefId && t.rebuildTimer <= 0 && t.disabledLockTimer <= 0 && t.chillLevel < 100) {
+      if (t.defId === towerDefId && t.rebuildTimer <= 0 && t.disabledLockTimer <= 0 && t.chillLevel < 100 && !t.permanentlyFrozen) {
         if (this.triggerAbility(t.uid, abilityId, targetX, targetY)) {
           triggered = true;
           break;
@@ -991,9 +1060,23 @@ export class GameSimulation {
         break;
       }
       case 'cloak': {
+        const srcStats = this.getEffectiveTowerStats(source);
         source.isCloakedTimer = ability.duration;
-        this.spawnRing(source.x, source.y, 48, '#818CF8');
-        this.addFloatingText(source.x, source.y - 20, 'CLOAKED', '#A5B4FC');
+        if (srcStats.cloakTargets === 'submarine') {
+          let subCount = 0;
+          for (const u of this.units) {
+            if (u.unitRole === 'submarine' || u.isSubmerged) {
+              u.isCloakedTimer = Math.max(u.isCloakedTimer ?? 0, ability.duration);
+              this.spawnRing(u.x, u.y, 40, '#22D3EE');
+              subCount += 1;
+            }
+          }
+          this.spawnRing(source.x, source.y, 56, '#22D3EE');
+          this.addFloatingText(source.x, source.y - 22, `DEEP SILENCE (${subCount} SUBS)`, '#67E8F9');
+        } else {
+          this.spawnRing(source.x, source.y, 48, '#818CF8');
+          this.addFloatingText(source.x, source.y - 20, 'CLOAKED', '#A5B4FC');
+        }
         break;
       }
       case 'overcharge': {
@@ -1173,7 +1256,7 @@ export class GameSimulation {
         for (const t of this.towers) {
           if (Math.hypot(t.x - source.x, t.y - source.y) <= rad) {
             const tDef = getTowerById(t.defId);
-            t.chillLevel = 0;
+            if (!t.permanentlyFrozen) t.chillLevel = 0;
             if (!tDef?.baseStats.noHeal) {
               t.hp = Math.min(t.maxHp, t.hp + Math.round(t.maxHp * 0.35));
             }
@@ -1668,10 +1751,12 @@ export class GameSimulation {
       case 'solar_flare_shell': {
         for (const t of this.towers) {
           if (Math.hypot(t.x - source.x, t.y - source.y) <= rad || rad >= 320) {
-            t.chillLevel = 0;
+            if (!t.permanentlyFrozen) {
+              t.chillLevel = 0;
+              t.isWarm = true;
+            }
             t.lowMoraleTimer = 0;
             t.steamExtinguishTimer = 0;
-            t.isWarm = true;
           }
         }
         for (const e of this.enemies) {
@@ -2003,7 +2088,9 @@ export class GameSimulation {
       case 'festive_chime': {
         for (const t of this.towers) {
           if (Math.hypot(t.x - source.x, t.y - source.y) <= rad) {
-            t.chillLevel = Math.max(0, t.chillLevel - 45);
+            if (!t.permanentlyFrozen) {
+              t.chillLevel = Math.max(0, t.chillLevel - 45);
+            }
             t.activeBuffs.ctaTimer = Math.max(t.activeBuffs.ctaTimer, ability.duration || 8);
           }
         }
@@ -2076,6 +2163,90 @@ export class GameSimulation {
         });
         this.addFloatingText(source.x, source.y - 28, 'POLAR EXPRESS FULL STEAM!', '#7DD3FC');
         soundEngine.playTrainWhistle();
+        break;
+      }
+      case 'oil_ignition': {
+        const oilZones = this.hazardZones.filter((hz) => hz.kind === 'oil_spill');
+        const targets = oilZones.length > 0 ? [...oilZones] : [{ x: tx, y: ty, radius: rad, burnDps: 85, spread: false } as Partial<HazardZone>];
+        const fireDmg = ability.power || 550;
+        for (const oz of targets) {
+          const ox = oz.x ?? tx;
+          const oy = oz.y ?? ty;
+          const orad = Math.max(ability.radius ?? 140, (oz.radius ?? 90) + 35);
+          for (const e of this.enemies) {
+            if (Math.hypot(e.x - ox, e.y - oy) <= orad + e.radius) {
+              this.damageEnemy(e, fireDmg, 'Fire', true, source);
+              e.burnDps = Math.max(e.burnDps, Math.max(140, (oz.burnDps ?? 65) * 2));
+              e.burnTimer = Math.max(e.burnTimer, 6.0);
+            }
+          }
+          if ('life' in oz && oz.life !== undefined) {
+            oz.damagePerSec = Math.max(oz.damagePerSec ?? 0, (oz.burnDps ?? 65) * 2.5);
+            oz.life = Math.max(oz.life, ability.duration || 6.0);
+          }
+          this.effects.push({
+            uid: nextUid('fx'),
+            type: 'explosion',
+            x: ox,
+            y: oy,
+            radius: orad,
+            color: '#F97316',
+            life: 0.55,
+            maxLife: 0.55,
+          });
+          if (oz.spread) {
+            for (const dir of [-75, 75]) {
+              const spt = this.findClosestTrackPoint(ox + dir, oy);
+              this.hazardZones.push({
+                uid: nextUid('hz'),
+                kind: 'oil_spill',
+                x: spt.x,
+                y: spt.y,
+                radius: 110,
+                life: 8.0,
+                maxLife: 8.0,
+                damagePerSec: 320,
+                burnDps: 320,
+                slowPct: 0.5,
+                resistanceStripPct: 0.2,
+                spread: false,
+                ownerTowerUid: source.uid,
+              });
+            }
+          }
+        }
+        soundEngine.playExplosion();
+        this.addFloatingText(source.x, source.y - 24, 'OIL SLICKS IGNITED!', '#FB923C');
+        break;
+      }
+      case 'radar_jam': {
+        const srcStats = this.getEffectiveTowerStats(source);
+        const jamRad = srcStats.radarJamConfig?.radius ?? ability.radius ?? 210;
+        const jamDur = srcStats.radarJamConfig?.duration ?? ability.duration ?? 3;
+        const jamsGround = Boolean(srcStats.radarJamConfig?.jamsGround);
+        let jammed = 0;
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - source.x, e.y - source.y) <= jamRad + e.radius) {
+            if (e.traits.includes('Flying') || jamsGround) {
+              e.radarJamTimer = Math.max(e.radarJamTimer ?? 0, jamDur);
+              e.attackTimer = Math.max(e.attackTimer, jamDur);
+              e.tauntTimer = 0;
+              e.tauntTowerUid = undefined;
+              jammed += 1;
+            }
+          }
+        }
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'stealth_pulse',
+          x: source.x,
+          y: source.y,
+          radius: jamRad,
+          color: '#22D3EE',
+          life: 0.7,
+          maxLife: 0.7,
+        });
+        this.addFloatingText(source.x, source.y - 24, `RADAR JAM (${jammed})`, '#22D3EE');
         break;
       }
     }
@@ -2296,6 +2467,10 @@ export class GameSimulation {
             }
             if (bt.inflictChill && bt.inflictChill > 0 && !t.isWarm) {
               t.chillLevel = Math.min(100, t.chillLevel + bt.inflictChill * (1 - resist));
+              if (t.chillLevel >= 100 && !t.permanentlyFrozen) {
+                t.permanentlyFrozen = true;
+                this.addFloatingText(t.x, t.y - 24, 'FROZEN SOLID · LOCKED FOREVER!', '#7DD3FC');
+              }
             }
             if (t.hp <= 0) this.handleTowerDowned(t, ti);
           }
@@ -2464,6 +2639,48 @@ export class GameSimulation {
             }
           }
         }
+      } else if (hz.kind === 'oil_spill') {
+        const owner = this.towers.find((t) => t.uid === hz.ownerTowerUid);
+        for (const e of this.enemies) {
+          if (!e.traits.includes('Flying') && Math.hypot(e.x - hz.x, e.y - hz.y) <= hz.radius + e.radius) {
+            if (hz.slowPct > 0) {
+              e.slowPct = Math.max(e.slowPct, hz.slowPct);
+              e.slowTimer = Math.max(e.slowTimer, 0.6);
+            }
+            const dps = hz.damagePerSec > 0 ? hz.damagePerSec : (hz.burnDps ?? 0) * 0.45;
+            if (dps > 0) {
+              this.damageEnemy(e, dps * dt, 'Fire', false, owner, true);
+            }
+          }
+        }
+      } else if (hz.kind === 'barrage_balloon_zone') {
+        const owner = this.towers.find((t) => t.uid === hz.ownerTowerUid);
+        for (const e of this.enemies) {
+          if (e.traits.includes('Flying') && Math.hypot(e.x - hz.x, e.y - hz.y) <= hz.radius + e.radius) {
+            if (hz.slowPct > 0) {
+              e.slowPct = Math.max(e.slowPct, hz.slowPct);
+              e.slowTimer = Math.max(e.slowTimer, 0.6);
+            }
+            if (hz.groundDuration && hz.groundDuration > 0) {
+              e.groundedTimer = Math.max(e.groundedTimer ?? 0, hz.groundDuration);
+            }
+            if (hz.damagePerSec > 0) {
+              this.damageEnemy(e, hz.damagePerSec * dt, 'Explosive', false, owner, true);
+            }
+          }
+        }
+      } else if (hz.kind === 'drone_swarm_zone') {
+        const owner = this.towers.find((t) => t.uid === hz.ownerTowerUid);
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - hz.x, e.y - hz.y) <= hz.radius + e.radius) {
+            if (e.traits.includes('Flying') && hz.groundDuration && hz.groundDuration > 0 && !e.traits.includes('StunImmune')) {
+              e.stunTimer = Math.max(e.stunTimer, hz.groundDuration * 0.25);
+            }
+            if (hz.damagePerSec > 0) {
+              this.damageEnemy(e, hz.damagePerSec * dt, 'Explosive', false, owner, true);
+            }
+          }
+        }
       }
     }
 
@@ -2524,11 +2741,14 @@ export class GameSimulation {
     }
   }
 
-  private onWaveCleared() {
+  private payWaveEconomy(waveNum: number): number {
+    if (waveNum <= 0 || this.paidWaves.has(waveNum)) return 0;
+    this.paidWaves.add(waveNum);
+
     const waveBonus = this.currentWaveDef?.waveBonusCash ?? 150;
     let farmIncome = 0;
     for (const t of this.towers) {
-      if (t.rebuildTimer > 0) continue;
+      if (t.rebuildTimer > 0 || t.disabledLockTimer > 0 || t.chillLevel >= 100 || t.permanentlyFrozen) continue;
       const stats = this.getEffectiveTowerStats(t);
       if (stats.incomePerWave > 0) {
         farmIncome += stats.incomePerWave;
@@ -2548,6 +2768,11 @@ export class GameSimulation {
     const totalPayout = waveBonus + farmIncome;
     this.cash += totalPayout;
     this.dropSupplyCrates();
+    return totalPayout;
+  }
+
+  private onWaveCleared() {
+    const totalPayout = this.payWaveEconomy(this.wave);
     soundEngine.playWaveCleared();
 
     if (this.mode.totalWaves > 0 && this.wave >= this.mode.totalWaves) {
@@ -2658,8 +2883,8 @@ export class GameSimulation {
         this.overdriveActiveTimer > 0 ||
         warmthZones.some((z) => Math.hypot(t.x - z.x, t.y - z.y) <= z.radius);
       t.isWarm = nearWarmth;
-      // Frostpunk Warmth towers in Standard TDX grant Cryo/Freeze resistance!
-      if (this.realm === 'standard' && nearWarmth && t.chillLevel > 0) {
+      // Frostpunk Warmth towers in Standard TDX grant Cryo/Freeze resistance (unless permanently frozen)!
+      if (this.realm === 'standard' && nearWarmth && t.chillLevel > 0 && !t.permanentlyFrozen) {
         t.chillLevel = Math.max(0, t.chillLevel - 45 * dt);
       }
     }
@@ -2779,21 +3004,37 @@ export class GameSimulation {
         continue;
       }
 
-      // Frostpunk Cold / Blizzard Chill (scaled by Great Whiteout -40°C / -80°C / -120°C)
+      // Frostpunk Cold / Blizzard Chill (scaled by temp drop toward -120°C & Heat Power Tier; irreversible at 100%)
       if (this.realm === 'frostpunk') {
-        const freezeImmune =
-          def.id === 'automaton_factory' ||
-          def.id === 'steam_hub' ||
-          (def.id === 'thermal_mortar' && t.bottomLevel >= 3);
-        if (t.isWarm || this.overdriveActiveTimer > 0 || freezeImmune) {
-          t.chillLevel = Math.max(0, t.chillLevel - 38 * dt);
-        } else if (this.phase === 'WAVE_ACTIVE') {
-          const temp = this.coldStageTemp;
-          const chillRate =
-            temp <= -120 ? 11.5 : temp <= -80 ? 6.0 : this.isStormWave ? 10.5 : 2.1;
-          t.chillLevel = Math.min(100, t.chillLevel + chillRate * dt);
+        if (t.permanentlyFrozen || t.chillLevel >= 100) {
+          t.chillLevel = 100;
+          if (!t.permanentlyFrozen) {
+            t.permanentlyFrozen = true;
+            this.addFloatingText(t.x, t.y - 24, 'FROZEN SOLID · LOCKED FOREVER!', '#7DD3FC');
+            soundEngine.playAlert();
+          }
         } else {
-          t.chillLevel = Math.max(0, t.chillLevel - 8 * dt);
+          const freezeImmune =
+            def.id === 'automaton_factory' ||
+            def.id === 'steam_hub' ||
+            (def.id === 'thermal_mortar' && t.bottomLevel >= 3);
+          if (t.isWarm || this.overdriveActiveTimer > 0 || freezeImmune) {
+            t.chillLevel = Math.max(0, t.chillLevel - 38 * dt);
+          } else if (this.phase === 'WAVE_ACTIVE') {
+            const temp = this.coldStageTemp;
+            const heatTier = this.getHeatPowerTier();
+            const heatReduction = 1 - Math.min(0.45, (heatTier - 1) * 0.15);
+            const baseRate =
+              temp <= -120 ? 11.5 : temp <= -80 ? 6.2 : temp <= -50 ? 3.8 : this.isStormWave ? 8.5 : 2.1;
+            t.chillLevel = Math.min(100, t.chillLevel + baseRate * heatReduction * dt);
+            if (t.chillLevel >= 100) {
+              t.permanentlyFrozen = true;
+              this.addFloatingText(t.x, t.y - 24, 'FROZEN SOLID · LOCKED FOREVER!', '#7DD3FC');
+              soundEngine.playAlert();
+            }
+          } else {
+            t.chillLevel = Math.max(0, t.chillLevel - 8 * dt);
+          }
         }
       }
 
@@ -2819,7 +3060,9 @@ export class GameSimulation {
         }
       }
 
-      if (t.chillLevel >= 100) {
+      if (t.permanentlyFrozen || t.chillLevel >= 100) {
+        t.chillLevel = 100;
+        t.permanentlyFrozen = true;
         t.beamTargetId = null;
         t.beamRampTime = 0;
         continue;
@@ -2903,6 +3146,130 @@ export class GameSimulation {
         }
       }
 
+      // Zeppelin Sensor Airship passive stealth reveal + radar pulse
+      if (stats.zeppelinSensorConfig) {
+        const zCfg = stats.zeppelinSensorConfig;
+        for (const e of this.enemies) {
+          if (zCfg.permanentReveal || Math.hypot(e.x - t.x, e.y - t.y) <= zCfg.radius + e.radius) {
+            e.revealedTimer = Math.max(e.revealedTimer, 1.5);
+          }
+        }
+        if (zCfg.pulseInterval && zCfg.pulseInterval > 0) {
+          t.flareTimer += dt;
+          if (t.flareTimer >= zCfg.pulseInterval) {
+            t.flareTimer = 0;
+            const pulseDur = zCfg.globalPulseDuration ?? 4.5;
+            const pulseRad = zCfg.globalPulseDuration ? 9999 : zCfg.radius;
+            for (const e of this.enemies) {
+              if (Math.hypot(e.x - t.x, e.y - t.y) <= pulseRad) {
+                e.revealedTimer = Math.max(e.revealedTimer, pulseDur);
+              }
+            }
+            this.effects.push({
+              uid: nextUid('fx'),
+              type: 'stealth_pulse',
+              x: t.x,
+              y: t.y,
+              radius: zCfg.globalPulseDuration ? 380 : zCfg.radius,
+              color: '#38BDF8',
+              life: 0.85,
+              maxLife: 0.85,
+            });
+          }
+        }
+      }
+
+      // Zeppelin Barrage Balloons zone
+      if (stats.barrageBalloonConfig) {
+        const bCfg = stats.barrageBalloonConfig;
+        let existing = this.hazardZones.find((hz) => hz.ownerTowerUid === t.uid && hz.kind === 'barrage_balloon_zone');
+        if (!existing) {
+          this.hazardZones.push({
+            uid: nextUid('hz'),
+            kind: 'barrage_balloon_zone',
+            x: t.x,
+            y: t.y,
+            radius: bCfg.radius,
+            life: 2.0,
+            maxLife: 2.0,
+            damagePerSec: bCfg.dps,
+            slowPct: bCfg.slowPct,
+            resistanceStripPct: 0,
+            groundDuration: bCfg.groundDuration,
+            ownerTowerUid: t.uid,
+          });
+        } else {
+          existing.radius = bCfg.radius;
+          existing.damagePerSec = bCfg.dps;
+          existing.slowPct = bCfg.slowPct;
+          existing.groundDuration = bCfg.groundDuration;
+          existing.life = 2.0;
+        }
+      }
+
+      // Hydro Mine Field Oil Slick emitter
+      if (stats.oilSlickConfig && this.phase === 'WAVE_ACTIVE') {
+        const oCfg = stats.oilSlickConfig;
+        let existing = this.hazardZones.find((hz) => hz.ownerTowerUid === t.uid && hz.kind === 'oil_spill');
+        if (!existing) {
+          const spot = getTrackPointsSample(this.map, t.x, t.y, Math.max(stats.range, 260));
+          if (spot) {
+            this.hazardZones.push({
+              uid: nextUid('hz'),
+              kind: 'oil_spill',
+              x: spot.x,
+              y: spot.y,
+              radius: oCfg.radius,
+              life: 16,
+              maxLife: 16,
+              damagePerSec: 0,
+              burnDps: oCfg.burnDps,
+              slowPct: oCfg.slowPct,
+              resistanceStripPct: 0,
+              spread: oCfg.spread,
+              ownerTowerUid: t.uid,
+            });
+          }
+        } else {
+          existing.radius = oCfg.radius;
+          existing.slowPct = oCfg.slowPct;
+          existing.burnDps = oCfg.burnDps;
+          existing.spread = oCfg.spread;
+          if (existing.life < 4) existing.life = 12;
+        }
+      }
+
+      // Stealth Interceptor Bottom Path Interceptor Drone Swarm zone
+      if (stats.droneSwarmConfig && this.phase === 'WAVE_ACTIVE') {
+        const dCfg = stats.droneSwarmConfig;
+        const airTarget = this.enemies.find((e) => e.traits.includes('Flying') && Math.hypot(e.x - t.x, e.y - t.y) <= Math.max(stats.range, 260)) ?? this.enemies[0];
+        let existing = this.hazardZones.find((hz) => hz.ownerTowerUid === t.uid && hz.kind === 'drone_swarm_zone');
+        if (airTarget) {
+          if (!existing) {
+            this.hazardZones.push({
+              uid: nextUid('hz'),
+              kind: 'drone_swarm_zone',
+              x: airTarget.x,
+              y: airTarget.y,
+              radius: 120,
+              life: 1.5,
+              maxLife: 1.5,
+              damagePerSec: dCfg.damage,
+              slowPct: 0,
+              resistanceStripPct: 0,
+              groundDuration: dCfg.stunAirDuration,
+              ownerTowerUid: t.uid,
+            });
+          } else {
+            existing.x += (airTarget.x - existing.x) * Math.min(1, dt * 4);
+            existing.y += (airTarget.y - existing.y) * Math.min(1, dt * 4);
+            existing.damagePerSec = dCfg.damage;
+            existing.groundDuration = dCfg.stunAirDuration;
+            existing.life = 1.5;
+          }
+        }
+      }
+
       // Hangar Circle Patrol timer countdown
       if (t.patrolTargetTimer && t.patrolTargetTimer > 0) {
         t.patrolTargetTimer -= dt;
@@ -2982,7 +3349,12 @@ export class GameSimulation {
         t.mineTimer -= dt;
         const activeMines = this.mines.filter((m) => m.ownerTowerUid === t.uid).length;
         if (t.mineTimer <= 0 && activeMines < stats.mineConfig.maxMines) {
-          let spot: { x: number; y: number } | null = getTrackPointsSample(this.map, t.x, t.y, stats.range);
+          let spot: { x: number; y: number } | null = getTrackPointsSample(
+            this.map,
+            t.x,
+            t.y,
+            t.defId === 'hydro_mine_field' ? Math.max(stats.range, 260) : stats.range
+          );
           if (stats.mineConfig.homingHeavy) {
             // Homing: seek the toughest heavy (3,000+ max HP) ground enemy in range.
             let heavy: ActiveEnemy | null = null;
@@ -3255,6 +3627,54 @@ export class GameSimulation {
             prevChain = nextChain;
           }
           soundEngine.playTeslaZap();
+        } else if (stats.multiLockCount > 1) {
+          // Evolved Missile Trooper multi-lock: fire homing missiles at up to multiLockCount distinct targets!
+          const globalRange = Boolean(stats.mapWideRange || stats.range >= 999);
+          const candidates = this.enemies.filter((e) => {
+            if (e.traits.includes('Stealth') && !stats.stealthDetection && e.revealedTimer <= 0) return false;
+            const isEffFlying = e.traits.includes('Flying') && !(e.groundedTimer && e.groundedTimer > 0);
+            if (isEffFlying && !stats.airTargeting) return false;
+            if (!e.traits.includes('Flying') && stats.groundTargeting === false) return false;
+            return globalRange || Math.hypot(e.x - t.x, e.y - t.y) <= stats.range + e.radius;
+          });
+          candidates.sort((a, b) => (a.uid === target.uid ? -1 : b.uid === target.uid ? 1 : b.distanceTraveled - a.distanceTraveled));
+          const lockTargets = candidates.slice(0, stats.multiLockCount);
+          for (const lockE of lockTargets) {
+            this.projectiles.push({
+              uid: nextUid('prj'),
+              fromX: t.x,
+              fromY: t.y,
+              x: t.x + Math.cos(t.angle) * 14,
+              y: t.y + Math.sin(t.angle) * 14,
+              targetId: lockE.uid,
+              targetX: lockE.x,
+              targetY: lockE.y,
+              speed: 520,
+              damage: shotDmg,
+              damageType: stats.damageType,
+              splashRadius: stats.splashRadius,
+              ignoreResistances: stats.ignoreResistances,
+              ownerTowerUid: t.uid,
+              color: def.visualConfig.accentColor,
+              radius: 5,
+              slowPct: stats.slowPct,
+              slowDuration: stats.slowDuration,
+              freezeDuration: stats.freezeDuration,
+              stunDuration: stats.stunDuration,
+              burnDps: stats.burnDps,
+              burnDuration: stats.burnDuration || 3.5,
+              poisonDps: stats.poisonDps,
+              poisonDuration: stats.poisonDuration || 4.0,
+              resistanceStripPct: stats.resistanceStripPct,
+              bountyPerKill: stats.bountyPerKill,
+              antiHealDuration: stats.antiHealDuration,
+              flyerDamageMult: stats.flyerDamageMult,
+              slowsEnemyAttackPct: stats.slowsEnemyAttackPct,
+              microRewindChance: stats.microRewindChance,
+              pausesEnemyRegen: stats.pausesEnemyRegen,
+            });
+          }
+          soundEngine.playShoot(true);
         } else {
           const burst = Math.max(1, stats.burstCount);
           for (let b = 0; b < burst; b++) {
@@ -3384,10 +3804,14 @@ export class GameSimulation {
 
   private pickArtilleryTarget(tower: PlacedTower, stats: ComputedTowerStats): ActiveEnemy | null {
     const mode = this.artilleryAutoUnlocked(tower) ? tower.artilleryMode ?? 'first' : 'manual';
-    const inRange = (e: ActiveEnemy) =>
-      Math.hypot(e.x - tower.x, e.y - tower.y) <= stats.range &&
-      !(e.traits.includes('Stealth') && !stats.stealthDetection && e.revealedTimer <= 0) &&
-      !(e.traits.includes('Flying') && !stats.airTargeting);
+    const inRange = (e: ActiveEnemy) => {
+      if (Math.hypot(e.x - tower.x, e.y - tower.y) > stats.range) return false;
+      if (e.traits.includes('Stealth') && !stats.stealthDetection && e.revealedTimer <= 0) return false;
+      const isEffectivelyFlying = e.traits.includes('Flying') && !(e.groundedTimer && e.groundedTimer > 0);
+      if (isEffectivelyFlying && !stats.airTargeting) return false;
+      if (!e.traits.includes('Flying') && stats.groundTargeting === false) return false;
+      return true;
+    };
     if (mode === 'manual') {
       const z = tower.artilleryZone;
       if (!z) return null; // hold fire until a reticle is set
@@ -3457,29 +3881,39 @@ export class GameSimulation {
   private pickTargetForTower(tower: PlacedTower, stats: ComputedTowerStats): ActiveEnemy | null {
     if (isArtilleryDef(tower.defId)) return this.pickArtilleryTarget(tower, stats);
     const globalRange = Boolean(stats.mapWideRange || stats.range >= 999);
-    if (tower.targetMode === 'Random') {
-      const candidates: ActiveEnemy[] = [];
+    const canHit = (e: ActiveEnemy) => {
+      if (e.traits.includes('Stealth') && !stats.stealthDetection && e.revealedTimer <= 0) return false;
+      const isEffectivelyFlying = e.traits.includes('Flying') && !(e.groundedTimer && e.groundedTimer > 0);
+      if (isEffectivelyFlying && !stats.airTargeting) return false;
+      if (!e.traits.includes('Flying') && stats.groundTargeting === false) return false;
+      const d = Math.hypot(e.x - tower.x, e.y - tower.y);
+      return globalRange || d <= stats.range + e.radius;
+    };
+
+    // Stealth Interceptor Top L1+: prioritizes strongest Flying enemy in range
+    if (tower.defId === 'stealth_interceptor' && tower.topLevel >= 1) {
+      let bestAir: ActiveEnemy | null = null;
       for (const e of this.enemies) {
-        if (e.traits.includes('Stealth') && !stats.stealthDetection && e.revealedTimer <= 0) continue;
-        if (e.traits.includes('Flying') && !stats.airTargeting) continue;
-        const d = Math.hypot(e.x - tower.x, e.y - tower.y);
-        if (globalRange || d <= stats.range + e.radius) candidates.push(e);
+        if (!e.traits.includes('Flying') || !canHit(e)) continue;
+        if (!bestAir || e.hp > bestAir.hp) bestAir = e;
       }
+      if (bestAir) return bestAir;
+    }
+
+    if (tower.targetMode === 'Random') {
+      const candidates = this.enemies.filter(canHit);
       if (candidates.length === 0) return null;
       return candidates[Math.floor(Math.random() * candidates.length)];
     }
 
     let best: ActiveEnemy | null = null;
     for (const e of this.enemies) {
-      if (e.traits.includes('Stealth') && !stats.stealthDetection && e.revealedTimer <= 0) continue;
-      if (e.traits.includes('Flying') && !stats.airTargeting) continue;
-      const d = Math.hypot(e.x - tower.x, e.y - tower.y);
-      if (!globalRange && d > stats.range + e.radius) continue;
-
+      if (!canHit(e)) continue;
       if (!best) {
         best = e;
         continue;
       }
+      const d = Math.hypot(e.x - tower.x, e.y - tower.y);
       switch (tower.targetMode) {
         case 'First':
           if (e.distanceTraveled > best.distanceTraveled) best = e;
@@ -3501,6 +3935,40 @@ export class GameSimulation {
     return best;
   }
 
+  private buildWaterRoute(owner: PlacedTower): { x: number; y: number }[] | null {
+    const navalZones = this.map.zones.filter((z) => z.type === 'Naval');
+    if (navalZones.length === 0) return null;
+    const sorted = [...navalZones].sort((a, b) => {
+      const ax = (a.x ?? 0) + (a.w ? a.w * 0.5 : 0);
+      const ay = (a.y ?? 0) + (a.h ? a.h * 0.5 : 0);
+      const bx = (b.x ?? 0) + (b.w ? b.w * 0.5 : 0);
+      const by = (b.y ?? 0) + (b.h ? b.h * 0.5 : 0);
+      return Math.hypot(ax - owner.x, ay - owner.y) - Math.hypot(bx - owner.x, by - owner.y);
+    });
+    const z = sorted[0];
+    if (z.shape === 'rect') {
+      const x1 = (z.x ?? 0) + 18;
+      const y1 = (z.y ?? 0) + 18;
+      const x2 = Math.max(x1 + 24, (z.x ?? 0) + (z.w ?? 80) - 18);
+      const y2 = Math.max(y1 + 24, (z.y ?? 0) + (z.h ?? 80) - 18);
+      return [
+        { x: x1, y: y1 },
+        { x: x2, y: y1 },
+        { x: x2, y: y2 },
+        { x: x1, y: y2 },
+      ];
+    }
+    const cx = z.x ?? owner.x;
+    const cy = z.y ?? owner.y;
+    const r = Math.max(24, (z.r ?? 60) * 0.65);
+    const pts: { x: number; y: number }[] = [];
+    for (let k = 0; k < 6; k++) {
+      const ang = (k / 6) * Math.PI * 2;
+      pts.push({ x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r });
+    }
+    return pts;
+  }
+
   private spawnAlliedUnit(owner: PlacedTower, cfg: UnitSpawnConfig) {
     const pIdx = Math.floor(Math.random() * this.map.paths.length);
     const path = this.map.paths[pIdx];
@@ -3510,6 +3978,107 @@ export class GameSimulation {
     const unitLayer = cfg.unitLayer ?? (cfg.isFlying || cfg.isDropship ? 'air' : 'ground');
     if (cfg.isTrain) {
       soundEngine.playTrainWhistle();
+    }
+
+    // Water-only lane units (Attack Submarine, Surface Gunboat) cruise dedicated Naval water routes
+    if (unitLayer === 'water') {
+      const waterRoute = this.buildWaterRoute(owner);
+      if (!waterRoute) return;
+      const startPt = waterRoute[0];
+      this.units.push({
+        uid: nextUid('unit'),
+        ownerTowerUid: owner.uid,
+        slotName,
+        name: cfg.unitName,
+        x: startPt.x,
+        y: startPt.y,
+        hp: cfg.hp,
+        maxHp: cfg.hp,
+        speed: cfg.speed,
+        damage: cfg.damage,
+        fireRate: cfg.fireRate,
+        fireCooldown: 0,
+        range: cfg.range,
+        splashRadius: cfg.splashRadius ?? 0,
+        damageType: cfg.damageType,
+        stealthDetection: Boolean(cfg.stealthDetection),
+        airTargeting: Boolean(cfg.airTargeting),
+        ignoreResistances: Boolean(cfg.ignoreResistances),
+        stunDuration: cfg.stunDuration ?? 0,
+        isFlying: false,
+        unitLayer: 'water',
+        isSubmerged: Boolean(cfg.isSubmerged),
+        ignoreFirstHit: Boolean(cfg.ignoreFirstHit),
+        firstHitIgnored: false,
+        canHitSubmerged: Boolean(cfg.canHitSubmerged),
+        waterRoute,
+        waterWaypointIndex: 1 % waterRoute.length,
+        unitRole: cfg.unitRole,
+        lastShotTime: -10,
+        pathIndex: pIdx,
+        waypointIndex: 0,
+        color: cfg.color,
+        size: cfg.size,
+        angle: 0,
+      });
+      return;
+    }
+
+    // Aircraft Carrier Bottom Path Landing Craft: land near shore closest to carrier + optional Beach Barrage
+    if (owner.defId === 'aircraft_carrier' && slotName === 'marine') {
+      const shorePt = this.findClosestTrackPoint(owner.x, owner.y);
+      const ownerStats = this.getEffectiveTowerStats(owner);
+      const lc = ownerStats.landingCraftConfig;
+      if (lc?.beachBarrageDamage && lc.beachBarrageDamage > 0) {
+        const bRad = lc.beachBarrageRadius ?? 95;
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - shorePt.x, e.y - shorePt.y) <= bRad + e.radius) {
+            this.damageEnemy(e, lc.beachBarrageDamage, 'Explosive', true, owner);
+          }
+        }
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'explosion',
+          x: shorePt.x,
+          y: shorePt.y,
+          radius: bRad,
+          color: '#F59E0B',
+          life: 0.45,
+          maxLife: 0.45,
+        });
+        soundEngine.playExplosion();
+      }
+      this.units.push({
+        uid: nextUid('unit'),
+        ownerTowerUid: owner.uid,
+        slotName,
+        name: cfg.unitName,
+        x: shorePt.x,
+        y: shorePt.y,
+        hp: cfg.hp,
+        maxHp: cfg.hp,
+        speed: cfg.speed,
+        damage: cfg.damage,
+        fireRate: cfg.fireRate,
+        fireCooldown: 0,
+        range: cfg.range,
+        splashRadius: cfg.splashRadius ?? 0,
+        damageType: cfg.damageType,
+        stealthDetection: Boolean(cfg.stealthDetection),
+        airTargeting: Boolean(cfg.airTargeting),
+        ignoreResistances: Boolean(cfg.ignoreResistances),
+        stunDuration: cfg.stunDuration ?? 0,
+        isFlying: false,
+        unitLayer: 'ground',
+        unitRole: cfg.unitRole,
+        lastShotTime: -10,
+        pathIndex: shorePt.pathIndex,
+        waypointIndex: shorePt.waypointIndex,
+        color: cfg.color,
+        size: cfg.size,
+        angle: Math.PI,
+      });
+      return;
     }
 
     // Hangar Bottom Path 0-2+: Periodic Orbital Drop Pod crashing onto enemy packs alongside Dropship runs
@@ -3568,10 +4137,12 @@ export class GameSimulation {
       return;
     }
 
-    // Hangar, T.O.C., Valkyrie Airplanes / AC-130 / VTOLs / Gunships launch directly from owner base in airborne layer
+    // Hangar, Sky Fortress, Aircraft Carrier, T.O.C., Valkyrie Airplanes launch directly from owner base in airborne layer
     const spawnAtBaseAir = Boolean(
       (cfg.isFlying || unitLayer === 'air') &&
         (owner.defId === 'hangar' ||
+          owner.defId === 'sky_fortress' ||
+          owner.defId === 'aircraft_carrier' ||
           owner.defId === 'valkyrie_super_gunship' ||
           cfg.unitRole === 'ac130' ||
           cfg.unitRole === 'vtol' ||
@@ -3667,15 +4238,19 @@ export class GameSimulation {
   }
 
   private updateAlliedUnits(dt: number) {
-    // Gather active Captains for Hold the Line aura
+    // Gather active Captains for Hold the Line aura (works in BOTH Standard TDX & Frostpunk!)
     const captains = this.towers.filter(
-      (ct) => ct.defId === 'captain' && ct.rebuildTimer <= 0 && ct.chillLevel < 100
+      (ct) => ct.defId === 'captain' && ct.rebuildTimer <= 0 && ct.disabledLockTimer <= 0 && ct.chillLevel < 100 && !ct.permanentlyFrozen
     );
 
     for (let i = this.units.length - 1; i >= 0; i--) {
       const u = this.units[i];
       const path = this.map.paths[u.pathIndex] ?? this.map.paths[0];
       const owner = this.towers.find((t) => t.uid === u.ownerTowerUid);
+
+      if (u.isCloakedTimer && u.isCloakedTimer > 0) {
+        u.isCloakedTimer = Math.max(0, u.isCloakedTimer - dt);
+      }
 
       if (u.lifeTimer !== undefined) {
         u.lifeTimer -= dt;
@@ -3695,10 +4270,10 @@ export class GameSimulation {
         }
       }
 
-      // Torch Militia reveal Stealth hostiles nearby
-      if (u.revealsStealth) {
+      // Torch Militia or Depth-Charge Surface Boats reveal Stealth hostiles nearby
+      if (u.revealsStealth || u.canHitSubmerged) {
         for (const e of this.enemies) {
-          if (e.traits.includes('Stealth') && Math.hypot(e.x - u.x, e.y - u.y) <= 135) {
+          if (e.traits.includes('Stealth') && Math.hypot(e.x - u.x, e.y - u.y) <= Math.max(135, u.range)) {
             e.revealedTimer = Math.max(e.revealedTimer, 1.5);
           }
         }
@@ -3709,7 +4284,8 @@ export class GameSimulation {
         u.fireRate > 0 && u.damage > 0
           ? this.enemies.find((e) => {
               if (e.traits.includes('Stealth') && !u.stealthDetection && e.revealedTimer <= 0) return false;
-              if (e.traits.includes('Flying') && !u.airTargeting) return false;
+              const isEffFlying = e.traits.includes('Flying') && !(e.groundedTimer && e.groundedTimer > 0);
+              if (isEffFlying && !u.airTargeting) return false;
               return Math.hypot(e.x - u.x, e.y - u.y) <= u.range;
             })
           : undefined;
@@ -3739,8 +4315,24 @@ export class GameSimulation {
         continue;
       }
 
-      // === GDA DROPSHIP BEHAVIOR: Fly to Hover Target -> Hover & Fire Covering Guns -> Unload Squad -> Exit ===
-      if (u.isDropship && u.hoverX !== undefined && u.hoverY !== undefined) {
+      // === WATER-ONLY NAVAL LANE PATROL (Submarines & Surface Gunboats) ===
+      if (u.unitLayer === 'water' && u.waterRoute && u.waterRoute.length > 0) {
+        const wpIdx = (u.waterWaypointIndex ?? 0) % u.waterRoute.length;
+        const wp = u.waterRoute[wpIdx];
+        const dx = wp.x - u.x;
+        const dy = wp.y - u.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= u.speed * dt + 4) {
+          u.x = wp.x;
+          u.y = wp.y;
+          u.waterWaypointIndex = (wpIdx + 1) % u.waterRoute.length;
+        } else {
+          u.x += (dx / dist) * u.speed * dt;
+          u.y += (dy / dist) * u.speed * dt;
+          u.angle = Math.atan2(dy, dx);
+        }
+      } else if (u.isDropship && u.hoverX !== undefined && u.hoverY !== undefined) {
+        // === GDA DROPSHIP BEHAVIOR: Fly to Hover Target -> Hover & Fire Covering Guns -> Unload Squad -> Exit ===
         if (!u.isHovering && !u.hasUnloaded) {
           const dx = u.hoverX - u.x;
           const dy = u.hoverY - u.y;
@@ -3956,7 +4548,7 @@ export class GameSimulation {
           u.angle = Math.atan2(dy, dx);
         }
       } else {
-        // Captain Hold the Line check: buffed spawner units stop when target enters range!
+        // Captain Hold the Line check: ranged spawner units in BOTH realms stop when target enters range!
         let hasHoldBuff = Boolean(owner?.activeBuffs.holdTheLine);
         if (!hasHoldBuff && captains.length > 0) {
           for (const cap of captains) {
@@ -3970,9 +4562,11 @@ export class GameSimulation {
           }
         }
 
-        u.isHoldingLine = Boolean(this.realm === 'frostpunk' && hasHoldBuff && targetInRange);
+        const isRangedSpawnerUnit =
+          u.range > 75 && u.fireRate > 0 && u.damage > 0 && !u.isFlying && !u.isTrain && !u.isCoalSled && u.unitRole !== 'scientist_convoy';
+        u.isHoldingLine = Boolean(hasHoldBuff && targetInRange && isRangedSpawnerUnit);
 
-        if (u.isCoalSled) {
+        if (u.isCoalSled || u.unitRole === 'scientist_convoy') {
           if (u.waypointIndex < path.length) {
             const wp = path[u.waypointIndex];
             const dx = wp.x - u.x;
@@ -3987,11 +4581,23 @@ export class GameSimulation {
               u.y += (dy / dist) * u.speed * dt;
               u.angle = Math.atan2(dy, dx);
             }
+            if (u.unitRole === 'scientist_convoy') {
+              this.scientistEscortHp = Math.max(0, Math.round(u.hp));
+            }
           } else {
-            this.cash += 450;
-            this.overdriveRiskPct = Math.max(0.1, Number((this.overdriveRiskPct - 0.05).toFixed(2)));
-            this.addFloatingText(u.x, u.y - 24, `COAL DELIVERED +$450 (${Math.round(this.overdriveRiskPct * 100)}% RISK)`, '#FBBF24');
-            soundEngine.playCash();
+            if (u.unitRole === 'scientist_convoy') {
+              this.scientistRescued = true;
+              this.scientistEscortHp = Math.max(1, Math.round(u.hp));
+              this.cash += 1200;
+              this.addFloatingText(u.x, u.y - 24, 'SCIENTIST EXTRACTED +$1,200!', '#22D3EE');
+              this.setBanner('LEAD SCIENTIST RESCUED! +$1,200 RESEARCH BONUS', 3.5);
+              soundEngine.playCash();
+            } else {
+              this.cash += 450;
+              this.overdriveRiskPct = Math.max(0.1, Number((this.overdriveRiskPct - 0.05).toFixed(2)));
+              this.addFloatingText(u.x, u.y - 24, `COAL DELIVERED +$450 (${Math.round(this.overdriveRiskPct * 100)}% RISK)`, '#FBBF24');
+              soundEngine.playCash();
+            }
             this.units.splice(i, 1);
             continue;
           }
@@ -4019,7 +4625,7 @@ export class GameSimulation {
         }
       }
 
-      // Fire while advancing, flying, hovering, or holding the line
+      // Fire while advancing, flying, patrolling water, hovering, or holding the line
       if (u.fireRate > 0 && u.damage > 0) {
         u.fireCooldown -= dt;
         if (u.fireCooldown <= 0 && targetInRange) {
@@ -4061,8 +4667,8 @@ export class GameSimulation {
         }
       }
 
-      // Airborne units never collide with ground zombies (immunity from ground melee ramming)
-      if (u.unitLayer === 'air' || u.isFlying) continue;
+      // Airborne, water-layer, and scientist convoy units never ram-collide with ground zombies
+      if (u.unitLayer === 'air' || u.unitLayer === 'water' || u.isFlying || u.unitRole === 'scientist_convoy') continue;
 
       // Ramming collision with ground enemies
       for (const e of this.enemies) {
@@ -4108,6 +4714,8 @@ export class GameSimulation {
       }
       if (e.revealedTimer > 0) e.revealedTimer = Math.max(0, e.revealedTimer - dt);
       if (e.markTimer && e.markTimer > 0) e.markTimer = Math.max(0, e.markTimer - dt);
+      if (e.groundedTimer && e.groundedTimer > 0) e.groundedTimer = Math.max(0, e.groundedTimer - dt);
+      if (e.radarJamTimer && e.radarJamTimer > 0) e.radarJamTimer = Math.max(0, e.radarJamTimer - dt);
       if (e.tauntTimer && e.tauntTimer > 0) {
         e.tauntTimer = Math.max(0, e.tauntTimer - dt);
         if (e.tauntTimer === 0) e.tauntTowerUid = undefined;
@@ -4374,8 +4982,33 @@ export class GameSimulation {
         }
       }
 
-      // Enemy / Boss Attacks on Towers! (Boss major strikes telegraph 2.5s–3.0s ground rings first)
-      if (e.attackType !== 'none' && e.freezeTimer <= 0 && e.stunTimer <= 0) {
+      // Scientist Convoy interception check (Operation: Evolutions)
+      if (this.eventId === 'event_evolutions') {
+        const sciIdx = this.units.findIndex((u) => u.unitRole === 'scientist_convoy');
+        if (sciIdx !== -1) {
+          const sci = this.units[sciIdx];
+          if (Math.hypot(e.x - sci.x, e.y - sci.y) <= e.radius + sci.size + 8) {
+            sci.hp -= Math.max(25, e.baseDamage * 8) * dt;
+            this.scientistEscortHp = Math.max(0, Math.round(sci.hp));
+            if (sci.hp <= 0) {
+              this.units.splice(sciIdx, 1);
+              this.scientistEscortHp = 0;
+              this.hadBaseDamage = true;
+              this.baseHp = Math.max(0, this.baseHp - 80);
+              this.setBanner('SCIENTIST CONVOY CRITICAL! EMERGENCY EXTRACTION TELEPORTED (-80 HP)', 4.5);
+              soundEngine.playAlert();
+              if (this.baseHp <= 0) {
+                this.phase = 'DEFEAT';
+                this.setBanner('MISSION FAILED · CONVOY LOST', 8);
+                return;
+              }
+            }
+          }
+        }
+      }
+
+      // Enemy / Boss Attacks on Towers! (Suppressed while AWACS Radar Jammed)
+      if (e.attackType !== 'none' && e.freezeTimer <= 0 && e.stunTimer <= 0 && (e.radarJamTimer ?? 0) <= 0) {
         const atkRateMult = 1 - Math.min(0.75, e.attackSlowPct ?? 0);
         e.attackTimer -= dt * atkRateMult;
         if (e.attackTimer <= 0) {
@@ -4516,29 +5149,61 @@ export class GameSimulation {
       );
       if (trigger) {
         const owner = this.towers.find((t) => t.uid === m.ownerTowerUid);
-        let hits = 0;
-        for (const e of this.enemies) {
-          if (!e.traits.includes('Flying') && Math.hypot(e.x - m.x, e.y - m.y) <= m.splashRadius) {
-            hits += 1;
-            this.damageEnemy(e, m.damage, m.damageType, m.ignoreResistances, owner);
-            if (m.stunDuration > 0 && !e.traits.includes('StunImmune')) {
-              e.stunTimer = Math.max(e.stunTimer, m.stunDuration);
+        const ownerStats = owner ? this.getEffectiveTowerStats(owner) : null;
+        const detonateQueue: TrackMine[] = [m];
+        const detonated = new Set<string>([m.uid]);
+        this.mines.splice(i, 1);
+
+        while (detonateQueue.length > 0) {
+          const cur = detonateQueue.shift()!;
+          let hits = 0;
+          for (const e of this.enemies) {
+            if (!e.traits.includes('Flying') && Math.hypot(e.x - cur.x, e.y - cur.y) <= cur.splashRadius) {
+              hits += 1;
+              this.damageEnemy(e, cur.damage, cur.damageType, cur.ignoreResistances, owner);
+              if (cur.stunDuration > 0 && !e.traits.includes('StunImmune')) {
+                e.stunTimer = Math.max(e.stunTimer, cur.stunDuration);
+              }
+              if (owner?.defId === 'hydro_mine_field' && owner.topLevel >= 1) {
+                e.slowPct = Math.max(e.slowPct, 0.35);
+                e.slowTimer = Math.max(e.slowTimer, 3.0);
+              }
+              if (ownerStats && ownerStats.markDamageBonusPct > 0) {
+                e.markTimer = Math.max(e.markTimer ?? 0, 5.0);
+                e.markDamageBonusPct = Math.max(e.markDamageBonusPct ?? 0, ownerStats.markDamageBonusPct);
+              }
+            }
+          }
+          this.effects.push({
+            uid: nextUid('fx'),
+            type: 'explosion',
+            x: cur.x,
+            y: cur.y,
+            radius: cur.splashRadius,
+            color: cur.color,
+            life: 0.38,
+            maxLife: 0.38,
+          });
+          if (cur.bonusCash > 0 && hits >= cur.bonusCashMinHits) this.cash += cur.bonusCash;
+          soundEngine.playExplosion();
+
+          // Hydro Mine Field Top L3+ chain detonation within 80px
+          if (owner?.defId === 'hydro_mine_field' && owner.topLevel >= 3) {
+            for (let j = this.mines.length - 1; j >= 0; j--) {
+              const other = this.mines[j];
+              if (
+                !detonated.has(other.uid) &&
+                other.ownerTowerUid === owner.uid &&
+                Math.hypot(other.x - cur.x, other.y - cur.y) <= 80
+              ) {
+                detonated.add(other.uid);
+                detonateQueue.push(other);
+                this.mines.splice(j, 1);
+                if (j < i) i -= 1;
+              }
             }
           }
         }
-        this.effects.push({
-          uid: nextUid('fx'),
-          type: 'explosion',
-          x: m.x,
-          y: m.y,
-          radius: m.splashRadius,
-          color: m.color,
-          life: 0.38,
-          maxLife: 0.38,
-        });
-        if (m.bonusCash > 0 && hits >= m.bonusCashMinHits) this.cash += m.bonusCash;
-        soundEngine.playExplosion();
-        this.mines.splice(i, 1);
       }
     }
   }
@@ -4627,8 +5292,9 @@ export class GameSimulation {
         ownerTowerUid: owner?.uid ?? 'env',
       });
     }
-    // MLRS cluster bomblets: sub-munitions land on a ring around the impact, spreading damage along the road.
-    const bomblets = owner ? getTowerById(owner.defId)?.baseStats.clusterBomblets ?? 0 : 0;
+    // MLRS & Evolved cluster bomblets: sub-munitions land on a ring around the impact, spreading damage along the road.
+    const ownerDef = owner ? getTowerById(owner.defId) : undefined;
+    const bomblets = owner && ownerDef ? computeTowerStats(ownerDef, owner.topLevel, owner.bottomLevel).clusterBomblets : 0;
     if (bomblets > 0 && p.splashRadius > 0) {
       for (let i = 0; i < bomblets; i++) {
         const ang = (i / bomblets) * Math.PI * 2;
@@ -4699,6 +5365,10 @@ export class GameSimulation {
           if (def && def.id !== 'automaton_factory' && def.id !== 'steam_hub') {
             const chillAdded = t.isWarm ? p.inflictChill * 0.45 : p.inflictChill;
             t.chillLevel = Math.min(100, t.chillLevel + chillAdded);
+            if (t.chillLevel >= 100 && !t.permanentlyFrozen) {
+              t.permanentlyFrozen = true;
+              this.addFloatingText(t.x, t.y - 24, 'FROZEN SOLID · LOCKED FOREVER!', '#7DD3FC');
+            }
           }
         }
         if (t.hp <= 0) {
@@ -4920,10 +5590,17 @@ export class GameSimulation {
     bountyPerKill = 0
   ) {
     if (e.hp <= 0) return;
-    if (owner && getTowerById(owner.defId)?.baseStats.spotterMark) {
-      e.markTimer = Math.max(e.markTimer ?? 0, 6);
+    if (owner) {
+      const ownerDef = getTowerById(owner.defId);
+      if (ownerDef) {
+        const ownerStats = computeTowerStats(ownerDef, owner.topLevel, owner.bottomLevel);
+        if (ownerStats.markDamageBonusPct > 0 || ownerDef.baseStats.spotterMark) {
+          e.markTimer = Math.max(e.markTimer ?? 0, 6);
+          e.markDamageBonusPct = Math.max(e.markDamageBonusPct ?? 0, ownerStats.markDamageBonusPct || 0.1);
+        }
+      }
     }
-    if ((e.markTimer ?? 0) > 0) rawDmg = Math.round(rawDmg * 1.1);
+    if ((e.markTimer ?? 0) > 0) rawDmg = Math.round(rawDmg * (1 + (e.markDamageBonusPct ?? 0.1)));
 
     if (dmgType === 'Fire' || dmgType === 'Laser') {
       e.antiHealTimer = Math.max(e.antiHealTimer ?? 0, 2.5);
@@ -5196,7 +5873,8 @@ export class GameSimulation {
       chilledCount,
       frozenCount,
       lowMoraleCount,
-      coldStageTemp: this.eventId === 'event_great_whiteout' ? this.coldStageTemp : undefined,
+      coldStageTemp: this.realm === 'frostpunk' ? this.coldStageTemp : undefined,
+      heatPowerTier: this.realm === 'frostpunk' ? this.getHeatPowerTier() : undefined,
       coalSledActive: this.units.some((u) => u.isCoalSled),
       isBloodEclipse: this.isBloodEclipse,
       lanternPylons: this.lanternPylons.length > 0 ? this.lanternPylons.map((p) => ({ ...p })) : undefined,
@@ -5204,6 +5882,9 @@ export class GameSimulation {
       radiationCloudCount: this.hazardZones.filter((h) => h.kind === 'radiation_cloud').length,
       nuclearTarget: this.nuclearTarget ? { ...this.nuclearTarget } : null,
       bossTelegraphs: this.bossTelegraphs.map((bt) => ({ ...bt })),
+      scientistEscortHp: this.eventId === 'event_evolutions' ? this.scientistEscortHp : undefined,
+      scientistEscortMaxHp: this.eventId === 'event_evolutions' ? this.scientistEscortMaxHp : undefined,
+      scientistRescued: this.eventId === 'event_evolutions' ? this.scientistRescued : undefined,
       secretTracker: {
         hadBaseDamage: this.hadBaseDamage,
         towerDeaths: this.towerDeaths,

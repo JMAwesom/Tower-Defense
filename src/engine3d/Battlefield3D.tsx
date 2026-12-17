@@ -137,7 +137,9 @@ interface HazardEntry {
     | 'radiation_cloud'
     | 'time_haste'
     | 'time_slow'
-    | 'oil_spill';
+    | 'oil_spill'
+    | 'barrage_balloon_zone'
+    | 'drone_swarm_zone';
 }
 
 interface TinyParticle {
@@ -381,6 +383,15 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
       opacity: 0.52,
       roughness: 0.1,
       metalness: 0.25,
+    });
+    const permanentlyFrozenMat = new THREE.MeshStandardMaterial({
+      color: '#0284C7',
+      emissive: '#0369A1',
+      emissiveIntensity: 0.45,
+      transparent: true,
+      opacity: 0.78,
+      roughness: 0.08,
+      metalness: 0.55,
     });
 
     // Time-Bubble & Soul Orb Shared Geometries/Materials
@@ -1225,18 +1236,22 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           entry.shadow.visible = t.rebuildTimer <= 0;
         }
 
-        const isFrozen = t.chillLevel >= 100;
-        const isChilled = t.chillLevel >= 40 && t.chillLevel < 100;
+        const isPermFrozen = Boolean(t.permanentlyFrozen);
+        const isFrozen = t.chillLevel >= 100 || isPermFrozen;
+        const isChilled = !isPermFrozen && t.chillLevel >= 40 && t.chillLevel < 100;
         if ((isChilled || isFrozen) && t.rebuildTimer <= 0) {
+          const targetMat = isPermFrozen ? permanentlyFrozenMat : isFrozen ? frozenMat : chilledMat;
           if (!entry.iceShell) {
-            entry.iceShell = new THREE.Mesh(iceCrystalGeo, isFrozen ? frozenMat : chilledMat);
+            entry.iceShell = new THREE.Mesh(iceCrystalGeo, targetMat);
             dynamicGroup.add(entry.iceShell);
           }
           entry.iceShell.visible = true;
-          entry.iceShell.material = isFrozen ? frozenMat : chilledMat;
+          entry.iceShell.material = targetMat;
           entry.iceShell.position.set(wx + windSway, wy + 1.6, wz);
-          entry.iceShell.scale.setScalar(isFrozen ? 1.12 : 0.85);
-          entry.iceShell.rotation.y += rawDt * 0.25;
+          entry.iceShell.scale.setScalar(isPermFrozen ? 1.24 : isFrozen ? 1.12 : 0.85);
+          if (!isPermFrozen) {
+            entry.iceShell.rotation.y += rawDt * 0.25;
+          }
         } else if (entry.iceShell) {
           entry.iceShell.visible = false;
         }
@@ -1517,18 +1532,44 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         const uz = simToWorldZ(u.y);
         const groundY = getGroundY(s.map, u.x, u.y);
         const isAirUnit = Boolean(u.isFlying || u.isDropship || u.unitLayer === 'air');
+        const isWaterUnit = u.unitLayer === 'water';
         const hoverBob = u.isDropship && u.isHovering ? Math.sin(nowSec * 3.5) * 0.28 : 0;
         const baseAirAlt =
           u.flightAltitude ?? (u.isDropship ? (u.isHovering ? 5.6 : 8.4) : 7.8);
         const uy = isAirUnit
           ? baseAirAlt + (u.isDropship ? hoverBob : Math.sin(nowSec * 2.8 + u.x) * 0.22)
+          : isWaterUnit
+          ? (u.isSubmerged ? -0.35 : 0.08 + Math.sin(nowSec * 2.4 + u.x) * 0.06)
           : groundY + 0.05;
 
         entry.mesh.position.set(ux, uy, uz);
         entry.mesh.rotation.y = -u.angle;
 
+        if (u.isSubmerged || (u.isCloakedTimer ?? 0) > 0) {
+          const targetOp = (u.isCloakedTimer ?? 0) > 0 ? 0.34 : 0.65;
+          entry.mesh.traverse((ch) => {
+            if (ch instanceof THREE.Mesh && ch.material instanceof THREE.MeshStandardMaterial) {
+              if (!ch.userData.clonedAlphaMat) {
+                ch.material = ch.material.clone();
+                ch.userData.clonedAlphaMat = true;
+              }
+              ch.material.transparent = true;
+              ch.material.opacity = targetOp;
+            }
+          });
+        } else if (entry.mesh.userData.wasCloakedOrSubmerged) {
+          entry.mesh.traverse((ch) => {
+            if (ch instanceof THREE.Mesh && ch.userData.clonedAlphaMat && ch.material instanceof THREE.MeshStandardMaterial) {
+              ch.material.transparent = false;
+              ch.material.opacity = 1;
+            }
+          });
+        }
+        entry.mesh.userData.wasCloakedOrSubmerged = Boolean(u.isSubmerged || (u.isCloakedTimer ?? 0) > 0);
+
         if (entry.shadow) {
-          entry.shadow.position.set(ux, Math.max(0.08, groundY + 0.08), uz);
+          entry.shadow.position.set(ux, isWaterUnit ? 0.02 : Math.max(0.08, groundY + 0.08), uz);
+          entry.shadow.visible = !u.isSubmerged;
         }
 
         // GDA Dropship Tilt-Nacelles + Opening Rear Cargo Ramp
@@ -1836,6 +1877,10 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
               ? '#22D3EE'
               : hz.kind === 'oil_spill'
               ? '#64748B'
+              : hz.kind === 'barrage_balloon_zone'
+              ? '#F59E0B'
+              : hz.kind === 'drone_swarm_zone'
+              ? '#38BDF8'
               : '#A855F7';
           const discColor =
             hz.kind === 'patrol_circle'
@@ -1852,6 +1897,10 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
               ? '#0891B2'
               : hz.kind === 'oil_spill'
               ? '#1E293B'
+              : hz.kind === 'barrage_balloon_zone'
+              ? '#D97706'
+              : hz.kind === 'drone_swarm_zone'
+              ? '#0284C7'
               : '#22C55E';
 
           const outerRing = new THREE.Mesh(
@@ -1872,7 +1921,12 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             new THREE.MeshBasicMaterial({
               color: discColor,
               transparent: true,
-              opacity: hz.kind === 'patrol_circle' ? 0.14 : hz.kind === 'slag_puddle' ? 0.44 : 0.28,
+              opacity:
+                hz.kind === 'patrol_circle' || hz.kind === 'barrage_balloon_zone' || hz.kind === 'drone_swarm_zone'
+                  ? 0.14
+                  : hz.kind === 'slag_puddle'
+                  ? 0.44
+                  : 0.28,
               side: THREE.DoubleSide,
               depthWrite: false,
             })
@@ -1881,8 +1935,16 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           grp.add(innerDisc);
 
           const bubbles: THREE.Mesh[] = [];
-          if (hz.kind === 'debuff_zone' || hz.kind === 'radiation_cloud' || hz.kind === 'slag_puddle') {
-            for (let b = 0; b < 6; b++) {
+          if (
+            hz.kind === 'debuff_zone' ||
+            hz.kind === 'radiation_cloud' ||
+            hz.kind === 'slag_puddle' ||
+            hz.kind === 'oil_spill' ||
+            hz.kind === 'barrage_balloon_zone' ||
+            hz.kind === 'drone_swarm_zone'
+          ) {
+            const count = hz.kind === 'barrage_balloon_zone' ? 4 : 6;
+            for (let b = 0; b < count; b++) {
               const bColor =
                 hz.kind === 'radiation_cloud'
                   ? b % 2 === 0
@@ -1892,6 +1954,14 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
                   ? b % 2 === 0
                     ? '#F97316'
                     : '#FDE047'
+                  : hz.kind === 'oil_spill'
+                  ? b % 2 === 0
+                    ? '#F97316'
+                    : '#FACC15'
+                  : hz.kind === 'barrage_balloon_zone'
+                  ? '#FDE047'
+                  : hz.kind === 'drone_swarm_zone'
+                  ? '#22D3EE'
                   : b % 2 === 0
                   ? '#A855F7'
                   : '#4ADE80';
@@ -1900,17 +1970,42 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
                 new THREE.MeshBasicMaterial({
                   color: bColor,
                   transparent: true,
-                  opacity: hz.kind === 'radiation_cloud' ? 0.45 : 0.72,
+                  opacity:
+                    hz.kind === 'radiation_cloud'
+                      ? 0.45
+                      : hz.kind === 'barrage_balloon_zone' || hz.kind === 'drone_swarm_zone'
+                      ? 0.9
+                      : 0.72,
                 })
               );
-              const ang = (b / 6) * Math.PI * 2;
-              const radFrac = 0.28 + (b % 3) * 0.22;
+              const ang = (b / count) * Math.PI * 2;
+              const radFrac =
+                hz.kind === 'barrage_balloon_zone' || hz.kind === 'drone_swarm_zone'
+                  ? 0.62
+                  : 0.28 + (b % 3) * 0.22;
               bMesh.position.set(
                 Math.cos(ang) * rWorld * radFrac,
-                hz.kind === 'radiation_cloud' ? 1.4 : 0.35,
+                hz.kind === 'barrage_balloon_zone'
+                  ? 7.2
+                  : hz.kind === 'drone_swarm_zone'
+                  ? 5.8
+                  : hz.kind === 'radiation_cloud'
+                  ? 1.4
+                  : 0.35,
                 Math.sin(ang) * rWorld * radFrac
               );
-              bMesh.scale.setScalar(hz.kind === 'radiation_cloud' ? 1.1 : 0.35);
+              bMesh.scale.setScalar(
+                hz.kind === 'barrage_balloon_zone'
+                  ? 0.95
+                  : hz.kind === 'drone_swarm_zone'
+                  ? 0.42
+                  : hz.kind === 'radiation_cloud'
+                  ? 1.1
+                  : 0.35
+              );
+              if (hz.kind === 'oil_spill') {
+                bMesh.visible = hz.damagePerSec > 0;
+              }
               grp.add(bMesh);
               bubbles.push(bMesh);
             }
@@ -1922,14 +2017,58 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         }
 
         entry.grp.position.set(wx, gy + 0.18, wz);
-        entry.outerRing.rotation.z += rawDt * (entry.kind === 'patrol_circle' ? 1.8 : -1.2);
+        entry.outerRing.rotation.z +=
+          rawDt *
+          (entry.kind === 'patrol_circle' || entry.kind === 'drone_swarm_zone' ? 1.8 : -1.2);
         const pulse = 1 + Math.sin(nowSec * 4) * 0.03;
         entry.innerDisc.scale.setScalar(rWorld * 0.94 * pulse);
-        for (let b = 0; b < entry.bubbles.length; b++) {
-          const bm = entry.bubbles[b];
-          const phase = (nowSec * 2.2 + b * 0.8) % 1;
-          bm.position.y = 0.2 + phase * 1.4;
-          bm.scale.setScalar(0.24 + Math.sin(phase * Math.PI) * 0.28);
+
+        if (entry.kind === 'oil_spill') {
+          const ignited = hz.damagePerSec > 0;
+          const ringMat = entry.outerRing.material as THREE.MeshBasicMaterial;
+          const discMat = entry.innerDisc.material as THREE.MeshBasicMaterial;
+          ringMat.color.set(ignited ? '#F97316' : '#64748B');
+          discMat.color.set(ignited ? '#EA580C' : '#1E293B');
+          discMat.opacity = ignited ? 0.48 : 0.32;
+          for (let b = 0; b < entry.bubbles.length; b++) {
+            const bm = entry.bubbles[b];
+            bm.visible = ignited;
+            if (ignited) {
+              const phase = (nowSec * 3.1 + b * 0.7) % 1;
+              bm.position.y = 0.25 + phase * 1.6;
+              bm.scale.setScalar(0.28 + Math.sin(phase * Math.PI) * 0.34);
+            }
+          }
+        } else if (entry.kind === 'barrage_balloon_zone') {
+          for (let b = 0; b < entry.bubbles.length; b++) {
+            const bm = entry.bubbles[b];
+            const ang = (b / entry.bubbles.length) * Math.PI * 2 + nowSec * 0.18;
+            bm.position.set(
+              Math.cos(ang) * rWorld * 0.62,
+              7.2 + Math.sin(nowSec * 1.8 + b) * 0.45,
+              Math.sin(ang) * rWorld * 0.62
+            );
+            bm.scale.set(0.85, 0.55, 1.35);
+            bm.rotation.y = -ang;
+          }
+        } else if (entry.kind === 'drone_swarm_zone') {
+          for (let b = 0; b < entry.bubbles.length; b++) {
+            const bm = entry.bubbles[b];
+            const ang = (b / entry.bubbles.length) * Math.PI * 2 + nowSec * 2.8;
+            bm.position.set(
+              Math.cos(ang) * rWorld * 0.58,
+              5.8 + Math.sin(nowSec * 4.5 + b) * 0.5,
+              Math.sin(ang) * rWorld * 0.58
+            );
+            bm.scale.setScalar(0.38);
+          }
+        } else {
+          for (let b = 0; b < entry.bubbles.length; b++) {
+            const bm = entry.bubbles[b];
+            const phase = (nowSec * 2.2 + b * 0.8) % 1;
+            bm.position.y = 0.2 + phase * 1.4;
+            bm.scale.setScalar(0.24 + Math.sin(phase * Math.PI) * 0.28);
+          }
         }
       }
       for (const [uid, entry] of hazardEntries) {
@@ -2379,6 +2518,9 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         } else if (t.engineerBoostTimer > 0) {
           statusTag = `ENG 4X ${Math.ceil(t.engineerBoostTimer)}s`;
           statusColor = '#FBBF24';
+        } else if (t.permanentlyFrozen) {
+          statusTag = 'FROZEN SOLID';
+          statusColor = '#38BDF8';
         } else if (t.chillLevel >= 100) {
           statusTag = 'FROZEN';
           statusColor = '#7DD3FC';

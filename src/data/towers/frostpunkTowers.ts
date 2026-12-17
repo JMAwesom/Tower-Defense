@@ -296,23 +296,28 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
       maxHp: 620,
       damageType: 'Bullet',
       canTowerAttack: false,
+      noHeal: true,
       warmthRadius: 125,
       buffAura: {
         warmthImmunity: true,
       },
-      spawnsUnit: {
-        unitName: 'Armed Colonist',
-        hp: 160,
-        speed: 52,
-        damage: 18,
-        fireRate: 1.6,
-        range: 115,
-        damageType: 'Bullet',
-        spawnInterval: 11.0,
-        maxActiveUnits: 3,
-        color: '#94A3B8',
-        size: 11,
-      },
+      spawnSlots: [
+        {
+          slot: 'militia',
+          unitName: 'Armed Colonist',
+          hp: 160,
+          speed: 52,
+          damage: 18,
+          fireRate: 1.6,
+          range: 115,
+          damageType: 'Bullet',
+          spawnInterval: 11.0,
+          maxActiveUnits: 3,
+          unitRole: 'infantry',
+          color: '#94A3B8',
+          size: 11,
+        },
+      ],
     },
     topPath: [
       {
@@ -342,7 +347,8 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
         incomePerWaveAdd: 750,
         warmthRadiusAdd: 35,
         rangeAdd: 35,
-        spawnsUnitOverride: {
+        spawnSlotUpdates: [{
+          slot: 'engineer',
           unitName: 'Steam Engineer',
           hp: 680,
           speed: 52,
@@ -354,9 +360,10 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
           burnDps: 35,
           spawnInterval: 10.5,
           maxActiveUnits: 3,
+          unitRole: 'infantry',
           color: '#F59E0B',
           size: 12,
-        },
+        }],
       },
       {
         level: 4,
@@ -365,7 +372,8 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
         description: '+$1,500 Cash/Wave & upgraded Master Steam Engineers',
         incomePerWaveAdd: 1500,
         maxHpAdd: 400,
-        spawnsUnitOverride: {
+        spawnSlotUpdates: [{
+          slot: 'engineer',
           unitName: 'Master Steam Engineer',
           hp: 1350,
           speed: 56,
@@ -378,9 +386,10 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
           burnDps: 75,
           spawnInterval: 9.5,
           maxActiveUnits: 4,
+          unitRole: 'infantry',
           color: '#FBBF24',
           size: 13,
-        },
+        }],
       },
       {
         level: 5,
@@ -390,7 +399,8 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
         incomePerWaveAdd: 3200,
         warmthRadiusAdd: 40,
         rangeAdd: 40,
-        spawnsUnitOverride: {
+        spawnSlotUpdates: [{
+          slot: 'engineer',
           unitName: 'Guild Steam Engineer',
           hp: 2600,
           speed: 58,
@@ -405,9 +415,10 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
           burnDps: 140,
           spawnInterval: 8.5,
           maxActiveUnits: 4,
+          unitRole: 'infantry',
           color: '#FDE047',
           size: 14,
-        },
+        }],
       },
     ],
     bottomPath: [
@@ -416,7 +427,8 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
         name: 'Pitch-Torch Watch',
         cost: 500,
         description: 'Colonists carry burning torches (+Burn & Stealth reveal)',
-        spawnsUnitOverride: {
+        spawnSlotUpdates: [{
+          slot: 'militia',
           unitName: 'Torch Colonist',
           hp: 240,
           speed: 54,
@@ -429,16 +441,18 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
           burnDps: 20,
           spawnInterval: 9.5,
           maxActiveUnits: 4,
+          unitRole: 'infantry',
           color: '#FB923C',
           size: 11,
-        },
+        }],
       },
       {
         level: 2,
         name: 'Barracks Expansion',
         cost: 1150,
         description: 'Faster mobilization (7.5s) up to 5 Torch Militia',
-        spawnsUnitOverride: {
+        spawnSlotUpdates: [{
+          slot: 'militia',
           unitName: 'Torch Militia',
           hp: 420,
           speed: 56,
@@ -451,16 +465,18 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
           burnDps: 36,
           spawnInterval: 7.5,
           maxActiveUnits: 5,
+          unitRole: 'infantry',
           color: '#F97316',
           size: 12,
-        },
+        }],
       },
       {
         level: 3,
         name: "People's Militia Squad",
         cost: 2700,
         description: 'Deploys armored Torch Squads every 6.0s (max 6 active)',
-        spawnsUnitOverride: {
+        spawnSlotUpdates: [{
+          slot: 'militia',
           unitName: 'Militia Rifleman',
           hp: 780,
           speed: 58,
@@ -474,16 +490,18 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
           burnDps: 60,
           spawnInterval: 6.0,
           maxActiveUnits: 6,
+          unitRole: 'infantry',
           color: '#EA580C',
           size: 13,
-        },
+        }],
       },
       {
         level: 4,
         name: 'Steam-Hammer Foremen',
         cost: 6200,
         description: 'Deploys heavy Steam-Hammer Foremen that stun enemies (0.7s)',
-        spawnsUnitOverride: {
+        spawnSlotUpdates: [{
+          slot: 'militia',
           unitName: 'Steam-Hammer Foreman',
           hp: 1850,
           speed: 52,
@@ -499,16 +517,18 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
           stunDuration: 0.7,
           spawnInterval: 6.0,
           maxActiveUnits: 6,
+          unitRole: 'infantry',
           color: '#EF4444',
           size: 15,
-        },
+        }],
       },
       {
         level: 5,
         name: 'Vanguard Union Guard',
         cost: 13800,
         description: 'Mass-produces elite Shock Foremen squads crushing frozen waves',
-        spawnsUnitOverride: {
+        spawnSlotUpdates: [{
+          slot: 'militia',
           unitName: 'Union Shock Foreman',
           hp: 3600,
           speed: 56,
@@ -525,9 +545,10 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
           stunDuration: 0.9,
           spawnInterval: 5.5,
           maxActiveUnits: 7,
+          unitRole: 'infantry',
           color: '#F43F5E',
           size: 16,
-        },
+        }],
       },
     ],
     visualConfig: {
@@ -558,6 +579,7 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
       fireRate: 1.1,
       range: 205,
       maxHp: 2200,
+      noHeal: true,
       damageType: 'Explosive',
       splashRadius: 42,
       airTargeting: true,

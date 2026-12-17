@@ -70,6 +70,8 @@ function createDefaultProgress(): PlayerProgress {
     customTokens: 0,
     eventCoins: 0,
     moCores: 0,
+    researchPoints: 0,
+    labLevel: 0,
     moResearch: {},
     unlockedTowerIds: ['ranger'],
     loadout: ['ranger'],
@@ -207,6 +209,14 @@ function sanitizeProgress(parsed: Partial<PlayerProgress>): PlayerProgress {
     moCores:
       typeof parsed.moCores === 'number' && Number.isFinite(parsed.moCores)
         ? Math.max(0, Math.floor(parsed.moCores))
+        : 0,
+    researchPoints:
+      typeof parsed.researchPoints === 'number' && Number.isFinite(parsed.researchPoints)
+        ? Math.max(0, Math.floor(parsed.researchPoints))
+        : 0,
+    labLevel:
+      typeof parsed.labLevel === 'number' && Number.isFinite(parsed.labLevel)
+        ? Math.max(0, Math.min(4, Math.floor(parsed.labLevel)))
         : 0,
     moResearch,
     unlockedTowerIds: Array.from(unlockedSet),
@@ -393,6 +403,50 @@ function GameApp({ profileId, onSwitchProfile }: { profileId: string; onSwitchPr
     });
   };
 
+  const handleUpgradeLab = () => {
+    // Tier 0->1: 1,500 Gold Coins | 1->2: 200 Crystals | 2->3: 3,500 Gold + 350 Crystals | 3->4 (Space Station): 6,000 Gold + 750 Crystals + 4 MO Cores
+    setProgress((prev) => {
+      const cur = Math.max(0, Math.min(4, prev.labLevel ?? 0));
+      if (cur >= 4) return prev;
+      if (cur === 0) {
+        if (prev.gold < 1500) return prev;
+        return { ...prev, gold: prev.gold - 1500, labLevel: 1 };
+      }
+      if (cur === 1) {
+        if (prev.crystals < 200) return prev;
+        return { ...prev, crystals: prev.crystals - 200, labLevel: 2 };
+      }
+      if (cur === 2) {
+        if (prev.gold < 3500 || prev.crystals < 350) return prev;
+        return { ...prev, gold: prev.gold - 3500, crystals: prev.crystals - 350, labLevel: 3 };
+      }
+      if (prev.gold < 6000 || prev.crystals < 750 || (prev.moCores ?? 0) < 4) return prev;
+      return {
+        ...prev,
+        gold: prev.gold - 6000,
+        crystals: prev.crystals - 750,
+        moCores: (prev.moCores ?? 0) - 4,
+        labLevel: 4,
+      };
+    });
+  };
+
+  const handleUnlockEvolvedTower = (towerId: string) => {
+    const def = getTowerById(towerId);
+    if (!def || def.unlockType !== 'evolved') return;
+    setProgress((prev) => {
+      if (prev.unlockedTowerIds.includes(towerId)) return prev;
+      const tierReq = def.researchTierRequired ?? 1;
+      if ((prev.labLevel ?? 0) < tierReq) return prev;
+      if ((prev.researchPoints ?? 0) < def.unlockCost) return prev;
+      return {
+        ...prev,
+        researchPoints: (prev.researchPoints ?? 0) - def.unlockCost,
+        unlockedTowerIds: [...prev.unlockedTowerIds, towerId],
+      };
+    });
+  };
+
   const handleEquipTower = (slotIndex: number, towerId: string, deckRealm: GameRealm = 'standard') => {
     const def = getTowerById(towerId);
     if (!def) return;
@@ -451,6 +505,23 @@ function GameApp({ profileId, onSwitchProfile }: { profileId: string; onSwitchPr
       } else {
         next[slotIndex] = towerId;
       }
+      return { ...prev, loadout: next };
+    });
+  };
+
+  const handleUnequipSlot = (slotIndex: number, deckRealm: GameRealm = 'standard') => {
+    setProgress((prev) => {
+      if (deckRealm === 'frostpunk') {
+        if (prev.frostpunkLoadout.length <= 1 || slotIndex < 0 || slotIndex >= prev.frostpunkLoadout.length) {
+          return prev;
+        }
+        const next = prev.frostpunkLoadout.filter((_, idx) => idx !== slotIndex);
+        return { ...prev, frostpunkLoadout: next };
+      }
+      if (prev.loadout.length <= 1 || slotIndex < 0 || slotIndex >= prev.loadout.length) {
+        return prev;
+      }
+      const next = prev.loadout.filter((_, idx) => idx !== slotIndex);
       return { ...prev, loadout: next };
     });
   };
@@ -574,7 +645,7 @@ function GameApp({ profileId, onSwitchProfile }: { profileId: string; onSwitchPr
             // Mega Z.E.D.: win Tower Battles with Engineer AND a Z.E.D. (or Golden Z.E.D.) placed.
             const placed = new Set(result.placedTowerIds ?? []);
             if (
-              (ev.id as string) === 'event_tower_battles' && // event not built yet; id not in EventId union
+              ev.id === 'event_tower_battles' &&
               placed.has('engineer') &&
               (placed.has('zed') || placed.has('golden_zed'))
             ) {
@@ -614,6 +685,14 @@ function GameApp({ profileId, onSwitchProfile }: { profileId: string; onSwitchPr
             (result.victory && result.eventId === 'event_great_whiteout')
         );
 
+        const evObj = result.eventId ? getEventById(result.eventId) : undefined;
+        const evRpBonus =
+          result.victory && evObj
+            ? (result.eventDifficulty === 'nightmare'
+                ? evObj.nightmareRewards.rp
+                : evObj.normalRewards.rp) ?? Math.max(15, Math.floor(result.wave * 1.5))
+            : Math.floor(result.wave * 0.5);
+
         return {
           ...prev,
           gold: prev.gold + result.goldEarned,
@@ -621,6 +700,7 @@ function GameApp({ profileId, onSwitchProfile }: { profileId: string; onSwitchPr
           customTokens: (prev.customTokens ?? 0) + (result.customTokensEarned ?? 0),
           eventCoins: (prev.eventCoins ?? 0) + (result.eventCoinsEarned ?? 0),
           moCores: (prev.moCores ?? 0) + (result.moCoresEarned ?? 0) + firstTimeMoBonus,
+          researchPoints: (prev.researchPoints ?? 0) + evRpBonus,
           unlockedTowerIds: nextUnlocked,
           secretUnlockedIds: nextSecrets,
           completedEvents: nextCompleted,
@@ -727,7 +807,10 @@ function GameApp({ profileId, onSwitchProfile }: { profileId: string; onSwitchPr
         onToggleTouchConfirm={handleToggleTouchConfirm}
         onUnlockTower={handleUnlockTower}
         onResearchPhase={handleResearchMagnumOpusPhase}
+        onUpgradeLab={handleUpgradeLab}
+        onUnlockEvolvedTower={handleUnlockEvolvedTower}
         onEquipTower={handleEquipTower}
+        onUnequipSlot={handleUnequipSlot}
         onExportSave={handleExportSave}
         onImportSave={handleImportSave}
         onStartMatch={handleStartStandardMatch}

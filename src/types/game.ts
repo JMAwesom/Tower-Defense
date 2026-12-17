@@ -32,7 +32,8 @@ export type EventId =
   | 'event_division_part2'
   | 'event_santas_plea'
   | 'event_summer_break'
-  | 'event_tower_battles';
+  | 'event_tower_battles'
+  | 'event_evolutions';
 
 export type EventDifficulty = 'normal' | 'nightmare';
 
@@ -55,8 +56,8 @@ export interface EventDefinition {
   mechanicBullets: string[];
   accentColor: string;
   badgeColor: string;
-  normalRewards: { gold: number; crystals: number; eventCoins?: number; moCores?: number };
-  nightmareRewards: { gold: number; crystals: number; eventCoins?: number; moCores?: number };
+  normalRewards: { gold: number; crystals: number; eventCoins?: number; moCores?: number; rp?: number };
+  nightmareRewards: { gold: number; crystals: number; eventCoins?: number; moCores?: number; rp?: number };
 }
 
 export interface MapDefinition {
@@ -189,6 +190,7 @@ export interface PlacedTower {
   isCloakedTimer: number;
   // Frostpunk mechanics
   chillLevel: number; // 0..100 (>=40 = Chilled -30% rate, 100 = Frozen)
+  permanentlyFrozen?: boolean; // Once chillLevel >= 100, CANNOT be thawed or sold forever
   isWarm: boolean;
   lowMoraleTimer: number; // >0 = -25% fire rate, +25% spawner CD
   engineerBoostTimer: number; // >0 = Chief Engineer active (20s)
@@ -285,7 +287,10 @@ export interface ActiveEnemy {
   revealedTimer: number;
   tauntTimer?: number; // Scarecrow taunt: enemy prioritises tauntTowerUid while > 0
   tauntTowerUid?: string;
-  markTimer?: number; // Sniper Spotter Mark: takes +10% damage while > 0
+  markTimer?: number; // Sniper Spotter Mark / Coastal Battery Spotted Shells
+  markDamageBonusPct?: number; // +0.10 or +0.20 damage amplification while marked
+  groundedTimer?: number; // Zeppelin Sky Wall: >0 makes Flying enemies targetable by ground-only towers
+  radarJamTimer?: number; // AWACS Radar Jam: >0 prevents attacking/targeting towers
   hitFlashTimer?: number;
   antiHealTimer?: number;
   attackSlowPct?: number;
@@ -326,9 +331,16 @@ export interface AlliedUnit {
   stunDuration: number;
   isFlying: boolean;
   slotName?: string;
-  unitLayer?: 'ground' | 'air';
+  unitLayer?: 'ground' | 'air' | 'water';
   flightAltitude?: number;
   orbitRadius?: number;
+  isSubmerged?: boolean;
+  ignoreFirstHit?: boolean;
+  firstHitIgnored?: boolean;
+  canHitSubmerged?: boolean;
+  isCloakedTimer?: number;
+  waterRoute?: { x: number; y: number }[];
+  waterWaypointIndex?: number;
   isKamikazeDrone?: boolean;
   targetEnemyUid?: string;
   isTrain?: boolean;
@@ -476,7 +488,17 @@ export interface VisualEffect {
 
 export interface HazardZone {
   uid: string;
-  kind: 'patrol_circle' | 'debuff_zone' | 'slag_puddle' | 'shrapnel_zone' | 'radiation_cloud' | 'time_haste' | 'time_slow' | 'oil_spill';
+  kind:
+    | 'patrol_circle'
+    | 'debuff_zone'
+    | 'slag_puddle'
+    | 'shrapnel_zone'
+    | 'radiation_cloud'
+    | 'time_haste'
+    | 'time_slow'
+    | 'oil_spill'
+    | 'barrage_balloon_zone'
+    | 'drone_swarm_zone';
   x: number;
   y: number;
   vx?: number;
@@ -487,6 +509,9 @@ export interface HazardZone {
   damagePerSec: number;
   slowPct: number;
   resistanceStripPct: number;
+  burnDps?: number;
+  groundDuration?: number;
+  spread?: boolean;
   ownerTowerUid: string;
 }
 
@@ -543,6 +568,8 @@ export interface PlayerProgress {
   customTokens: number;
   eventCoins: number;
   moCores: number;
+  researchPoints?: number; // RP earned from Evolutions mission & matches
+  labLevel?: number; // 0..4 Lab Upgrade (0 Coins -> 1 Crystals -> 2 Orbital -> 3 Deep Space -> 4 Space Station)
   moResearch?: Record<string, number>; // 0..3 Blueprint phases per Magnum Opus tower
   unlockedTowerIds: string[];
   loadout: string[]; // 6 tower IDs (Standard GDA)
@@ -616,6 +643,7 @@ export interface MatchHUDState {
   lowMoraleCount: number;
   // Event HUD state
   coldStageTemp?: number;
+  heatPowerTier?: number;
   coalSledActive?: boolean;
   isBloodEclipse?: boolean;
   lanternPylons?: LanternPylon[];
@@ -624,6 +652,9 @@ export interface MatchHUDState {
   nuclearTarget?: NuclearTargetWarning | null;
   bossTelegraphs?: BossTelegraphWarning[];
   secretTracker?: MatchSecretTracker;
+  scientistEscortHp?: number;
+  scientistEscortMaxHp?: number;
+  scientistRescued?: boolean;
   bossBar: { name: string; hp: number; maxHp: number; shield?: number; maxShield?: number; channelText?: string } | null;
   bannerMessage: string | null;
   placedCounts: Record<string, number>;
