@@ -988,6 +988,22 @@ export function buildTowerMesh3D(
         root.add(dish);
         root.userData.spinPivot = dish;
         root.userData.muzzleLocal = new THREE.Vector3(0, 3.2, 0);
+        // Tier evolutions: second jet pad (Top 3+), gantry crane (Bottom 3+), twin radar dish (Bottom 5)
+        if (topLevel >= 3) {
+          addPart(root, boxGeo(4.4, 0.08, 1.6), steelMat, 0.2, 0.4, -2.6);
+          addPart(root, boxGeo(0.25, 0.25, 0.25), accMat, 1.5, 0.5, -2.6);
+        }
+        if (bottomLevel >= 3) {
+          addPart(root, boxGeo(0.25, 3.0, 0.25), steelMat, 2.3, 1.9, 0.9);
+          addPart(root, boxGeo(0.25, 0.25, 2.4), steelMat, 2.3, 3.4, 0.2);
+        }
+        if (bottomLevel >= 5) {
+          const dish2 = new THREE.Group();
+          dish2.position.set(1.0, 3.25, -1.05);
+          addPart(dish2, cylGeo(0.14, 0.2, 0.6, 6), steelMat, 0, -0.15, 0);
+          addPart(dish2, boxGeo(0.24, 0.75, 1.25), accMat, 0, 0.3, 0, 0, 0, -0.35);
+          root.add(dish2);
+        }
       } else {
         addPart(root, boxGeo(4.4, 0.45, 4.4), darkMetal, 0, 0.22, 0);
         addPart(root, boxGeo(3.8, 1.9, 3.6), priMat, -0.2, 1.38, 0);
@@ -1692,6 +1708,17 @@ export function buildTowerMesh3D(
     }
   }
 
+  // Golden variants: gold base ring with four gold pylons, so they read as golden at a glance
+  if (def.id.startsWith('golden_')) {
+    const goldMat = getStdMat('#FACC15', { metalness: 0.9, roughness: 0.22, emissive: '#B45309', emissiveIntensity: 0.25 });
+    const ringR = def.visualConfig.footprintRadius * WORLD_SCALE * 0.7;
+    addPart(root, torusGeo(ringR, 0.1, 6, 20), goldMat, 0, 0.2, 0, Math.PI / 2, 0, 0, false);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      addPart(root, cylGeo(0.12, 0.12, 1.1, 6), goldMat, Math.cos(a) * ringR, 0.75, Math.sin(a) * ringR);
+    }
+  }
+
   if (totalUpgrades >= 5 && def.terrainType !== 'Air') {
     const crownRing = addPart(
       root,
@@ -1722,6 +1749,16 @@ export function buildUnitMesh3D(unit: AlliedUnit): THREE.Group {
   const steelMat = getStdMat('#94A3B8', { metalness: 0.85, roughness: 0.25 });
   const brassMat = getStdMat('#D97706', { metalness: 0.82, roughness: 0.26 });
   const glowMat = getStdMat('#FACC15', { emissive: '#F59E0B', emissiveIntensity: 1.0 });
+
+  // Engineer sentry pod: stationary turret on a small plinth with a glowing barrel
+  if (unit.unitRole === 'sentry') {
+    addPart(root, cylGeo(0.55 * s, 0.65 * s, 0.35 * s, 8), darkMat, 0, 0.18 * s, 0);
+    addPart(root, boxGeo(0.9 * s, 0.55 * s, 0.8 * s), hullMat, 0, 0.6 * s, 0);
+    addPart(root, boxGeo(0.35 * s, 0.3 * s, 0.3 * s), glowMat, 0.35 * s, 0.9 * s, 0);
+    addPart(root, cylGeo(0.09 * s, 0.09 * s, 0.9 * s, 6), darkMat, 0.7 * s, 0.9 * s, 0, 0, 0, Math.PI / 2);
+    root.userData.muzzleLocal = new THREE.Vector3(1.15 * s, 0.9 * s, 0);
+    return root;
+  }
 
   // 1) 4-Legged Brass Frostpunk Automaton Walker
   if (unit.isFourLegged) {
