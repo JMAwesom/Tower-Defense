@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { canUseSandbox } from '../profiles/progression';
 import {
   Search,
   Lock,
@@ -59,6 +60,7 @@ interface LobbyViewProps {
   onSelectMap: (id: string) => void;
   onSelectMode: (id: GameModeId) => void;
   onToggleSandbox: () => void;
+  onOpenProfile: () => void;
   onSetGraphicsQuality: (q: GraphicsQuality) => void;
   onToggleTouchConfirm: () => void;
   onUnlockTower: (tower: TowerDefinition) => void;
@@ -78,6 +80,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   onSelectMap,
   onSelectMode,
   onToggleSandbox,
+  onOpenProfile,
   onSetGraphicsQuality,
   onToggleTouchConfirm,
   onUnlockTower,
@@ -554,6 +557,15 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           </span>
 
           <button
+            onClick={onOpenProfile}
+            title="Profile, level & password"
+            className="px-3.5 py-1.5 rounded text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700"
+          >
+            Lv {progress.level ?? 1} · Profile
+          </button>
+
+          {canUseSandbox(progress.level) && (
+          <button
             onClick={onToggleSandbox}
             className={`px-3.5 py-1.5 rounded text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
               progress.sandboxMode
@@ -563,6 +575,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           >
             {progress.sandboxMode ? 'Sandbox: On' : 'Sandbox: Off'}
           </button>
+          )}
         </div>
       </div>
 

@@ -553,6 +553,8 @@ export interface PlayerProgress {
   bestEndlessWave: number;
   graphicsQuality?: GraphicsQuality;
   touchConfirmPlacement?: boolean;
+  level?: number; // player level, earned from waves and victories
+  xp?: number; // XP into the current level
 }
 
 export interface WarmthZoneSnapshot {

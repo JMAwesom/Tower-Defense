@@ -21,8 +21,14 @@ import {
 import { LobbyView } from './components/LobbyView';
 import { MatchView } from './components/MatchView';
 import { musicManager } from './audio/musicManager';
+import { ProfileGate, ProfileManagerModal } from './components/ProfileManager';
+import {
+  getActiveProfileId,
+  setActiveProfileId,
+  progressKey,
+} from './profiles/profileStore';
+import { applyXp, canUseSandbox, xpForMatch } from './profiles/progression';
 
-const STORAGE_KEY = 'gda_tactical_tdx_progress_v2';
 const SKIP_BRIEFING_KEY = 'gda_tactical_skip_briefing_v1';
 
 const MO_PHASE_COSTS = [3, 4, 5] as const;
@@ -77,6 +83,8 @@ function createDefaultProgress(): PlayerProgress {
     bestEndlessWave: 0,
     graphicsQuality: 'high',
     touchConfirmPlacement: detectTouchDevice(),
+    level: 1,
+    xp: 0,
   };
 }
 
@@ -119,7 +127,10 @@ function sanitizeProgress(parsed: Partial<PlayerProgress>): PlayerProgress {
       completedEvents.event_great_whiteout?.normal ||
       completedEvents.event_great_whiteout?.nightmare
   );
-  const sandboxMode = Boolean(parsed.sandboxMode);
+  const level = typeof parsed.level === 'number' ? Math.max(1, Math.floor(parsed.level)) : 1;
+  const xp = typeof parsed.xp === 'number' ? Math.max(0, Math.floor(parsed.xp)) : 0;
+  // Sandbox is only available from level 125 onward
+  const sandboxMode = Boolean(parsed.sandboxMode) && canUseSandbox(level);
   const secretUnlockedIds = Array.isArray(parsed.secretUnlockedIds)
     ? parsed.secretUnlockedIds.filter((id): id is string => typeof id === 'string' && Boolean(getTowerById(id)))
     : [];
@@ -206,6 +217,8 @@ function sanitizeProgress(parsed: Partial<PlayerProgress>): PlayerProgress {
     frostpunkChapter1Won,
     secretUnlockedIds,
     sandboxMode,
+    level,
+    xp,
     victories: typeof parsed.victories === 'number' ? Math.max(0, parsed.victories) : 0,
     bestEndlessWave:
       typeof parsed.bestEndlessWave === 'number' ? Math.max(0, parsed.bestEndlessWave) : 0,
@@ -217,9 +230,9 @@ function sanitizeProgress(parsed: Partial<PlayerProgress>): PlayerProgress {
   };
 }
 
-function loadProgress(): PlayerProgress {
+function loadProgress(profileId: string): PlayerProgress {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(progressKey(profileId));
     if (!raw) return createDefaultProgress();
     return sanitizeProgress(JSON.parse(raw) as Partial<PlayerProgress>);
   } catch {
@@ -242,8 +255,9 @@ export function isWinEventSatisfied(
   );
 }
 
-export default function App() {
-  const [progress, setProgress] = useState<PlayerProgress>(loadProgress);
+function GameApp({ profileId, onSwitchProfile }: { profileId: string; onSwitchProfile: () => void }) {
+  const [progress, setProgress] = useState<PlayerProgress>(() => loadProgress(profileId));
+  const [profileOpen, setProfileOpen] = useState(false);
   const [screen, setScreen] = useState<'lobby' | 'match'>('lobby');
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [skipBriefing, setSkipBriefing] = useState<boolean>(loadSkipBriefing);
@@ -265,11 +279,11 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+      localStorage.setItem(progressKey(profileId), JSON.stringify(progress));
     } catch {
       // Ignore storage quota errors
     }
-  }, [progress]);
+  }, [progress, profileId]);
 
   // Unlock Web Audio on first user interaction & maintain lobby music state
   useEffect(() => {
@@ -291,7 +305,7 @@ export default function App() {
   }, [screen]);
 
   const handleToggleSandbox = () => {
-    setProgress((prev) => ({ ...prev, sandboxMode: !prev.sandboxMode }));
+    setProgress((prev) => (canUseSandbox(prev.level) ? { ...prev, sandboxMode: !prev.sandboxMode } : prev));
   };
 
   const handleSetGraphicsQuality = (quality: GraphicsQuality) => {
@@ -613,6 +627,7 @@ export default function App() {
           frostpunkCleared: nextFrostCleared,
           frostpunkChapter1Won: nextFrostCh1,
           victories: prev.victories + (result.victory ? 1 : 0),
+          ...applyXp(prev.level ?? 1, prev.xp ?? 0, xpForMatch(result.wave, result.victory)),
           bestEndlessWave: isEndlessRun
             ? Math.max(prev.bestEndlessWave, result.wave)
             : prev.bestEndlessWave,
@@ -707,6 +722,7 @@ export default function App() {
         onSelectMap={setSelectedMapId}
         onSelectMode={setSelectedModeId}
         onToggleSandbox={handleToggleSandbox}
+        onOpenProfile={() => setProfileOpen(true)}
         onSetGraphicsQuality={handleSetGraphicsQuality}
         onToggleTouchConfirm={handleToggleTouchConfirm}
         onUnlockTower={handleUnlockTower}
@@ -740,6 +756,39 @@ export default function App() {
           onCancel={() => setBriefingOpen(false)}
         />
       )}
+      {profileOpen && (
+        <ProfileManagerModal
+          profileId={profileId}
+          level={progress.level ?? 1}
+          xp={progress.xp ?? 0}
+          onClose={() => setProfileOpen(false)}
+          onLogout={onSwitchProfile}
+        />
+      )}
     </>
+  );
+}
+
+export default function App() {
+  const [profileId, setProfileId] = useState<string | null>(() => getActiveProfileId());
+  if (!profileId) {
+    return (
+      <ProfileGate
+        onReady={(id) => {
+          setActiveProfileId(id);
+          setProfileId(id);
+        }}
+      />
+    );
+  }
+  return (
+    <GameApp
+      key={profileId}
+      profileId={profileId}
+      onSwitchProfile={() => {
+        setActiveProfileId(null);
+        setProfileId(null);
+      }}
+    />
   );
 }
