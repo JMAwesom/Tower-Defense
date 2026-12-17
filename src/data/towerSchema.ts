@@ -191,6 +191,7 @@ export interface UnitSpawnConfig {
     | 'pirate_crew'
     | 'ghost_ship'
     | 'sentry'
+    | 'submarine'
     | 'gunship'
     | 'snow_express';
   dropshipPayload?: DropshipPayloadItem[];

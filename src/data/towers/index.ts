@@ -3,6 +3,7 @@ import { GOLD_TOWERS } from './goldTowers';
 import { CRYSTAL_TOWERS } from './crystalTowers';
 import { EVENT_TOWERS } from './eventTowers';
 import { CUSTOM_TOWERS } from './customTowers';
+import { WATER_AIR_TOWERS } from './waterAirTowers';
 import { FROSTPUNK_TOWERS } from './frostpunkTowers';
 
 import { MAGNUM_OPUS_TOWERS } from './magnumOpusTowers';
@@ -13,6 +14,7 @@ export const TOWER_LIST: TowerDefinition[] = [
   ...CRYSTAL_TOWERS,
   ...EVENT_TOWERS,
   ...CUSTOM_TOWERS,
+  ...WATER_AIR_TOWERS,
   ...MAGNUM_OPUS_TOWERS,
 ];
 
