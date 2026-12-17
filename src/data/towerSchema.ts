@@ -64,6 +64,7 @@ export type AbilityEffectType =
   | 'hangar_orbital_gunship'
   | 'hangar_set_patrol'
   | 'hangar_clear_patrol'
+  | 'eng_overclock'
   | 'hangar_drop_pod'
   | 'hangar_dropship_platoon'
   | 'hangar_dropship_ironclad'
@@ -124,6 +125,8 @@ export interface DropshipPayloadItem {
 }
 
 export interface UnitSpawnConfig {
+  stationary?: boolean; // stays locked to its owner tower and fires from there (sentries)
+  sentryOffset?: { x: number; y: number }; // fixed offset from the owner tower for stationary units
   slot?: string; // named slot key ('primary', 'infantry', 'vehicle', 'train', 'air', 'support', 'heavy', 'exosuit', etc.)
   unitName: string;
   hp: number;
@@ -187,6 +190,7 @@ export interface UnitSpawnConfig {
     | 'shd_drone'
     | 'pirate_crew'
     | 'ghost_ship'
+    | 'sentry'
     | 'gunship'
     | 'snow_express';
   dropshipPayload?: DropshipPayloadItem[];

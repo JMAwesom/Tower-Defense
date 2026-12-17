@@ -303,6 +303,9 @@ export interface ActiveEnemy {
 }
 
 export interface AlliedUnit {
+  stationary?: boolean;
+  sentryOffset?: { x: number; y: number };
+  overclockTimer?: number; // Engineer Overclock Turrets: remaining seconds of +50% fire rate
   uid: string;
   ownerTowerUid: string;
   name: string;
