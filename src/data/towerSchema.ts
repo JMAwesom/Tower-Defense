@@ -58,6 +58,11 @@ export type AbilityEffectType =
   | 'hangar_circle_patrol'
   | 'hangar_debuff_zone'
   | 'hangar_deploy_vtol'
+  | 'hangar_frogleg'
+  | 'hangar_deploy_rail'
+  | 'hangar_orbital_gunship'
+  | 'hangar_set_patrol'
+  | 'hangar_clear_patrol'
   | 'hangar_drop_pod'
   | 'hangar_dropship_platoon'
   | 'hangar_dropship_ironclad'
@@ -92,6 +97,7 @@ export interface AbilityDefinition {
   cashCost?: number;
   requiresTarget?: boolean;
   targetModeToggle?: boolean;
+  excludeFromUniversalBar?: boolean; // panel-only: never shown on the bottom ability bar
 }
 
 export interface DropshipPayloadItem {
