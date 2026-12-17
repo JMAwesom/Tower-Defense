@@ -358,7 +358,7 @@ export const EVENT_TOWERS: TowerDefinition[] = [
     category: 'Event',
     role: 'DPS',
     description: 'Ultimate Calamity-forged golden battleship wielding dual heavy cannons and the devastating BFG-X superweapon.',
-    unlockCost: 900,
+    unlockCost: 1150,
     unlockCurrency: 'EventCoins',
     requiredWinEventId: 'event_summer_break',
     unlockHint: "LOCKED: Win I CAN'T CATCH A BREAK to Unlock Purchase",
