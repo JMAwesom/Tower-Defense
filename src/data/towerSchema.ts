@@ -32,6 +32,7 @@ export type TargetMode = 'First' | 'Last' | 'Strongest' | 'Weakest' | 'Closest' 
 
 export type AbilityEffectType =
   | 'rage_buff'
+  | 'gjug_overclock'
   | 'encore_buff'
   | 'call_to_arms'
   | 'uber_shield'
@@ -290,6 +291,7 @@ export interface TowerBaseStats {
   deathBurstRadius?: number; // Phaser: overheat burst radius when a ramped beam kills its target
   deathBurstMult?: number; // Phaser: burst damage as a multiple of the beam tick
   clusterBomblets?: number; // MLRS: sub-munitions scattered around each rocket impact
+  cashPerDamage?: number; // fraction of damage dealt paid out as cash (0.004 = 0.4%)
   volleyScatter?: number; // Artillery: max aim scatter in px per volley shell (lower accuracy)
   antiHealDuration?: number;
   debuffResistPct?: number;
@@ -323,6 +325,7 @@ export interface UpgradeTier {
   maxHpAdd?: number;
   splashRadiusAdd?: number;
   burstCountAdd?: number;
+  cashPerDamageAdd?: number;
   volleyScatterAdd?: number;
   pierceCountAdd?: number;
   slowPctAdd?: number;
@@ -477,6 +480,7 @@ export interface ComputedTowerStats {
   airTargeting: boolean;
   ignoreResistances: boolean;
   burstCount: number;
+  cashPerDamage: number;
   volleyScatter: number;
   pierceCount: number;
   slowPct: number;
@@ -570,6 +574,7 @@ export function computeTowerStats(
     airTargeting: Boolean(b.airTargeting),
     ignoreResistances: Boolean(b.ignoreResistances),
     burstCount: b.burstCount ?? 1,
+    cashPerDamage: b.cashPerDamage ?? 0,
     volleyScatter: b.volleyScatter ?? 0,
     pierceCount: b.pierceCount ?? 1,
     slowPct: b.slowPct ?? 0,
@@ -631,6 +636,7 @@ export function computeTowerStats(
     if (tier.maxHpAdd) stats.maxHp += tier.maxHpAdd;
     if (tier.splashRadiusAdd) stats.splashRadius += tier.splashRadiusAdd;
     if (tier.burstCountAdd) stats.burstCount += tier.burstCountAdd;
+    if (tier.cashPerDamageAdd) stats.cashPerDamage += tier.cashPerDamageAdd;
     if (tier.volleyScatterAdd) stats.volleyScatter += tier.volleyScatterAdd;
     if (tier.pierceCountAdd) stats.pierceCount += tier.pierceCountAdd;
     if (tier.slowPctAdd) stats.slowPct = Math.min(0.85, stats.slowPct + tier.slowPctAdd);

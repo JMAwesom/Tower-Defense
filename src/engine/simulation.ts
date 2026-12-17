@@ -777,6 +777,9 @@ export class GameSimulation {
     if (tower.barrageLockdownTimer && tower.barrageLockdownTimer > 0) {
       rateMult *= 2.0;
     }
+    if (tower.goldOverclockTimer && tower.goldOverclockTimer > 0) {
+      rateMult *= 1.4; // Golden Overclock +40% fire rate (self only)
+    }
     if (tower.chillLevel >= 40) {
       rateMult *= 0.7; // Chilled -30% fire rate
     }
@@ -929,6 +932,12 @@ export class GameSimulation {
         }
         this.spawnRing(source.x, source.y, rad, '#EF4444');
         this.addFloatingText(source.x, source.y - 24, ability.name, '#F87171');
+        break;
+      }
+      case 'gjug_overclock': {
+        source.goldOverclockTimer = Math.max(source.goldOverclockTimer ?? 0, ability.duration || 6);
+        this.spawnRing(source.x, source.y, 40, '#FACC15');
+        this.addFloatingText(source.x, source.y - 24, 'GOLDEN OVERCLOCK!', '#FDE047');
         break;
       }
       case 'encore_buff': {
@@ -2389,7 +2398,7 @@ export class GameSimulation {
     this.updateEnemies(dt);
 
     // 6. Update Mines
-    this.updateMines();
+    this.updateMines(dt);
     this.updateSupplyCrates(dt);
     this.updateAirBuff();
 
@@ -2629,6 +2638,7 @@ export class GameSimulation {
 
       if (t.activeBuffs.uberTimer > 0) t.activeBuffs.uberTimer = Math.max(0, t.activeBuffs.uberTimer - dt);
       if (t.activeBuffs.rageTimer > 0) t.activeBuffs.rageTimer = Math.max(0, t.activeBuffs.rageTimer - dt);
+      if (t.goldOverclockTimer && t.goldOverclockTimer > 0) t.goldOverclockTimer = Math.max(0, t.goldOverclockTimer - dt);
       if (t.activeBuffs.encoreTimer > 0) t.activeBuffs.encoreTimer = Math.max(0, t.activeBuffs.encoreTimer - dt);
       if (t.activeBuffs.ctaTimer > 0) t.activeBuffs.ctaTimer = Math.max(0, t.activeBuffs.ctaTimer - dt);
 
@@ -2972,13 +2982,20 @@ export class GameSimulation {
             if (heavy) spot = { x: heavy.x, y: heavy.y };
           }
           if (spot) {
+            const homing = Boolean(stats.mineConfig.homingHeavy);
             this.mines.push({
+              fromX: t.x,
+              fromY: t.y,
+              flightTime: homing ? 0.45 : 0,
+              flightElapsed: homing ? 0 : undefined,
               bonusCash: stats.mineConfig.bonusCash ?? 0,
               bonusCashMinHits: stats.mineConfig.bonusCashMinHits ?? 0,
               uid: nextUid('mine'),
               ownerTowerUid: t.uid,
-              x: spot.x,
-              y: spot.y,
+              x: homing ? t.x : spot.x,
+              y: homing ? t.y : spot.y,
+              toX: spot.x,
+              toY: spot.y,
               damage: stats.mineConfig.damage,
               splashRadius: stats.mineConfig.splashRadius,
               stunDuration: stats.mineConfig.stunDuration ?? 0,
@@ -4438,9 +4455,21 @@ export class GameSimulation {
     return best;
   }
 
-  private updateMines() {
+  private updateMines(dt: number) {
     for (let i = this.mines.length - 1; i >= 0; i--) {
       const m = this.mines[i];
+      // Crossbow bolt in flight: travel toward the target, cannot trigger until it lands
+      if (m.flightTime && m.flightElapsed !== undefined && m.flightElapsed < m.flightTime) {
+        m.flightElapsed = Math.min(m.flightTime, m.flightElapsed + dt);
+        const k = m.flightElapsed / m.flightTime;
+        const fx = m.fromX ?? m.x, fy = m.fromY ?? m.y;
+        const tx = m.toX ?? m.x, ty = m.toY ?? m.y;
+        m.x = fx + (tx - fx) * k;
+        m.y = fy + (ty - fy) * k;
+        if (m.flightElapsed < m.flightTime) continue;
+        m.x = tx;
+        m.y = ty;
+      }
       const trigger = this.enemies.find(
         (e) => !e.traits.includes('Flying') && Math.hypot(e.x - m.x, e.y - m.y) <= e.radius + 18
       );
@@ -4671,6 +4700,7 @@ export class GameSimulation {
   private applyDamageToTower(t: PlacedTower, amount: number) {
     const dr = getTowerById(t.defId)?.baseStats.damageReductionPct ?? 0;
     let rem = amount * (1 - dr);
+    if (t.goldOverclockTimer && t.goldOverclockTimer > 0) rem *= 0.5; // Golden Overclock: halves damage taken
     if (t.shield > 0) {
       const absorbed = Math.min(t.shield, rem);
       t.shield -= absorbed;
@@ -4898,6 +4928,12 @@ export class GameSimulation {
     e.hp -= finalDmg;
     e.hitFlashTimer = 0.14;
     this.totalDamageDealt += actualDealt;
+
+    if (owner && actualDealt > 0) {
+      const cashDef = getTowerById(owner.defId);
+      const cashPct = cashDef ? computeTowerStats(cashDef, owner.topLevel, owner.bottomLevel).cashPerDamage : 0;
+      if (cashPct > 0) this.cash += actualDealt * cashPct;
+    }
 
     if (owner) {
       owner.totalDamage += actualDealt;

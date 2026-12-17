@@ -456,6 +456,14 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
       lanternVisuals.push({ uid: lp.uid, grp, bulbMat, radiusRing, radiusRingMat, pointLight });
     }
 
+    // Supply crates dropped from the sky by top-path farms (sim coords; click pick is in onClick)
+    const crateVisuals = new Map<string, { grp: THREE.Group; chute: THREE.Mesh }>();
+    const crateBoxGeo = new THREE.BoxGeometry(2.2, 1.8, 2.2);
+    const crateChuteGeo = new THREE.ConeGeometry(2.6, 1.6, 12, 1, true);
+    const crateBoxMat = getStdMat('#78350F', { metalness: 0.2, roughness: 0.7 });
+    const crateBandMat = getStdMat('#FACC15', { metalness: 0.6, roughness: 0.4 });
+    const crateChuteMat = new THREE.MeshBasicMaterial({ color: '#E2E8F0', transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+
     // General Fallout Mini-Nuke Target Reticle
     const nukeReticleGroup = new THREE.Group();
     nukeReticleGroup.visible = false;
@@ -757,6 +765,26 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         }
       }
 
+      // Sky supply crates: click near the crate's ground point to collect it (before placement)
+      {
+        const cs = simRef.current;
+        let crateUid: string | null = null;
+        let bestD = 36;
+        for (const c of cs.supplyCrates) {
+          const d = Math.hypot(c.x - res.simX, c.y - res.simY);
+          if (d < bestD) {
+            bestD = d;
+            crateUid = c.uid;
+          }
+        }
+        if (crateUid) {
+          if (cs.collectSupplyCrate(crateUid)) {
+            callbacksRef.current.onHudUpdate(cs.getHUDState());
+          }
+          return;
+        }
+      }
+
       if (placingIdRef.current) {
         const useTouchPreview = touchConfirmRef.current || lastPointerType === 'touch';
         if (useTouchPreview) {
@@ -927,6 +955,41 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         lv.pointLight.intensity = lit ? 4.4 : 0.35;
         lv.radiusRingMat.color.set(lit ? '#F59E0B' : '#9333EA');
         lv.radiusRingMat.opacity = lit ? 0.36 : 0.1;
+      }
+
+      // Sync sky-dropped supply crates: fall for ~1.2s, then hover on the ground
+      const liveCrates = new Set<string>();
+      for (const c of s.supplyCrates) {
+        liveCrates.add(c.uid);
+        let cv = crateVisuals.get(c.uid);
+        if (!cv) {
+          const grp = new THREE.Group();
+          const box = new THREE.Mesh(crateBoxGeo, crateBoxMat);
+          box.position.y = 0.9;
+          box.castShadow = !isSoftwareGl;
+          grp.add(box);
+          const band = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.25, 2.3), crateBandMat);
+          band.position.y = 1.2;
+          grp.add(band);
+          const chute = new THREE.Mesh(crateChuteGeo, crateChuteMat);
+          chute.position.y = 3.6;
+          grp.add(chute);
+          scene.add(grp);
+          cv = { grp, chute };
+          crateVisuals.set(c.uid, cv);
+        }
+        const age = Math.max(0, 20 - c.life); // crates are created with a 20s life
+        const fall = Math.max(0, 1 - age / 1.2);
+        const gy = getGroundY(s.map, c.x, c.y);
+        cv.grp.position.set(simToWorldX(c.x), gy + 0.3 + fall * 28 + Math.sin(nowSec * 3 + c.x) * 0.12 * (1 - fall), simToWorldZ(c.y));
+        cv.chute.visible = fall > 0;
+        cv.grp.rotation.y = nowSec * 0.6;
+      }
+      for (const [uid, cv] of crateVisuals) {
+        if (!liveCrates.has(uid)) {
+          scene.remove(cv.grp);
+          crateVisuals.delete(uid);
+        }
       }
 
       // Sync General Fallout 4s Mini-Nuke Target Reticle
