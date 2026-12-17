@@ -40,6 +40,7 @@ import {
   PlacedTower,
   Projectile,
   TrackMine,
+  SupplyCrate,
   VisualEffect,
   WarmthZoneSnapshot,
   WaveDefinition,
@@ -87,6 +88,7 @@ export class GameSimulation {
   public enemies: ActiveEnemy[] = [];
   public units: AlliedUnit[] = [];
   public mines: TrackMine[] = [];
+  public supplyCrates: SupplyCrate[] = [];
   public projectiles: Projectile[] = [];
   public effects: VisualEffect[] = [];
   public hazardZones: HazardZone[] = [];
@@ -2298,6 +2300,7 @@ export class GameSimulation {
 
     // 6. Update Mines
     this.updateMines();
+    this.updateSupplyCrates(dt);
 
     // 7. Update Projectiles
     this.updateProjectiles(dt);
@@ -2432,6 +2435,7 @@ export class GameSimulation {
     }
     const totalPayout = waveBonus + farmIncome;
     this.cash += totalPayout;
+    this.dropSupplyCrates();
     soundEngine.playWaveCleared();
 
     if (this.mode.totalWaves > 0 && this.wave >= this.mode.totalWaves) {
@@ -4860,6 +4864,41 @@ export class GameSimulation {
     }
   }
 
+  /** Top-path farms drop a supply crate from the sky each wave: half that farm's wave income, 20s to collect. */
+  private dropSupplyCrates() {
+    for (const t of this.towers) {
+      if (t.rebuildTimer > 0 || t.topLevel < 1) continue;
+      const stats = this.getEffectiveTowerStats(t);
+      if (stats.incomePerWave <= 0) continue;
+      this.supplyCrates.push({
+        uid: nextUid('crate'),
+        x: 120 + Math.random() * (ARENA_WIDTH - 240),
+        y: 60,
+        value: Math.max(1, Math.round(stats.incomePerWave * 0.5)),
+        life: 20,
+        ownerTowerUid: t.uid,
+      });
+    }
+  }
+
+  private updateSupplyCrates(dt: number) {
+    for (let i = this.supplyCrates.length - 1; i >= 0; i--) {
+      this.supplyCrates[i].life -= dt;
+      if (this.supplyCrates[i].life <= 0) this.supplyCrates.splice(i, 1);
+    }
+  }
+
+  /** Collects a supply crate for its cash value. Returns false if it has already expired or been taken. */
+  public collectSupplyCrate(crateUid: string): boolean {
+    const i = this.supplyCrates.findIndex((c) => c.uid === crateUid);
+    if (i === -1) return false;
+    const crate = this.supplyCrates[i];
+    this.cash += crate.value;
+    this.addFloatingText(crate.x, crate.y, `+$${crate.value}`, '#4ADE80');
+    this.supplyCrates.splice(i, 1);
+    return true;
+  }
+
   public getHUDState(): MatchHUDState {
     const placedCounts: Record<string, number> = {};
     const abilityMap = new Map<
@@ -4924,6 +4963,7 @@ export class GameSimulation {
 
     return {
       realm: this.realm,
+      supplyCrates: this.supplyCrates.map((c) => ({ uid: c.uid, value: c.value, life: c.life })),
       eventId: this.eventId,
       eventDifficulty: this.eventDifficulty,
       phase: this.phase,
