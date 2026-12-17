@@ -31,7 +31,8 @@ export type EventId =
   | 'event_division_part1'
   | 'event_division_part2'
   | 'event_santas_plea'
-  | 'event_summer_break';
+  | 'event_summer_break'
+  | 'event_tower_battles';
 
 export type EventDifficulty = 'normal' | 'nightmare';
 

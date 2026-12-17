@@ -930,6 +930,23 @@ export const MatchView: React.FC<MatchViewProps> = ({
               </span>
             )}
 
+            {activeEvent.id === 'event_tower_battles' && (() => {
+              const placedZed = (hud.placedCounts['zed'] ?? 0) > 0 || (hud.placedCounts['golden_zed'] ?? 0) > 0;
+              const placedEngineer = (hud.placedCounts['engineer'] ?? 0) > 0;
+              const eligible = placedZed && placedEngineer;
+              return (
+                <span
+                  className={`px-2 py-0.5 rounded border font-mono font-bold ${
+                    eligible
+                      ? 'bg-emerald-950/80 border-emerald-500/60 text-emerald-300'
+                      : 'bg-slate-900 border-slate-700 text-slate-400'
+                  }`}
+                  title="Win with Engineer AND Z.E.D. (or Golden Z.E.D.) placed to unlock Mega Z.E.D."
+                >
+                  MEGA Z.E.D.: [{placedZed ? '✓' : '✗'} Z.E.D. or Golden Z.E.D. (opt.)] + [{placedEngineer ? '✓' : '✗'} Engineer]
+                </span>
+              );
+            })()}
             {activeEvent.id === 'event_santas_plea' && hud.secretTracker && (() => {
               const st = hud.secretTracker;
               const eligible =
