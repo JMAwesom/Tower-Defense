@@ -239,6 +239,7 @@ export interface PlacedTower {
   steamExtinguishTimer?: number;
   souls?: number;
   barrageLockdownTimer?: number;
+  goldOverclockTimer?: number; // Golden Juggernaut Golden Overclock: +40% fire rate, -50% damage taken
   shotCounter?: number;
   hpHistory?: number[]; // 1Hz or 0.5s samples for Chrono Temporal Rewind
 }
@@ -382,6 +383,13 @@ export interface TrackMine {
   color: string;
   bonusCash: number;
   bonusCashMinHits: number;
+  // Crossbow bolt flight (homing mines): the mine travels from the launcher and cannot trigger until it lands
+  fromX?: number;
+  fromY?: number;
+  flightTime?: number;
+  flightElapsed?: number;
+  toX?: number;
+  toY?: number;
 }
 
 export interface Projectile {
