@@ -76,6 +76,7 @@ interface MatchViewProps {
     eventId?: EventId;
     eventDifficulty?: EventDifficulty;
     secretTracker?: MatchSecretTracker;
+    placedTowerIds?: string[];
   }) => void;
   onExit: () => void;
 }
@@ -308,6 +309,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
           eventId: activeEvent?.id,
           eventDifficulty,
           secretTracker: nextHud.secretTracker,
+          placedTowerIds: Object.keys(nextHud.placedCounts).filter((id) => (nextHud.placedCounts[id] ?? 0) > 0),
         });
       }
     },

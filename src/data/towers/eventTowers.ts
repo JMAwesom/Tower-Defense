@@ -1830,6 +1830,37 @@ export const EVENT_TOWERS: TowerDefinition[] = [
     ],
     visualConfig: { silhouette: 'flying_dutchman', primaryColor: '#134E4A', secondaryColor: '#2DD4BF', accentColor: '#FDE047', footprintRadius: 30 },
   },
+  {
+    id: 'engineer',
+    name: 'Engineer',
+    category: 'Event',
+    role: 'DPS',
+    description: 'Tower Battles exclusive. Nailgun and shotgun engineer who deploys automated sentries. Top Path is the Sentry Architect; Bottom Path is the Mech-Bay Technician.',
+    unlockCost: 900,
+    unlockCurrency: 'EventCoins',
+    requiredWinEventId: 'event_tower_battles',
+    unlockHint: 'LOCKED: Win Tower Battles: Void Reckoning to unlock in the event shop.',
+    placementCost: 1100,
+    placementLimit: 4,
+    terrainType: 'Land',
+    baseStats: {
+      damage: 46, fireRate: 2.2, range: 165, maxHp: 950, damageType: 'Bullet',
+      canTowerAttack: true,
+    },
+    topPath: [
+      { level: 1, name: 'Automated Light Sentries', cost: 900, description: 'Second light sentry; +22 Damage & +0.4 Fire Rate', damageAdd: 22, fireRateAdd: 0.4 },
+      { level: 2, name: 'Dual Minigun Sentries', cost: 2000, description: 'Dual-minigun sentries detect Stealth; +40 Damage', damageAdd: 40, fireRateAdd: 0.6, stealthDetection: true },
+      { level: 3, name: 'Missile & Laser Sentries', cost: 4200, description: 'Missile and laser sentries hit Air; +90 Damage & +25 Range', damageAdd: 90, rangeAdd: 25, airTargeting: true },
+      { level: 4, name: 'Sentry Network', cost: 8800, description: 'Four-sentry network; +160 Damage & +0.8 Fire Rate', damageAdd: 160, fireRateAdd: 0.8 },
+      { level: 5, name: 'Automated Fortress', cost: 17000, description: 'Fortress-grade sentries; +300 Damage, +1.0 Fire Rate & +600 HP', damageAdd: 300, fireRateAdd: 1.0, maxHpAdd: 600 },
+    ],
+    bottomPath: [
+      { level: 1, name: 'Faster Deploy', cost: 800, description: 'Sentries deploy faster; +0.3 Fire Rate & +100 HP', fireRateAdd: 0.3, maxHpAdd: 100 },
+      { level: 2, name: 'Shock Sentries', cost: 1900, description: 'Shock sentries micro-stun for 0.15s; +30 Damage', stunDurationAdd: 0.15, damageAdd: 30 },
+      { level: 3, name: 'Robo-Turret Walkers', cost: 4000, description: 'Robo-turret walkers add reach; +30 Range & +60 Damage', rangeAdd: 30, damageAdd: 60 },
+      { level: 4, name: 'Mech-Bay Upgrade', cost: 8600, description: '+400 HP & +120 Damage', maxHpAdd: 400, damageAdd: 120 },
+      { level: 5, name: 'Overclock Bay', cost: 16500, description: 'Unlocks Overclock Turrets (+50% sentry fire rate, 26s)', damageAdd: 150, grantsAbility: { id: 'eng_overclock', name: 'Overclock Turrets', description: 'Overclocks nearby sentries for +50% fire rate for 8s.', cooldown: 26, duration: 8, effectType: 'rage_buff', power: 0.5, radius: 120 } },
+    ],
+    visualConfig: { silhouette: 'turret', primaryColor: '#B45309', secondaryColor: '#FDE68A', accentColor: '#F97316', footprintRadius: 20 },
+  },
 ];
-
-

@@ -513,6 +513,7 @@ export default function App() {
       eventId?: EventId;
       eventDifficulty?: EventDifficulty;
       secretTracker?: MatchSecretTracker;
+      placedTowerIds?: string[];
     }) => {
       setProgress((prev) => {
         let nextUnlocked = [...prev.unlockedTowerIds];
@@ -554,6 +555,17 @@ export default function App() {
             ) {
               if (!nextUnlocked.includes('polar_express')) nextUnlocked.push('polar_express');
               if (!nextSecrets.includes('polar_express')) nextSecrets.push('polar_express');
+            }
+
+            // Mega Z.E.D.: win Tower Battles with Engineer AND a Z.E.D. (or Golden Z.E.D.) placed.
+            const placed = new Set(result.placedTowerIds ?? []);
+            if (
+              (ev.id as string) === 'event_tower_battles' && // event not built yet; id not in EventId union
+              placed.has('engineer') &&
+              (placed.has('zed') || placed.has('golden_zed'))
+            ) {
+              if (!nextUnlocked.includes('mega_zed')) nextUnlocked.push('mega_zed');
+              if (!nextSecrets.includes('mega_zed')) nextSecrets.push('mega_zed');
             }
 
             if (
