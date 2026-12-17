@@ -2865,9 +2865,21 @@ export class GameSimulation {
         t.mineTimer -= dt;
         const activeMines = this.mines.filter((m) => m.ownerTowerUid === t.uid).length;
         if (t.mineTimer <= 0 && activeMines < stats.mineConfig.maxMines) {
-          const spot = getTrackPointsSample(this.map, t.x, t.y, stats.range);
+          let spot: { x: number; y: number } | null = getTrackPointsSample(this.map, t.x, t.y, stats.range);
+          if (stats.mineConfig.homingHeavy) {
+            // Homing: seek the toughest heavy (3,000+ max HP) ground enemy in range.
+            let heavy: ActiveEnemy | null = null;
+            for (const e of this.enemies) {
+              if (e.traits.includes('Flying') || e.maxHp < 3000) continue;
+              if (Math.hypot(e.x - t.x, e.y - t.y) > stats.range) continue;
+              if (!heavy || e.maxHp > heavy.maxHp) heavy = e;
+            }
+            if (heavy) spot = { x: heavy.x, y: heavy.y };
+          }
           if (spot) {
             this.mines.push({
+              bonusCash: stats.mineConfig.bonusCash ?? 0,
+              bonusCashMinHits: stats.mineConfig.bonusCashMinHits ?? 0,
               uid: nextUid('mine'),
               ownerTowerUid: t.uid,
               x: spot.x,
@@ -4331,8 +4343,10 @@ export class GameSimulation {
       );
       if (trigger) {
         const owner = this.towers.find((t) => t.uid === m.ownerTowerUid);
+        let hits = 0;
         for (const e of this.enemies) {
           if (!e.traits.includes('Flying') && Math.hypot(e.x - m.x, e.y - m.y) <= m.splashRadius) {
+            hits += 1;
             this.damageEnemy(e, m.damage, m.damageType, m.ignoreResistances, owner);
             if (m.stunDuration > 0 && !e.traits.includes('StunImmune')) {
               e.stunTimer = Math.max(e.stunTimer, m.stunDuration);
@@ -4349,6 +4363,7 @@ export class GameSimulation {
           life: 0.38,
           maxLife: 0.38,
         });
+        if (m.bonusCash > 0 && hits >= m.bonusCashMinHits) this.cash += m.bonusCash;
         soundEngine.playExplosion();
         this.mines.splice(i, 1);
       }

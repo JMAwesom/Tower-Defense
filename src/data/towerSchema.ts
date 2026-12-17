@@ -205,6 +205,9 @@ export interface MineConfig {
   stunDuration?: number;
   damageType: DamageType;
   ignoreResistances?: boolean;
+  homingHeavy?: boolean; // place mines on the toughest heavy enemy in range when possible
+  bonusCash?: number; // cash paid when a detonation hits enough enemies
+  bonusCashMinHits?: number;
 }
 
 export interface BuffAuraConfig {
