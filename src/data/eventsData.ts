@@ -233,6 +233,28 @@ export const EVENTS_LIST: EventDefinition[] = [
     normalRewards: { gold: 2600, crystals: 270, eventCoins: 270, moCores: 3 },
     nightmareRewards: { gold: 6000, crystals: 680, eventCoins: 600, moCores: 5 },
   },
+  {
+    id: 'event_tower_battles',
+    name: 'Tower Battles: Void Reckoning',
+    subtitle: 'Classic Void Crossroad · 30 Waves · Bosses: Jack, Void Reaver Apex',
+    themeLabel: 'TOWER BATTLES EVENT',
+    realm: 'standard',
+    mapId: 'event_tower_battles',
+    totalWaves: 30,
+    bossName: 'Void Reaver Apex',
+    rewardTowerId: 'commando',
+    description:
+      'Retro-military bastion under a void sky. Speedy raiders, abnormal mutants and stealthy shades pour down the trench lane. Hold the crossroad through Jack, the Void Guardian, and the Void Reaver Apex.',
+    mechanicBullets: [
+      'SPEEDY RAIDERS & ABNORMALS: fast raiders rush the lane while mutants soak up damage and regenerate.',
+      'HIDDEN SHADES: stealth enemies appear from wave 6. Detection towers are required.',
+      'Victory awards Commando FREE and unlocks the Event Shop: Z.E.D., Engineer and the classic Tower Battles towers.',
+    ],
+    accentColor: '#A855F7',
+    badgeColor: '#94A3B8',
+    normalRewards: { gold: 2400, crystals: 240, eventCoins: 260, moCores: 3 },
+    nightmareRewards: { gold: 5600, crystals: 620, eventCoins: 580, moCores: 5 },
+  },
 ];
 
 export const EVENT_MAPS: MapDefinition[] = [
@@ -655,6 +677,42 @@ export const EVENT_MAPS: MapDefinition[] = [
       roadBorder: '#5C3D1E',
       waterColor: '#0284C7',
       cliffColor: '#B49363',
+    },
+  },
+  {
+    id: 'event_tower_battles',
+    name: 'Classic Void Crossroad',
+    realm: 'standard',
+    eventId: 'event_tower_battles',
+    difficultyLabel: 'Intermediate',
+    description: 'Concrete bastion and trench lane under a void sky. The crossroad splits the lane twice before the final push.',
+    trackWidth: 42,
+    paths: [
+      [
+        { x: -20, y: 120 },
+        { x: 300, y: 120 },
+        { x: 300, y: 300 },
+        { x: 620, y: 300 },
+        { x: 620, y: 480 },
+        { x: 300, y: 480 },
+        { x: 300, y: 600 },
+        { x: 900, y: 600 },
+        { x: 900, y: 200 },
+        { x: 1220, y: 200 },
+      ],
+    ],
+    zones: [
+      { id: 'tb_bastion', type: 'Cliff', shape: 'rect', x: 380, y: 170, w: 180, h: 100, label: 'Concrete Bastion (+15% RNG)' },
+      { id: 'tb_void_rift', type: 'Cliff', shape: 'rect', x: 700, y: 330, w: 170, h: 110, label: 'Void Rift (Stealth spawns)' },
+      { id: 'tb_trench', type: 'Cliff', shape: 'rect', x: 40, y: 380, w: 200, h: 120, label: 'Trench Wall' },
+    ],
+    theme: {
+      groundColor: '#3F4451',
+      groundAccent: '#343945',
+      roadColor: '#6B7280',
+      roadBorder: '#374151',
+      waterColor: '#4C1D95',
+      cliffColor: '#52525B',
     },
   },
 ];
@@ -1597,6 +1655,36 @@ export const EVENT_ENEMIES: Record<string, EnemyArchetype> = {
     isWaterborne: true,
     description: 'Tidal Abyssal Sovereign dealing 2.5x Naval ambush damage & summoning Fish-People!',
   },
+  tb_speedy_raider: {
+    id: 'tb_speedy_raider', name: 'Speedy Raider', hp: 260, speed: 95, cashReward: 22, baseDamage: 6, radius: 12,
+    color: '#F97316', accentColor: '#FDBA74', traits: [], resistances: {}, attackType: 'none', attackDamage: 0, attackRange: 0, attackCooldown: 0,
+    description: 'Fast trench raider that sprints for the base.',
+  },
+  tb_abnormal_mutant: {
+    id: 'tb_abnormal_mutant', name: 'Abnormal Mutant', hp: 1400, speed: 30, cashReward: 90, baseDamage: 14, radius: 18,
+    color: '#84CC16', accentColor: '#D9F99D', traits: ['Armored'], resistances: { Bullet: 0.5, Explosive: 0.7 }, attackType: 'none', attackDamage: 0, attackRange: 0, attackCooldown: 0, regenPerSec: 25,
+    description: 'Mutated soldier with heavy resistances and slow regeneration.',
+  },
+  tb_hidden_shade: {
+    id: 'tb_hidden_shade', name: 'Hidden Shade', hp: 600, speed: 46, cashReward: 60, baseDamage: 10, radius: 13,
+    color: '#1E1B4B', accentColor: '#A78BFA', traits: ['Stealth'], resistances: {}, attackType: 'single', attackDamage: 30, attackRange: 70, attackCooldown: 2.0,
+    description: 'Stealth ambusher that only shows up to detection towers.',
+  },
+  tb_void_wraith: {
+    id: 'tb_void_wraith', name: 'Void Wraith', hp: 900, speed: 44, cashReward: 80, baseDamage: 12, radius: 14,
+    color: '#7C3AED', accentColor: '#C4B5FD', traits: ['Flying'], resistances: { Laser: 0.6 }, attackType: 'single', attackDamage: 40, attackRange: 90, attackCooldown: 1.8,
+    description: 'Flying void spirit that drifts over the trench walls.',
+  },
+  boss_jack_void_guardian: {
+    id: 'boss_jack_void_guardian', name: 'Jack, the Void Guardian', hp: 42000, speed: 28, cashReward: 4200, baseDamage: 999, radius: 32,
+    color: '#312E81', accentColor: '#A855F7', traits: ['Boss', 'Armored', 'StunImmune'], resistances: { Bullet: 0.35, Explosive: 0.4 }, attackType: 'aoe', attackDamage: 120, attackRange: 200, attackCooldown: 8, attackSplash: 110, regenPerSec: 180,
+    description: 'Wave 25 sub-boss. Rips through the bastion with void shockwaves.',
+  },
+  boss_void_reaver_apex: {
+    id: 'boss_void_reaver_apex', name: 'Void Reaver Apex', hp: 70000, speed: 24, cashReward: 7000, baseDamage: 999, radius: 36,
+    color: '#1E1B4B', accentColor: '#E879F9', traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'], resistances: { Bullet: 0.4, Explosive: 0.45 }, attackType: 'aoe', attackDamage: 160, attackRange: 240, attackCooldown: 9, attackSplash: 130, regenPerSec: 240,
+    description: 'Wave 30 final boss. A void apex that tears the crossroad apart.',
+  },
 };
 
 export function getEventById(id?: string): EventDefinition | undefined {
@@ -1620,7 +1708,29 @@ export function generateEventWave(
   const c = (n: number) => Math.max(1, Math.round(n * countBoost));
   let bossAnnouncement: string | undefined;
 
-  if (eventId === 'event_red_dawn') {
+  if (eventId === 'event_tower_battles') {
+    if (waveNumber === 1) {
+      groups.push({ enemyId: 'tb_speedy_raider', count: c(8), interval: 0.7, delay: 0, pathIndex: 0 });
+    } else {
+      groups.push({ enemyId: 'tb_speedy_raider', count: c(5 + Math.floor(scale * 0.7)), interval: 0.6, delay: 0, pathIndex: 0 });
+      if (waveNumber >= 4) {
+        groups.push({ enemyId: 'tb_abnormal_mutant', count: c(1 + Math.floor(scale * 0.3)), interval: 2.0, delay: 2, pathIndex: 0 });
+      }
+      if (waveNumber >= 6) {
+        groups.push({ enemyId: 'tb_hidden_shade', count: c(2 + Math.floor(scale * 0.35)), interval: 1.2, delay: 1, pathIndex: 0 });
+      }
+      if (waveNumber >= 10) {
+        groups.push({ enemyId: 'tb_void_wraith', count: c(2 + Math.floor((waveNumber - 8) * 0.3)), interval: 1.6, delay: 3, pathIndex: 0 });
+      }
+    }
+    if (waveNumber === 25) {
+      groups.push({ enemyId: 'boss_jack_void_guardian', count: 1, interval: 1, delay: 5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 25 — SUB-BOSS APPROACHING: Jack, the Void Guardian!';
+    } else if (waveNumber === 30) {
+      groups.push({ enemyId: 'boss_void_reaver_apex', count: 1, interval: 1, delay: 5.5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 30 — FINAL BOSS: VOID REAVER APEX!';
+    }
+  } else if (eventId === 'event_red_dawn') {
     if (waveNumber === 1) {
       groups.push({ enemyId: 'heavy_zombie', count: c(8), interval: 0.9, delay: 0, pathIndex: 0 });
     } else if (waveNumber === 2) {

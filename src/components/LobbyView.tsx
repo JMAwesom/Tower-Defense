@@ -113,6 +113,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
     event_division_part2: 'normal',
     event_santas_plea: 'normal',
     event_summer_break: 'normal',
+    event_tower_battles: 'normal',
   });
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
