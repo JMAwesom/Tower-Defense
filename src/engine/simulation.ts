@@ -1242,6 +1242,18 @@ export class GameSimulation {
         this.addFloatingText(source.x, source.y - 24, 'SIGNAL FLARE!', '#FDBA74');
         break;
       }
+      case 'eng_overclock': {
+        // Overclock Turrets: every sentry this Engineer owns fires 50% faster for the duration.
+        let boosted = 0;
+        for (const u of this.units) {
+          if (u.ownerTowerUid === source.uid && u.stationary) {
+            u.overclockTimer = ability.duration || 8;
+            boosted += 1;
+          }
+        }
+        this.addFloatingText(source.x, source.y - 24, `OVERCLOCK x${boosted}`, '#F97316');
+        break;
+      }
       case 'hangar_set_patrol': {
         source.planePatrolArea = { x: tx, y: ty };
         this.spawnRing(tx, ty, 92, '#22D3EE');
@@ -3581,6 +3593,10 @@ export class GameSimulation {
       isEngineer: Boolean(cfg.isEngineer),
       isLoyalGuard: Boolean(cfg.isLoyalGuard),
       isHoldingLine: false,
+      stationary: Boolean(cfg.stationary),
+      sentryOffset: cfg.stationary
+        ? cfg.sentryOffset ?? { x: (Math.random() - 0.5) * 30, y: (Math.random() - 0.5) * 30 }
+        : undefined,
       unitRole: cfg.unitRole,
       patrolTargetX: owner.patrolTargetX,
       patrolTargetY: owner.patrolTargetY,
@@ -3680,6 +3696,31 @@ export class GameSimulation {
               return Math.hypot(e.x - u.x, e.y - u.y) <= u.range;
             })
           : undefined;
+
+      // === STATIONARY SENTRIES: locked to the owner tower, fire on their own cooldown, expire with the tower ===
+      if (u.stationary) {
+        const ownerT = this.towers.find((t) => t.uid === u.ownerTowerUid);
+        if (!ownerT) {
+          this.units.splice(i, 1);
+          continue;
+        }
+        const off = u.sentryOffset ?? { x: 0, y: 0 };
+        u.x = ownerT.x + off.x;
+        u.y = ownerT.y + off.y;
+        if (u.overclockTimer && u.overclockTimer > 0) u.overclockTimer -= dt;
+        if (targetInRange && u.fireRate > 0 && u.damage > 0) {
+          u.angle = Math.atan2(targetInRange.y - u.y, targetInRange.x - u.x);
+          u.fireCooldown = (u.fireCooldown ?? 0) - dt;
+          if (u.fireCooldown <= 0) {
+            const boost = u.overclockTimer && u.overclockTimer > 0 ? 1.5 : 1;
+            this.damageEnemy(targetInRange, u.damage, u.damageType, u.ignoreResistances, ownerT);
+            u.fireCooldown = 1 / (u.fireRate * boost);
+          }
+        } else {
+          u.fireCooldown = Math.max(0, (u.fireCooldown ?? 0) - dt);
+        }
+        continue;
+      }
 
       // === GDA DROPSHIP BEHAVIOR: Fly to Hover Target -> Hover & Fire Covering Guns -> Unload Squad -> Exit ===
       if (u.isDropship && u.hoverX !== undefined && u.hoverY !== undefined) {
