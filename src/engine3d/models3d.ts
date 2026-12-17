@@ -369,6 +369,88 @@ export function buildTowerMesh3D(
     return root;
   }
 
+  // Special Case: Mega Z.E.D. (Magnum Opus) — twin treads, quad miniguns, missile racks, plasma ram shield
+  if (def.id === 'mega_zed') {
+    const plasmaMat = new THREE.MeshBasicMaterial({
+      color: accentColor,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    const treadMat = getStdMat('#1C1917', { metalness: 0.6, roughness: 0.7 });
+    const wheelMat = getStdMat('#44403C', { metalness: 0.7, roughness: 0.5 });
+    const missileMat = getStdMat('#E5E7EB', { metalness: 0.5, roughness: 0.35 });
+
+    // Twin tread bands with road wheels
+    for (const side of [-1, 1]) {
+      addPart(root, boxGeo(5.4, 0.95, 0.9), treadMat, 0, 0.5, side * 1.85);
+      for (let w = 0; w < 5; w++) {
+        addPart(root, cylGeo(0.42, 0.42, 0.95, 10), wheelMat, -2.0 + w * 1.0, 0.5, side * 1.85, Math.PI / 2, 0, 0);
+      }
+      addPart(root, boxGeo(5.0, 0.22, 0.18), secMat, 0, 1.0, side * 2.3);
+    }
+
+    // Hull and rear engine block
+    addPart(root, boxGeo(4.8, 1.15, 3.3), priMat, 0, 1.55, 0);
+    addPart(root, boxGeo(1.4, 1.0, 3.0), darkMetal, -1.6, 2.2, 0);
+    addPart(root, cylGeo(0.24, 0.24, 0.9, 8), steelMat, -1.6, 2.9, 0.9);
+    addPart(root, cylGeo(0.24, 0.24, 0.9, 8), steelMat, -1.6, 2.9, -0.9);
+
+    // Turret ring + turret block
+    addPart(root, cylGeo(1.35, 1.5, 0.35, 12), darkMetal, 0.1, 2.25, 0);
+    addPart(root, boxGeo(2.1, 0.9, 2.2), secMat, 0.1, 2.75, 0);
+    addPart(root, boxGeo(0.9, 0.5, 1.1), accMat, -0.6, 3.3, 0);
+
+    // Quad miniguns (two stacked pairs) projecting forward
+    for (const y of [2.55, 2.95]) {
+      for (const z of [-0.55, 0.55]) {
+        addPart(root, cylGeo(0.13, 0.15, 2.4, 6), darkMetal, 2.2, y, z, 0, 0, Math.PI / 2);
+      }
+    }
+
+    // Missile racks on both rear flanks (3 tubes each)
+    for (const z of [-1.55, 1.55]) {
+      addPart(root, boxGeo(1.5, 0.75, 0.55), darkMetal, -0.9, 2.05, z);
+      for (let t = 0; t < 3; t++) {
+        addPart(root, cylGeo(0.14, 0.14, 1.4, 6), missileMat, -0.9 + (t - 1) * 0.42, 2.45, z, 0, 0, Math.PI / 2);
+      }
+    }
+
+    // Glowing plasma ram shield across the front
+    addPart(root, boxGeo(0.22, 2.6, 4.2), plasmaMat, 2.85, 1.7, 0, 0, 0, 0, false);
+    addPart(root, boxGeo(0.12, 0.18, 4.4), accMat, 2.95, 3.05, 0, 0, 0, 0, false);
+
+    // Higher tiers add armour plating and a second missile rack
+    if (topLevel >= 3 || bottomLevel >= 3) {
+      addPart(root, boxGeo(4.9, 0.25, 3.4), secMat, 0, 2.2, 0);
+    }
+    if (bottomLevel >= 4) {
+      addPart(root, boxGeo(1.0, 0.6, 0.5), missileMat, -0.9, 3.1, 0);
+    }
+
+    root.userData.muzzleLocal = new THREE.Vector3(3.4, 2.75, 0);
+    return root;
+  }
+
+  // Special Case: Engineer — rolling toolbox base with a crane arm and two deployable sentry pods
+  if (def.id === 'engineer') {
+    const toolMat = getStdMat('#DC2626', { metalness: 0.4, roughness: 0.5 });
+    addPart(root, cylGeo(1.2, 1.35, 0.4, 10), darkMetal, 0, 0.2, 0);
+    addPart(root, boxGeo(2.0, 1.2, 1.6), toolMat, 0, 1.0, 0);
+    addPart(root, boxGeo(2.1, 0.18, 1.7), secMat, 0, 1.68, 0);
+    // Crane arm with a wrench head
+    addPart(root, cylGeo(0.12, 0.12, 1.9, 6), steelMat, -0.2, 2.5, 0, 0, 0, Math.PI / 2);
+    addPart(root, boxGeo(0.45, 0.45, 0.45), brassMat, 0.75, 2.5, 0);
+    // Two sentry pods that deploy from the toolbox
+    for (const z of [-0.85, 0.85]) {
+      addPart(root, cylGeo(0.42, 0.5, 0.35, 8), darkMetal, 0, 1.9, z);
+      addPart(root, boxGeo(0.6, 0.4, 0.42), accMat, 0.05, 2.2, z);
+      addPart(root, cylGeo(0.09, 0.09, 0.7, 6), darkMetal, 0.5, 2.25, z, 0, 0, Math.PI / 2);
+    }
+    root.userData.muzzleLocal = new THREE.Vector3(0.9, 2.25, 0);
+    return root;
+  }
+
   switch (silhouette) {
     case 'soldier':
       buildR6Soldier(
