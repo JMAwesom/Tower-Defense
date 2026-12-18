@@ -1,4 +1,4 @@
-import { TerrainType, TowerDefinition } from '../data/towerSchema';
+import { TerrainType, TowerDefinition, getEffectivePlacementLimit } from '../data/towerSchema';
 import { ARENA_HEIGHT, ARENA_WIDTH } from '../data/maps';
 import { MapDefinition, PlacedTower, TerrainZone, Vec2 } from '../types/game';
 
@@ -155,6 +155,15 @@ export function checkTowerPlacement(
     if (terrain !== 'Naval' && isPointOnTrack(x, y, map, r * 0.55)) {
       return { valid: false, terrain, reason: 'Blocked by Enemy Track' };
     }
+  } else if (def.terrainType === 'LandRailNaval') {
+    // Valid on Land (off road), Railroad (even near track on Railroad), or Naval water zones (blocked on Cliff)
+    if (terrain === 'Cliff') {
+      return { valid: false, terrain, reason: 'Requires Land, Railroad, or Naval' };
+    }
+    const onRail = map.hasRailroad && isPointOnRailroad(x, y, map, 34);
+    if (terrain !== 'Naval' && !onRail && isPointOnTrack(x, y, map, r * 0.72)) {
+      return { valid: false, terrain, reason: 'Blocked by Enemy Track' };
+    }
   } else if (def.terrainType === 'Air') {
     // Air units (Helicopters, Drones, Aviator, Scout Balloon, Valkyrie) deploy above any zone
   }
@@ -170,8 +179,9 @@ export function checkTowerPlacement(
 
   // Placement limit check
   const count = placedTowers.filter((t) => t.defId === def.id).length;
-  if (count >= def.placementLimit) {
-    return { valid: false, terrain, reason: `Placement Limit (${def.placementLimit}) Reached` };
+  const effectiveLimit = getEffectivePlacementLimit(def, placedTowers);
+  if (count >= effectiveLimit) {
+    return { valid: false, terrain, reason: `Placement Limit (${effectiveLimit}) Reached` };
   }
 
   if (currentCash < def.placementCost) {

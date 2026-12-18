@@ -30,6 +30,7 @@ import { getTowerById } from '../data/towers';
 import {
   AbilityDefinition,
   computeTowerStats,
+  getEffectivePlacementLimit,
   isTocTopPathConversion,
   TargetMode,
   UpgradeTier,
@@ -60,6 +61,8 @@ interface MatchViewProps {
   eventId?: EventId | null;
   eventDifficulty?: EventDifficulty;
   loadout: string[];
+  playerLevel?: number;
+  moResearchBaseUnlocked?: boolean;
   isFirstEventWinEligible?: boolean;
   graphicsQuality: GraphicsQuality;
   touchConfirmPlacement: boolean;
@@ -77,6 +80,11 @@ interface MatchViewProps {
     eventDifficulty?: EventDifficulty;
     secretTracker?: MatchSecretTracker;
     placedTowerIds?: string[];
+    arksAliveCount?: number;
+    refugeesSaved?: number;
+    refugeesTotal?: number;
+    site113GeneratorLevel?: number;
+    cutTrainsRescued?: number;
   }) => void;
   onExit: () => void;
 }
@@ -110,6 +118,8 @@ export const MatchView: React.FC<MatchViewProps> = ({
   eventId,
   eventDifficulty = 'normal',
   loadout,
+  playerLevel = 99,
+  moResearchBaseUnlocked = false,
   isFirstEventWinEligible = false,
   graphicsQuality,
   touchConfirmPlacement,
@@ -120,9 +130,9 @@ export const MatchView: React.FC<MatchViewProps> = ({
 }) => {
   const activeEvent = eventId ? getEventById(eventId) : undefined;
   const map =
-    (activeEvent ? getEventMapById(activeEvent.mapId) : undefined) ??
     getEventMapById(mapId) ??
     FROSTPUNK_MAPS.find((m) => m.id === mapId) ??
+    (activeEvent ? getEventMapById(activeEvent.mapId) : undefined) ??
     getMapById(mapId);
   const modePool = map.realm === 'frostpunk' ? FROSTPUNK_MODES : GAME_MODES;
   const mode = modePool.find((m) => m.id === modeId) ?? modePool[0];
@@ -140,13 +150,14 @@ export const MatchView: React.FC<MatchViewProps> = ({
 
   const simRef = useRef<GameSimulation | null>(null);
   if (!simRef.current) {
-    simRef.current = new GameSimulation(map, modeId, eventId ?? undefined, eventDifficulty);
+    simRef.current = new GameSimulation(map, modeId, eventId ?? undefined, eventDifficulty, playerLevel);
   }
   const sim = simRef.current;
 
   const [placingTowerId, setPlacingTowerId] = useState<string | null>(null);
   const [selectedTowerUid, setSelectedTowerUid] = useState<string | null>(null);
   const [targetingAbility, setTargetingAbility] = useState<TargetedAbilityRequest | null>(null);
+  const [linkingArcTowerUid, setLinkingArcTowerUid] = useState<string | null>(null);
   const [hud, setHud] = useState<MatchHUDState>(() => sim.getHUDState());
   const [musicSnap, setMusicSnap] = useState<MusicManagerSnapshot>(() => musicManager.getSnapshot());
   const [showPauseModal, setShowPauseModal] = useState(false);
@@ -207,20 +218,29 @@ export const MatchView: React.FC<MatchViewProps> = ({
       const totalW = activeEvent ? activeEvent.totalWaves : mode.totalWaves;
       const waveFraction = totalW > 0 ? nextHud.wave / totalW : nextHud.wave / 10;
 
-      const goldEarned = isWin
-        ? eventGoldReward
-        : isEndless
-          ? nextHud.wave * eventGoldReward
-          : Math.round(eventGoldReward * waveFraction * 0.45);
+      const scaleMult =
+        isWin && activeEvent && typeof nextHud.eventRewardScalePct === 'number'
+          ? Math.max(0.25, nextHud.eventRewardScalePct / 100)
+          : 1;
+
+      const goldEarned = Math.round(
+        (isWin
+          ? eventGoldReward
+          : isEndless
+            ? nextHud.wave * eventGoldReward
+            : Math.round(eventGoldReward * waveFraction * 0.45)) * scaleMult
+      );
 
       const strictCrystalZero = !activeEvent && (mode.id === 'easy' || mode.id === 'intermediate');
       const crystalsEarned = strictCrystalZero
         ? 0
-        : isWin
-          ? eventCrystalReward
-          : isEndless
-            ? nextHud.wave * eventCrystalReward
-            : Math.round(eventCrystalReward * waveFraction * 0.35);
+        : Math.round(
+            (isWin
+              ? eventCrystalReward
+              : isEndless
+                ? nextHud.wave * eventCrystalReward
+                : Math.round(eventCrystalReward * waveFraction * 0.35)) * scaleMult
+          );
 
       let customTokensEarned = 0;
       if (isWin) {
@@ -243,31 +263,40 @@ export const MatchView: React.FC<MatchViewProps> = ({
       }
 
       const eventCoinsEarned = activeEvent
-        ? isWin
-          ? eventDifficulty === 'nightmare'
-            ? (activeEvent.nightmareRewards.eventCoins ?? 450)
-            : (activeEvent.normalRewards.eventCoins ?? 250)
-          : nextHud.wave * (eventDifficulty === 'nightmare' ? 12 : 8)
+        ? Math.round(
+            (isWin
+              ? eventDifficulty === 'nightmare'
+                ? (activeEvent.nightmareRewards.eventCoins ?? 450)
+                : (activeEvent.normalRewards.eventCoins ?? 250)
+              : nextHud.wave * (eventDifficulty === 'nightmare' ? 12 : 8)) * scaleMult
+          )
         : 0;
 
       let moCoresEarned = 0;
-      if (activeEvent) {
-        if (isWin) {
-          moCoresEarned =
-            eventDifficulty === 'nightmare'
-              ? (activeEvent.nightmareRewards.moCores ?? 5)
-              : (activeEvent.normalRewards.moCores ?? 3);
-        }
-      } else if (mode.id === 'nightmare') {
-        if (isWin) moCoresEarned = 5;
-      } else if (isEndless) {
-        const clearedWave = isWin ? nextHud.wave : nextHud.wave - 1;
-        if (clearedWave >= 25) {
-          moCoresEarned = Math.floor((clearedWave - 20) / 5) * 2;
+      if (moResearchBaseUnlocked) {
+        if (activeEvent) {
+          if (isWin) {
+            moCoresEarned = Math.max(
+              1,
+              Math.round(
+                (eventDifficulty === 'nightmare'
+                  ? (activeEvent.nightmareRewards.moCores ?? 5)
+                  : (activeEvent.normalRewards.moCores ?? 3)) * scaleMult
+              )
+            );
+          }
+        } else if (mode.id === 'nightmare') {
+          if (isWin) moCoresEarned = 5;
+        } else if (isEndless) {
+          const clearedWave = isWin ? nextHud.wave : nextHud.wave - 1;
+          if (clearedWave >= 25) {
+            moCoresEarned = Math.floor((clearedWave - 20) / 5) * 2;
+          }
         }
       }
 
-      const firstTimeMoBonus = activeEvent && isWin && isFirstEventWinEligible ? 3 : 0;
+      const firstTimeMoBonus =
+        moResearchBaseUnlocked && activeEvent && isWin && isFirstEventWinEligible ? 3 : 0;
 
       return {
         isWin,
@@ -285,6 +314,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
       eventDifficulty,
       eventGoldReward,
       isFirstEventWinEligible,
+      moResearchBaseUnlocked,
       mode.id,
       mode.totalWaves,
     ]
@@ -310,6 +340,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
           eventDifficulty,
           secretTracker: nextHud.secretTracker,
           placedTowerIds: Object.keys(nextHud.placedCounts).filter((id) => (nextHud.placedCounts[id] ?? 0) > 0),
+          arksAliveCount: nextHud.arksAliveCount,
+          refugeesSaved: nextHud.refugeesSaved,
+          refugeesTotal: nextHud.refugeesTotal,
+          site113GeneratorLevel: nextHud.site113GeneratorLevel,
+          cutTrainsRescued: nextHud.cutTrainsRescued,
         });
       }
     },
@@ -357,6 +392,12 @@ export const MatchView: React.FC<MatchViewProps> = ({
         setHud(sim.getHUDState());
         return;
       }
+      if (targetingAbility.ability.id === 'boneyard_orbit_reticle') {
+        if (targetingAbility.towerUid) sim.setBoneyardOrbit(targetingAbility.towerUid, simX, simY);
+        setTargetingAbility(null);
+        setHud(sim.getHUDState());
+        return;
+      }
       const ok = targetingAbility.towerUid
         ? sim.triggerAbility(targetingAbility.towerUid, targetingAbility.ability.id, simX, simY)
         : sim.triggerAbilityByType(
@@ -374,6 +415,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
   const handleCancelAction = useCallback(() => {
     setPlacingTowerId(null);
     setTargetingAbility(null);
+    setLinkingArcTowerUid(null);
     setSelectedTowerUid(null);
   }, []);
 
@@ -390,6 +432,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
         }
         setPlacingTowerId(null);
         setTargetingAbility(null);
+        setLinkingArcTowerUid(null);
         setSelectedTowerUid(null);
       } else if (e.key >= '1' && e.key <= '6') {
         const idx = Number(e.key) - 1;
@@ -438,10 +481,11 @@ export const MatchView: React.FC<MatchViewProps> = ({
   }, [loadout, sim, handleActivateAbility, showPauseModal]);
 
   const handleRestartMatch = () => {
-    simRef.current = new GameSimulation(map, modeId, eventId ?? undefined, eventDifficulty);
+    simRef.current = new GameSimulation(map, modeId, eventId ?? undefined, eventDifficulty, playerLevel);
     rewardClaimedRef.current = false;
     setPlacingTowerId(null);
     setTargetingAbility(null);
+    setLinkingArcTowerUid(null);
     setSelectedTowerUid(null);
     setHud(simRef.current.getHUDState());
   };
@@ -639,14 +683,26 @@ export const MatchView: React.FC<MatchViewProps> = ({
         placingTowerId={placingTowerId}
         selectedTowerUid={selectedTowerUid}
         targetingAbility={targetingAbility}
+        linkingArcTowerUid={linkingArcTowerUid}
         graphicsQuality={graphicsQuality}
         touchConfirmPlacement={touchConfirmPlacement}
         onRegisterCameraControls={(api) => {
           cameraControlsRef.current = api;
         }}
-        onSelectTower={setSelectedTowerUid}
+        onSelectTower={(uid) => {
+          setLinkingArcTowerUid(null);
+          setSelectedTowerUid(uid);
+        }}
         onPlaceTower={handlePlaceTower}
         onExecuteTargetedAbility={handleExecuteTargetedAbility}
+        onLinkArcTarget={(targetUid) => {
+          if (linkingArcTowerUid) {
+            sim.linkArcScientist(linkingArcTowerUid, targetUid);
+            setLinkingArcTowerUid(null);
+            setHud(sim.getHUDState());
+            setTick((v) => v + 1);
+          }
+        }}
         onCancelAction={handleCancelAction}
         onHudUpdate={handleHudUpdate}
         onMatchEndCheck={handleMatchEndCheck}
@@ -1010,6 +1066,109 @@ export const MatchView: React.FC<MatchViewProps> = ({
                     : 'SCIENTIST CONVOY LOST'}
               </span>
             )}
+
+            {/* Frostpunk Story Event HUD Counters */}
+            {activeEvent.id === 'event_fp_arks' && (
+              <span className="px-2.5 py-0.5 rounded border bg-emerald-950/80 border-emerald-400/60 text-emerald-200 font-mono font-bold">
+                SEEDLING ARKS ALIVE: {hud.arksAliveCount ?? 0} / {hud.arksTotal ?? 5}
+              </span>
+            )}
+
+            {activeEvent.id === 'event_fp_refugees' && (
+              <>
+                <span className="px-2.5 py-0.5 rounded border bg-sky-950/80 border-sky-400/60 text-sky-200 font-mono font-bold">
+                  REFUGEES SAVED: {hud.refugeesSaved ?? 0} / {hud.refugeesTotal ?? 20} (REQ {hud.refugeesRequired ?? 12})
+                </span>
+                <span className="px-2.5 py-0.5 rounded border bg-amber-950/80 border-amber-500/60 text-amber-200 font-mono font-bold">
+                  BARRICADE: {hud.barricadeWallHp ?? 0} / {hud.barricadeWallMaxHp ?? 0}
+                </span>
+                <button
+                  onClick={() => {
+                    sim.repairBarricadeWall();
+                    setHud(sim.getHUDState());
+                  }}
+                  disabled={
+                    hud.cash < (hud.barricadeWallRepairCost ?? 400) ||
+                    (hud.barricadeWallHp ?? 0) >= (hud.barricadeWallMaxHp ?? 1)
+                  }
+                  className="px-2.5 py-0.5 rounded border border-amber-400/70 bg-amber-500/20 hover:bg-amber-500 hover:text-slate-950 disabled:opacity-45 disabled:cursor-not-allowed text-amber-200 font-mono font-bold cursor-pointer"
+                >
+                  Repair Wall (${hud.barricadeWallRepairCost ?? 400})
+                </button>
+              </>
+            )}
+
+            {activeEvent.id === 'event_fp_last_autumn' && (
+              <>
+                <span className="px-2.5 py-0.5 rounded border bg-orange-950/80 border-orange-400/60 text-orange-200 font-mono font-bold">
+                  {hud.autumnSeasonLabel ?? 'AUTUMN'} ({hud.autumnTempC ?? 15}°C)
+                </span>
+                <span className="px-2.5 py-0.5 rounded border bg-sky-950/80 border-sky-400/60 text-sky-200 font-mono font-bold">
+                  SITE 113 GEN LV.{hud.site113GeneratorLevel ?? 1} / 5
+                </span>
+                {(hud.site113GeneratorLevel ?? 1) < 5 && (
+                  <button
+                    onClick={() => {
+                      sim.upgradeSite113Generator();
+                      setHud(sim.getHUDState());
+                    }}
+                    disabled={hud.cash < (hud.site113GeneratorUpgradeCost ?? 99999)}
+                    className="px-2.5 py-0.5 rounded border border-sky-400/70 bg-sky-500/20 hover:bg-sky-500 hover:text-slate-950 disabled:opacity-45 disabled:cursor-not-allowed text-sky-200 font-mono font-bold cursor-pointer"
+                  >
+                    Upgrade Gen (${(hud.site113GeneratorUpgradeCost ?? 0).toLocaleString()})
+                  </button>
+                )}
+              </>
+            )}
+
+            {activeEvent.id === 'event_fp_surge' && (
+              <span className="px-2.5 py-0.5 rounded border bg-cyan-950/80 border-cyan-400/60 text-cyan-200 font-mono font-bold">
+                CUT TRAINS RESCUED: {hud.cutTrainsRescued ?? 0} / {hud.cutTrainsTotal ?? 10}
+              </span>
+            )}
+
+            {hud.eventRewardScalePct !== undefined && hud.eventRewardScalePct < 100 && (
+              <span className="px-2 py-0.5 rounded border bg-amber-950/75 border-amber-500/50 text-amber-300 font-mono font-bold">
+                REWARD SCALE: {hud.eventRewardScalePct}%
+              </span>
+            )}
+
+            {/* Space Station Timed Event HUD */}
+            {hud.isSpaceStationEvent && (
+              <>
+                <span className="px-2.5 py-0.5 rounded border bg-sky-950/90 border-sky-400 text-sky-200 font-mono font-bold flex items-center gap-1 tabular-nums">
+                  <Clock className="w-3 h-3 text-sky-300" />
+                  SURVIVAL: {formatLockoutMMSS(hud.spaceStationTimeLeft ?? 0)}
+                </span>
+                <span className="px-2.5 py-0.5 rounded border bg-purple-950/85 border-purple-400/60 text-purple-200 font-mono font-bold">
+                  TIER {hud.spaceStationEscalationTier ?? 1}/6
+                </span>
+                {(hud.hostileEvolvedTowersAlive ?? 0) > 0 && (
+                  <span className="px-2.5 py-0.5 rounded border bg-rose-950/85 border-rose-400 text-rose-200 font-mono font-bold">
+                    HOSTILE TOWERS: {hud.hostileEvolvedTowersAlive}
+                  </span>
+                )}
+                {hud.mastermindArrived && (
+                  <span className="px-2.5 py-0.5 rounded border bg-rose-950 border-rose-400 text-rose-100 font-mono font-bold">
+                    DIRECTOR HELENA ON STATION
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Arc Scientist Bio-Link Target Prompt */}
+        {linkingArcTowerUid && (
+          <div className="pointer-events-auto px-4 py-1.5 rounded bg-emerald-950 border-2 border-emerald-400 text-xs font-bold text-emerald-100 flex items-center gap-3 shadow-xl">
+            <Crosshair className="w-4 h-4 text-emerald-300" />
+            <span>CLICK ANY ALLIED TOWER IN RANGE TO BIO-LINK — RIGHT-CLICK / ESC TO CANCEL</span>
+            <button
+              onClick={() => setLinkingArcTowerUid(null)}
+              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] cursor-pointer"
+            >
+              Cancel
+            </button>
           </div>
         )}
 
@@ -1414,6 +1573,202 @@ export const MatchView: React.FC<MatchViewProps> = ({
               </button>
             )}
 
+            {/* Arc Scientist Bio-Link Inspector Controls */}
+            {selectedTower.defId === 'arc_scientist' && (() => {
+              const linkedPartner = selectedTower.linkedTargetUid
+                ? sim.towers.find((t) => t.uid === selectedTower.linkedTargetUid)
+                : null;
+              const linkedDef = linkedPartner ? getTowerById(linkedPartner.defId) : null;
+              const isLinkingThis = linkingArcTowerUid === selectedTower.uid;
+              return (
+                <div className="p-2.5 rounded bg-[#0A1019] border border-emerald-500/40 space-y-2 text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono font-bold text-emerald-300">
+                      BIO-LINK PARTNER
+                    </span>
+                    <span className="font-mono text-amber-300">
+                      Kill Stacks: {selectedTower.killLinkKills ?? 0}
+                    </span>
+                  </div>
+                  <div className="text-slate-300">
+                    {linkedDef ? `Linked -> ${linkedDef.name}` : 'No allied tower linked yet'}
+                  </div>
+                  <button
+                    onClick={() => {
+                      setPlacingTowerId(null);
+                      setTargetingAbility(null);
+                      setLinkingArcTowerUid((prev) =>
+                        prev === selectedTower.uid ? null : selectedTower.uid
+                      );
+                    }}
+                    className={`w-full py-1.5 px-2.5 rounded font-bold border cursor-pointer transition-colors ${
+                      isLinkingThis
+                        ? 'bg-emerald-500 text-slate-950 border-emerald-300'
+                        : 'bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-500/60 text-emerald-200'
+                    }`}
+                  >
+                    {isLinkingThis ? '[ CLICK TARGET TOWER ON MAP ]' : '[ LINK TOWER ]'}
+                  </button>
+                </div>
+              );
+            })()}
+
+            {/* Boneyard AC-130 Gunship Wing Inspector Controls */}
+            {selectedTower.defId === 'boneyard' && selectedTower.boneyardState && (() => {
+              const bs = selectedTower.boneyardState;
+              const weapons = [
+                {
+                  id: 'minigun' as const,
+                  label: 'Minigun 7.62',
+                  ammo: bs.minigunAmmo,
+                  max: bs.minigunMaxAmmo,
+                  cd: bs.minigunReloadTimer,
+                },
+                {
+                  id: 'cannon20' as const,
+                  label: '20mm Cannon',
+                  ammo: bs.cannon20Ammo,
+                  max: bs.cannon20MaxAmmo,
+                  cd: bs.cannon20ReloadTimer,
+                },
+                {
+                  id: 'howitzer130' as const,
+                  label: '130mm Howitzer',
+                  ammo: bs.howitzer130Ammo,
+                  max: bs.howitzer130MaxAmmo,
+                  cd: bs.howitzer130ReloadTimer,
+                },
+              ];
+              const activeW = weapons.find((w) => w.id === bs.selectedWeapon) ?? weapons[0];
+              return (
+                <div className="p-2.5 rounded bg-[#0A1019] border border-amber-500/40 space-y-2 text-[11px]">
+                  <div className="flex items-center justify-between font-mono">
+                    <span className="font-bold text-amber-300">AC-130 GUNSHIP FIRE CONTROL</span>
+                    <span className={bs.airframeStress > 75 ? 'text-rose-400 font-bold' : 'text-sky-300'}>
+                      Stress {Math.round(bs.airframeStress)}%
+                    </span>
+                  </div>
+                  {bs.planesDestroyedTimer > 0 && (
+                    <div className="px-2 py-1 rounded bg-rose-950/80 border border-rose-500/60 text-rose-200 font-mono font-bold text-center">
+                      FLEET DOWNED — RELAUNCH IN {Math.ceil(bs.planesDestroyedTimer)}s
+                    </div>
+                  )}
+                  <div className="grid grid-cols-3 gap-1">
+                    {weapons.map((w) => (
+                      <button
+                        key={w.id}
+                        onClick={() => {
+                          sim.setBoneyardWeapon(selectedTower.uid, w.id);
+                          setHud(sim.getHUDState());
+                          setTick((v) => v + 1);
+                        }}
+                        className={`px-1.5 py-1 rounded text-[10px] font-bold border cursor-pointer truncate ${
+                          bs.selectedWeapon === w.id
+                            ? 'bg-amber-500 text-slate-950 border-amber-400'
+                            : 'bg-[#141E2D] border-slate-700 text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        {w.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] font-mono text-slate-300">
+                    <span>
+                      {activeW.cd > 0
+                        ? `RELOADING: ${activeW.cd.toFixed(1)}s`
+                        : `AMMO: ${activeW.ammo} / ${activeW.max}`}
+                    </span>
+                  </div>
+                  <div className="h-1.5 bg-slate-900 rounded overflow-hidden">
+                    <div
+                      className={`h-full ${activeW.cd > 0 ? 'bg-rose-400' : 'bg-amber-400'}`}
+                      style={{ width: `${Math.max(0, Math.min(100, (activeW.ammo / Math.max(1, activeW.max)) * 100))}%` }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      onClick={() => {
+                        sim.toggleBoneyardHoldFire(selectedTower.uid);
+                        setHud(sim.getHUDState());
+                        setTick((v) => v + 1);
+                      }}
+                      className={`py-1 px-2 rounded text-[10px] font-bold border cursor-pointer ${
+                        selectedTower.holdFire
+                          ? 'bg-rose-500/25 border-rose-400 text-rose-200'
+                          : 'bg-[#141E2D] border-slate-700 text-slate-200 hover:bg-slate-800'
+                      }`}
+                    >
+                      {selectedTower.holdFire ? 'HOLD FIRE (ON)' : '[ HOLD FIRE ]'}
+                    </button>
+                    <button
+                      onClick={() => {
+                        setPlacingTowerId(null);
+                        setLinkingArcTowerUid(null);
+                        setTargetingAbility({
+                          towerUid: selectedTower.uid,
+                          towerDefId: 'boneyard',
+                          ability: {
+                            id: 'boneyard_orbit_reticle',
+                            name: 'AC-130 Orbit',
+                            description: 'Click map to center AC-130 orbit circle.',
+                            cooldown: 0,
+                            duration: 0,
+                            effectType: 'boneyard_set_orbit',
+                            power: 0,
+                            requiresTarget: true,
+                          },
+                        });
+                      }}
+                      className="py-1 px-2 rounded text-[10px] font-bold border bg-sky-500/20 hover:bg-sky-500/35 border-sky-400/60 text-sky-200 cursor-pointer"
+                    >
+                      [ SET ORBIT ]
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* The Tiqqun DLS Economy & Sector Limit Readout */}
+            {selectedTower.defId === 'tiqqun' && (
+              <div className="p-2.5 rounded bg-[#0A1019] border border-cyan-500/40 space-y-1 text-[11px] font-mono">
+                <div className="font-bold text-cyan-300">TIQQUN ARC-STATION TELEMETRY</div>
+                <div className="flex justify-between text-slate-300">
+                  <span>DLS Map Kill Bonus:</span>
+                  <span className="text-emerald-300">+{Math.round((selectedStats.dlsKillBonusPct ?? 0) * 100)}%</span>
+                </div>
+                <div className="flex justify-between text-slate-300">
+                  <span>Boss Hit Bounty:</span>
+                  <span className="text-amber-300">+${selectedStats.dlsBossHitBounty ?? 0}</span>
+                </div>
+                <div className="flex justify-between text-slate-300">
+                  <span>Global Cap Boosts:</span>
+                  <span className="text-sky-300">
+                    +{selectedStats.tiqqunLimitBoosts?.standard ?? 0} Std · +{selectedStats.tiqqunLimitBoosts?.elite ?? 0} Elite · +{selectedStats.tiqqunLimitBoosts?.mo ?? 0} MO
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Omega Hangar Space-Station Ascent Mode Toggle */}
+            {selectedTower.defId === 'omega_hangar' && (
+              <button
+                onClick={() => {
+                  sim.toggleOmegaOrbitalMode(selectedTower.uid);
+                  setHud(sim.getHUDState());
+                  setTick((v) => v + 1);
+                }}
+                className="w-full px-2.5 py-1.5 rounded bg-purple-500/20 hover:bg-purple-500/35 border border-purple-400/60 text-purple-200 text-xs font-semibold flex items-center justify-between cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  [ ORBITAL ASCENT ]
+                </span>
+                <span className="font-mono text-amber-300">
+                  {selectedTower.isOrbitalStationMode ? 'SPACE STATION' : 'SURFACE DOCK'}
+                </span>
+              </button>
+            )}
+
             {/* Multi-Slot Spawner Live Interval Telemetry */}
             {selectedSlotStates.length > 0 && (
               <div className="p-2 rounded bg-[#0A1019] border border-slate-800 text-[11px] space-y-1.5 tabular-nums">
@@ -1723,7 +2078,8 @@ export const MatchView: React.FC<MatchViewProps> = ({
             const def = getTowerById(tid);
             if (!def) return null;
             const placed = hud.placedCounts[def.id] ?? 0;
-            const atLimit = placed >= def.placementLimit;
+            const effLimit = getEffectivePlacementLimit(def, sim.towers);
+            const atLimit = placed >= effLimit;
             const affordable = hud.cash >= def.placementCost;
             const active = placingTowerId === def.id;
 
@@ -1734,6 +2090,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 onClick={() => {
                   if (atLimit || missingRailroad) return;
                   setTargetingAbility(null);
+                  setLinkingArcTowerUid(null);
                   setPlacingTowerId((prev) => (prev === def.id ? null : def.id));
                   setSelectedTowerUid(null);
                 }}
@@ -1767,7 +2124,7 @@ export const MatchView: React.FC<MatchViewProps> = ({
                         </span>
                         <span className="text-slate-600">·</span>
                         <span className="text-slate-400">
-                          {placed}/{def.placementLimit}
+                          {placed}/{effLimit}
                         </span>
                       </>
                     )}
@@ -1871,7 +2228,96 @@ export const MatchView: React.FC<MatchViewProps> = ({
               </p>
             </div>
 
+            {!activeEvent && mode.id === 'gauntlet' && hud.phase === 'VICTORY' && (
+              <div className="p-3 rounded-lg bg-amber-950/55 border border-amber-400/70 space-y-1 text-xs">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300 flex items-center gap-1">
+                  <Award className="w-3.5 h-3.5" />
+                  Chief Researcher Rescued!
+                </div>
+                <div className="font-bold text-slate-100">Magnum Opus Clearance Secured</div>
+                <div className="text-[11px] text-amber-200">
+                  Combine with Moon Base Lv.2 (Space Station Event) in the Research Lab to unlock Magnum Opus blueprint fabrication!
+                </div>
+              </div>
+            )}
+
             {activeEvent && hud.phase === 'VICTORY' && (() => {
+              if (activeEvent.id === 'event_fp_arks') {
+                const arks = hud.arksAliveCount ?? 0;
+                const arcDef = arks >= 3 ? getTowerById('arc_scientist') : null;
+                const medDef = arks >= 5 ? getTowerById('medical_automaton') : null;
+                return (
+                  <div className="p-3 rounded-lg bg-sky-950/55 border border-sky-400/70 space-y-2">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-sky-300">
+                      Arks Survived: {arks} / {hud.arksTotal ?? 5}
+                    </div>
+                    {arcDef ? (
+                      <div className="flex items-center gap-2 text-xs text-emerald-200">
+                        <TowerIcon tower={arcDef} size={28} />
+                        <span><strong>{arcDef.name}</strong> unlocked (3+ Arks)!</span>
+                      </div>
+                    ) : (
+                      <div className="text-xs text-slate-300">Keep 3+ Arks alive to unlock Arc Scientist.</div>
+                    )}
+                    {medDef ? (
+                      <div className="flex items-center gap-2 text-xs text-emerald-200">
+                        <TowerIcon tower={medDef} size={28} />
+                        <span><strong>{medDef.name}</strong> unlocked (5/5 Perfect Arks)!</span>
+                      </div>
+                    ) : (
+                      <div className="text-xs text-slate-400">Keep all 5/5 Arks alive to unlock Medical Automaton.</div>
+                    )}
+                  </div>
+                );
+              }
+              if (activeEvent.id === 'event_fp_last_autumn') {
+                const genLv = hud.site113GeneratorLevel ?? 1;
+                const wardenDef = genLv >= 3 ? getTowerById('warden') : null;
+                const snowDef = genLv >= 5 ? getTowerById('snowpiercer') : null;
+                return (
+                  <div className="p-3 rounded-lg bg-orange-950/55 border border-orange-400/70 space-y-2">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-orange-300">
+                      Site 113 Generator Built to Level {genLv} / 5
+                    </div>
+                    {wardenDef ? (
+                      <div className="flex items-center gap-2 text-xs text-emerald-200">
+                        <TowerIcon tower={wardenDef} size={28} />
+                        <span><strong>{wardenDef.name}</strong> unlocked (Generator Lv.3+)!</span>
+                      </div>
+                    ) : (
+                      <div className="text-xs text-slate-300">Upgrade Site 113 Generator to Lv.3+ to unlock Warden.</div>
+                    )}
+                    {snowDef ? (
+                      <div className="flex items-center gap-2 text-xs text-emerald-200">
+                        <TowerIcon tower={snowDef} size={28} />
+                        <span><strong>{snowDef.name}</strong> unlocked (Generator Lv.5 Complete)!</span>
+                      </div>
+                    ) : (
+                      <div className="text-xs text-slate-400">Complete Generator Lv.5 to unlock Snowpiercer.</div>
+                    )}
+                  </div>
+                );
+              }
+              if (activeEvent.id === 'event_fp_refugees' || activeEvent.id === 'event_fp_surge') {
+                const isRef = activeEvent.id === 'event_fp_refugees';
+                const allOk = isRef
+                  ? (hud.refugeesSaved ?? 0) >= (hud.refugeesTotal ?? 20)
+                  : (hud.cutTrainsRescued ?? 0) >= (hud.cutTrainsTotal ?? 10);
+                return (
+                  <div className="p-3 rounded-lg bg-sky-950/55 border border-sky-400/70 space-y-1 text-xs">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-sky-300">
+                      {isRef
+                        ? `Refugees Rescued: ${hud.refugeesSaved ?? 0} / ${hud.refugeesTotal ?? 20}`
+                        : `Cut Trains Rescued: ${hud.cutTrainsRescued ?? 0} / ${hud.cutTrainsTotal ?? 10}`}
+                    </div>
+                    <div className={allOk ? 'text-emerald-200 font-semibold' : 'text-slate-300'}>
+                      {allOk
+                        ? 'Perfect Rescue Milestone Completed toward The Titan (Magnum Opus)!'
+                        : 'Save 100% Refugees + 10/10 Cut Trains across both chapters to unlock The Titan.'}
+                    </div>
+                  </div>
+                );
+              }
               const rewardDef = getTowerById(activeEvent.rewardTowerId);
               if (!rewardDef) return null;
               return (
@@ -1880,13 +2326,17 @@ export const MatchView: React.FC<MatchViewProps> = ({
                   <div className="min-w-0">
                     <div className="text-[10px] font-mono uppercase tracking-wider text-purple-300 flex items-center gap-1">
                       <Award className="w-3.5 h-3.5" />
-                      Event Reward Tower Unlocked
+                      {activeEvent.id === 'event_space_station'
+                        ? '3D Moon Base & Omega Hangar Unlocked!'
+                        : 'Event Reward Tower Unlocked'}
                     </div>
                     <div className="text-sm font-bold text-slate-100">{rewardDef.name}</div>
                     <div className="text-[11px] text-slate-300">
-                      {rewardDef.usableInFrostpunk
-                        ? 'Added to BOTH Standard TDX & Frostpunk Armories!'
-                        : 'Added to your Standard TDX Armory!'}
+                      {activeEvent.id === 'event_space_station'
+                        ? 'Check Research Lab to upgrade your 3D Moon Base to Lv.2 MO Bay!'
+                        : rewardDef.usableInFrostpunk
+                          ? 'Added to BOTH Standard TDX & Frostpunk Armories!'
+                          : 'Added to your Standard TDX Armory!'}
                     </div>
                   </div>
                 </div>

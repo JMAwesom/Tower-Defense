@@ -33,7 +33,12 @@ export type EventId =
   | 'event_santas_plea'
   | 'event_summer_break'
   | 'event_tower_battles'
-  | 'event_evolutions';
+  | 'event_evolutions'
+  | 'event_fp_arks'
+  | 'event_fp_refugees'
+  | 'event_fp_last_autumn'
+  | 'event_fp_surge'
+  | 'event_space_station';
 
 export type EventDifficulty = 'normal' | 'nightmare';
 
@@ -46,6 +51,7 @@ export interface EventDefinition {
   themeLabel: string;
   realm: GameRealm;
   mapId: string;
+  alternateMapIds?: string[];
   totalWaves: number;
   bossName: string;
   rewardTowerId: string;
@@ -56,6 +62,8 @@ export interface EventDefinition {
   mechanicBullets: string[];
   accentColor: string;
   badgeColor: string;
+  isTimedSurvival?: boolean;
+  durationSeconds?: number;
   normalRewards: { gold: number; crystals: number; eventCoins?: number; moCores?: number; rp?: number };
   nightmareRewards: { gold: number; crystals: number; eventCoins?: number; moCores?: number; rp?: number };
 }
@@ -112,6 +120,15 @@ export interface EnemyArchetype {
   spawnsOnDeathCount?: number;
   navalDamageMult?: number;
   isWaterborne?: boolean;
+  unitAttackType?: 'none' | 'ranged' | 'melee';
+  unitAttackDamage?: number;
+  unitAttackRange?: number;
+  unitAttackCooldown?: number;
+  isAntiAir?: boolean;
+  antiAirDamage?: number;
+  antiAirRange?: number;
+  antiAirCooldown?: number;
+  isHostileTower?: boolean;
   description: string;
 }
 
@@ -135,6 +152,7 @@ export type GameModeId =
   | 'intermediate'
   | 'elite'
   | 'expert'
+  | 'gauntlet'
   | 'nightmare'
   | 'endless'
   | 'frost_standard'
@@ -244,6 +262,27 @@ export interface PlacedTower {
   goldOverclockTimer?: number; // Golden Juggernaut Golden Overclock: +40% fire rate, -50% damage taken
   shotCounter?: number;
   hpHistory?: number[]; // 1Hz or 0.5s samples for Chrono Temporal Rewind
+  linkedTargetUid?: string | null; // Arc Scientist bio-tether target tower UID
+  killLinkKills?: number; // Arc Scientist cumulative kill stacks for linked buff
+  lastBeamTargets?: { x: number; y: number }[]; // Active repair beam target coordinates for 3D rendering
+  isOrbitalStationMode?: boolean; // Omega Hangar Land <-> Air Space Station toggle
+  holdFire?: boolean; // Boneyard AC-130 Hold-Fire toggle
+  boneyardState?: {
+    selectedWeapon: 'minigun' | 'cannon20' | 'howitzer130';
+    minigunAmmo: number;
+    minigunMaxAmmo: number;
+    minigunReloadTimer: number;
+    cannon20Ammo: number;
+    cannon20MaxAmmo: number;
+    cannon20ReloadTimer: number;
+    howitzer130Ammo: number;
+    howitzer130MaxAmmo: number;
+    howitzer130ReloadTimer: number;
+    orbitCenter?: Vec2 | null;
+    airframeStress: number;
+    scrambleCooldown: number;
+    planesDestroyedTimer: number;
+  };
 }
 
 export interface ActiveEnemy {
@@ -305,6 +344,21 @@ export interface ActiveEnemy {
   isShadowEcho?: boolean;
   navalDamageMult?: number;
   isWaterborne?: boolean;
+  unitAttackType?: 'none' | 'ranged' | 'melee';
+  unitAttackDamage?: number;
+  unitAttackRange?: number;
+  unitAttackCooldown?: number;
+  unitAttackTimer?: number;
+  lastUnitAttackTime?: number;
+  lastUnitTargetX?: number;
+  lastUnitTargetY?: number;
+  isAntiAir?: boolean;
+  antiAirDamage?: number;
+  antiAirRange?: number;
+  antiAirCooldown?: number;
+  antiAirTimer?: number;
+  antiAirTargetUid?: string;
+  isHostileTower?: boolean;
 }
 
 export interface AlliedUnit {
@@ -377,6 +431,13 @@ export interface AlliedUnit {
   burnDps?: number;
   immuneToFreeze?: boolean;
   immuneToStun?: boolean;
+  shield?: number;
+  maxShield?: number;
+  shieldSlowOnBreak?: number;
+  isRefugeeGroup?: boolean;
+  isWardenBuffed?: boolean;
+  aaEvasionPct?: number;
+  isAirBuffedOmega?: boolean;
   lastShotTime?: number;
   pathIndex: number;
   waypointIndex: number; // walks backwards toward 0
@@ -474,7 +535,10 @@ export interface VisualEffect {
     | 'prism_beam'
     | 'rail_lance'
     | 'broadside'
-    | 'frost_bell';
+    | 'frost_bell'
+    | 'serum_beam'
+    | 'bio_tether'
+    | 'frost_shield_burst';
   x: number;
   y: number;
   x2?: number;
@@ -575,6 +639,12 @@ export interface PlayerProgress {
   loadout: string[]; // 6 tower IDs (Standard GDA)
   frostpunkLoadout: string[]; // 6 tower IDs (Frostpunk)
   completedEvents?: Record<string, { normal?: boolean; nightmare?: boolean }>;
+  eventMilestones?: {
+    arksBestSaved?: number;
+    refugeesAllSaved?: boolean;
+    lastAutumnMaxGenLevel?: number;
+    surgeMaxCutTrains?: number;
+  };
   frostpunkCleared?: boolean;
   frostpunkChapter1Won?: boolean;
   secretUnlockedIds?: string[];
@@ -585,6 +655,16 @@ export interface PlayerProgress {
   touchConfirmPlacement?: boolean;
   level?: number; // player level, earned from waves and victories
   xp?: number; // XP into the current level
+  matchesWonTowardRP?: number; // 0..5 wins counter for passive RP batch
+  passiveLabUpgradeLevel?: number; // 1..5 passive RP array tier
+  chiefResearcherRescued?: boolean; // Earned by clearing Gauntlet mode
+  moonBaseUnlocked?: boolean; // Earned by clearing Orbit of Perfection (Space Station Event)
+  moonBaseLevel?: number; // 0..2 (2 = Magnum Opus Research Bay)
+  dataCoreLevel?: number; // 0..3 (-10%/-20%/-30% RP cost & multi-queue research)
+  moResearchBaseUnlocked?: boolean; // True once Moon Base reaches Lv.2 MO Research Bay
+  gauntletCleared?: boolean;
+  syncVersion?: number;
+  updatedAt?: number;
 }
 
 export interface WarmthZoneSnapshot {
@@ -609,6 +689,27 @@ export interface SupplyCrate {
   value: number; // cash paid on collection
   life: number; // seconds left before it expires
   ownerTowerUid: string;
+}
+
+export interface SeedlingArkState {
+  uid: string;
+  index: number; // 1..5
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  warmth: number; // 0..100
+  isWarmed: boolean;
+  alive: boolean;
+}
+
+export interface CutTrainSidingState {
+  uid: string;
+  index: number; // 1..10
+  x: number;
+  y: number;
+  rescued: boolean;
+  progress: number; // 0..1 rescue timer while siding is clear
 }
 
 export interface MatchHUDState {
@@ -655,6 +756,33 @@ export interface MatchHUDState {
   scientistEscortHp?: number;
   scientistEscortMaxHp?: number;
   scientistRescued?: boolean;
+  // Frostpunk Story Events state
+  seedlingArks?: SeedlingArkState[];
+  arksAliveCount?: number;
+  arksTotal?: number;
+  barricadeWallHp?: number;
+  barricadeWallMaxHp?: number;
+  barricadeWallPos?: Vec2;
+  barricadeWallRepairCost?: number;
+  refugeesSaved?: number;
+  refugeesRequired?: number;
+  refugeesTotal?: number;
+  refugeesSpawned?: number;
+  site113GeneratorLevel?: number;
+  site113GeneratorUpgradeCost?: number;
+  autumnSeasonLabel?: string;
+  autumnTempC?: number;
+  cutTrains?: CutTrainSidingState[];
+  cutTrainsRescued?: number;
+  cutTrainsTotal?: number;
+  eventRewardScalePct?: number;
+  // Space Station timed event & Boneyard/Tiqqun telemetry
+  isSpaceStationEvent?: boolean;
+  spaceStationTimeLeft?: number;
+  spaceStationEscalationTier?: number;
+  hostileEvolvedTowersAlive?: number;
+  mastermindArrived?: boolean;
+  tiqqunSectorBonus?: number;
   bossBar: { name: string; hp: number; maxHp: number; shield?: number; maxShield?: number; channelText?: string } | null;
   bannerMessage: string | null;
   placedCounts: Record<string, number>;

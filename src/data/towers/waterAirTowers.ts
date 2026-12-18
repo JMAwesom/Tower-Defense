@@ -35,10 +35,10 @@ export const WATER_AIR_TOWERS: TowerDefinition[] = [
     role: 'Spawner',
     description:
       'Flying airbase. Top Path launches Wingmen fighters; Bottom Path launches Bomber Squadrons. Passive air units can be relocated at any time.',
-    unlockCost: 8,
+    unlockCost: 16,
     unlockCurrency: 'Tokens',
     unlockHint: HINT,
-    placementCost: 5200,
+    placementCost: 8200,
     placementLimit: 2,
     terrainType: 'Land',
     baseStats: {
@@ -195,10 +195,10 @@ export const WATER_AIR_TOWERS: TowerDefinition[] = [
     role: 'Support',
     description:
       'Airship mooring. Top Path sends a Sensor Airship that reveals stealth for nearby towers; Bottom Path raises Barrage Balloons that slow, damage, and ground air units.',
-    unlockCost: 5,
+    unlockCost: 12,
     unlockCurrency: 'Tokens',
     unlockHint: HINT,
-    placementCost: 3000,
+    placementCost: 3800,
     placementLimit: 2,
     terrainType: 'Land',
     baseStats: {
@@ -305,10 +305,10 @@ export const WATER_AIR_TOWERS: TowerDefinition[] = [
     role: 'Support',
     description:
       'Airborne command plane. Top Path locks radar to speed up towers in range; Bottom Path jams enemy air & ground spotter targeting.',
-    unlockCost: 4,
+    unlockCost: 10,
     unlockCurrency: 'Tokens',
     unlockHint: HINT,
-    placementCost: 2600,
+    placementCost: 3200,
     placementLimit: 2,
     terrainType: 'Land',
     baseStats: {
@@ -392,10 +392,10 @@ export const WATER_AIR_TOWERS: TowerDefinition[] = [
     role: 'DPS',
     description:
       'Stealth jet. Top Path fires hunter missiles prioritizing the strongest air enemy; Bottom Path launches interceptor drone swarms.',
-    unlockCost: 6,
+    unlockCost: 13,
     unlockCurrency: 'Tokens',
     unlockHint: HINT,
-    placementCost: 3600,
+    placementCost: 4600,
     placementLimit: 3,
     terrainType: 'Land',
     baseStats: {
@@ -468,10 +468,10 @@ export const WATER_AIR_TOWERS: TowerDefinition[] = [
     role: 'Spawner',
     description:
       'Naval airbase. Top Path launches Carrier Air Wing jets (passive jets can be relocated); Bottom Path lands Marine landing craft on the shore.',
-    unlockCost: 10,
+    unlockCost: 20,
     unlockCurrency: 'Tokens',
     unlockHint: HINT,
-    placementCost: 8500,
+    placementCost: 11500,
     placementLimit: 1,
     terrainType: 'Naval',
     baseStats: {
@@ -664,10 +664,10 @@ export const WATER_AIR_TOWERS: TowerDefinition[] = [
     role: 'Spawner',
     description:
       'Concrete submarine pen. Submarines patrol dedicated water lanes submerged (only hit by Depth Charges or Stealth Detection). Bottom Path launches Surface Pack gunboats.',
-    unlockCost: 9,
+    unlockCost: 18,
     unlockCurrency: 'Tokens',
     unlockHint: HINT,
-    placementCost: 6000,
+    placementCost: 7500,
     placementLimit: 2,
     terrainType: 'Naval',
     baseStats: {
@@ -823,10 +823,10 @@ export const WATER_AIR_TOWERS: TowerDefinition[] = [
     role: 'DPS',
     description:
       'Shore-side naval battery. Top Path upgrades to a long-range Shore Rail Gun marking targets (+20% damage taken); Bottom Path converts to a fast Anti-Air Flak Mount.',
-    unlockCost: 4,
+    unlockCost: 11,
     unlockCurrency: 'Tokens',
     unlockHint: HINT,
-    placementCost: 3800,
+    placementCost: 4200,
     placementLimit: 3,
     terrainType: 'Naval',
     baseStats: {
@@ -882,10 +882,10 @@ export const WATER_AIR_TOWERS: TowerDefinition[] = [
     role: 'Support',
     description:
       'Naval support. Top Path lays Moored Mines (35% slow, +15% mark, 80px chain detonation); Bottom Path lays Oil Slicks ignited by Oil Ignition.',
-    unlockCost: 3,
+    unlockCost: 9,
     unlockCurrency: 'Tokens',
     unlockHint: HINT,
-    placementCost: 2200,
+    placementCost: 2600,
     placementLimit: 3,
     terrainType: 'Naval',
     baseStats: {

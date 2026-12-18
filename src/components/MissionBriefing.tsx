@@ -85,7 +85,14 @@ export function MissionBriefing({
             : 'Cliff';
       return `${kind} · ${z.label}`;
     });
-  const bossWaves = totalWaves > 0 ? 'Wave 25 sub-boss & Wave 30 final boss' : 'Bosses from Wave 25';
+  const bossWaves =
+    title === 'Gauntlet'
+      ? 'Wave 20 & Wave 25 Boss Rush + Dual Final Boss on Wave 30 · Rescues Chief Researcher'
+      : totalWaves === 1
+        ? '12:00 Timed Survival · Escalates every 2:00 until Director Helena descends'
+        : totalWaves > 0
+          ? 'Wave 25 sub-boss & Wave 30 final boss'
+          : 'Bosses from Wave 25';
 
   return (
     <div

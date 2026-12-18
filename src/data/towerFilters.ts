@@ -68,7 +68,12 @@ export function isFrostThemedTower(t: TowerDefinition): boolean {
     t.isFrostThemed ||
       t.category === 'Frostpunk' ||
       t.baseStats.damageType === 'Ice' ||
-      t.id === 'thermal_mortar'
+      t.id === 'thermal_mortar' ||
+      t.id === 'the_titan' ||
+      t.id === 'warden' ||
+      t.id === 'snowpiercer' ||
+      t.id === 'arc_scientist' ||
+      t.id === 'medical_automaton'
   );
 }
 
@@ -99,10 +104,12 @@ export function isTowerBattlesTower(t: TowerDefinition): boolean {
 
 export function matchesTerrainFilter(t: TowerDefinition, terrain: TerrainFilterValue): boolean {
   if (terrain === 'All') return true;
-  if (terrain === 'Railroad') return t.terrainType === 'Railroad';
-  if (terrain === 'Naval') return t.terrainType === 'Naval' || t.terrainType === 'LandCliffNavalAir';
+  if (terrain === 'Railroad') return t.terrainType === 'Railroad' || t.terrainType === 'LandRailNaval';
+  if (terrain === 'Naval') {
+    return t.terrainType === 'Naval' || t.terrainType === 'LandRailNaval' || t.terrainType === 'LandCliffNavalAir';
+  }
   if (terrain === 'Air') {
-    return t.terrainType === 'Air' || t.terrainType === 'AirCliff' || t.terrainType === 'LandCliffNavalAir';
+    return t.terrainType === 'Air' || t.terrainType === 'AirCliff' || t.terrainType === 'LandCliffNavalAir' || t.id === 'omega_hangar';
   }
   if (terrain === 'Cliff') {
     return (
@@ -116,6 +123,7 @@ export function matchesTerrainFilter(t: TowerDefinition, terrain: TerrainFilterV
   return (
     t.terrainType === 'Land' ||
     t.terrainType === 'LandCliff' ||
+    t.terrainType === 'LandRailNaval' ||
     t.terrainType === 'LandCliffNavalAir'
   );
 }
@@ -208,6 +216,7 @@ export function getTowerCompactTags(t: TowerDefinition): string[] {
   if (isWarhammerTower(t)) tags.push('40k');
   if (isTowerBattlesTower(t)) tags.push('TB');
   if (t.terrainType === 'Railroad') tags.push('Railroad');
+  else if (t.terrainType === 'LandRailNaval') tags.push('Land/Rail/Naval');
   else if (t.terrainType === 'Naval') tags.push('Naval');
   else if (t.terrainType === 'Air' || t.terrainType === 'AirCliff') tags.push('Air');
   else if (t.terrainType === 'Cliff') tags.push('Cliff');

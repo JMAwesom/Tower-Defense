@@ -25,6 +25,7 @@ import {
   ActiveEnemy,
   AlliedUnit,
   BossTelegraphWarning,
+  CutTrainSidingState,
   EventDifficulty,
   EventId,
   FloatingText,
@@ -39,6 +40,7 @@ import {
   ParadoxEra,
   PlacedTower,
   Projectile,
+  SeedlingArkState,
   TrackMine,
   SupplyCrate,
   VisualEffect,
@@ -120,11 +122,34 @@ export class GameSimulation {
   public scientistEscortMaxHp = 0;
   public scientistRescued = false;
 
+  // Frostpunk Story Event states
+  public seedlingArks: SeedlingArkState[] = [];
+  public barricadeWallHp = 0;
+  public barricadeWallMaxHp = 0;
+  public barricadeWallX = 0;
+  public barricadeWallY = 0;
+  public readonly barricadeWallRepairCost = 400;
+  public refugeesSaved = 0;
+  public readonly refugeesRequired = 10;
+  public readonly refugeesTotal = 20;
+  public refugeesSpawned = 0;
+  public site113GeneratorLevel = 1;
+  public readonly site113GeneratorMaxLevel = 5;
+  public cutTrains: CutTrainSidingState[] = [];
+
   // Secret unlock challenge tracking
   public hadBaseDamage = false;
   public towerDeaths = 0;
   public usedNonFrostTower = false;
   public usedHealerTower = false;
+
+  // Expansion, Space Station & Tiqqun/Support telemetry
+  public playerLevel = 99;
+  public spaceStationTimeLeft = 720;
+  public spaceStationEscalationTier = 1;
+  private spaceStationWaveTimer = 18;
+  public mastermindArrived = false;
+  private lastBossBountyFxTime = -10;
 
   private waveElapsed = 0;
   private pendingSpawns: PendingSpawn[] = [];
@@ -146,12 +171,14 @@ export class GameSimulation {
     map: MapDefinition,
     modeId: GameModeId,
     eventId?: EventId,
-    eventDifficulty: EventDifficulty = 'normal'
+    eventDifficulty: EventDifficulty = 'normal',
+    playerLevel = 99
   ) {
     this.map = map;
     this.eventId = eventId ?? map.eventId;
     this.eventDifficulty = this.eventId ? eventDifficulty : undefined;
     this.realm = map.realm ?? 'standard';
+    this.playerLevel = playerLevel;
 
     if (this.eventId) {
       const ev = getEventById(this.eventId) ?? EVENTS_LIST[0];
@@ -173,6 +200,52 @@ export class GameSimulation {
       if (this.eventId === 'event_evolutions') {
         this.scientistEscortMaxHp = isNm ? 2600 : 3400;
         this.scientistEscortHp = this.scientistEscortMaxHp;
+      } else if (this.eventId === 'event_fp_arks') {
+        const refPath = this.map.paths[0] ?? [{ x: 180, y: 360 }, { x: 1020, y: 360 }];
+        const fracs = [0.16, 0.33, 0.5, 0.67, 0.84];
+        this.seedlingArks = fracs.map((f, idx) => {
+          const pt = this.samplePathAtFraction(refPath, f);
+          const offY = idx % 2 === 0 ? -52 : 52;
+          return {
+            uid: `ark_${idx + 1}`,
+            index: idx + 1,
+            x: Math.max(90, Math.min(ARENA_WIDTH - 90, pt.x)),
+            y: Math.max(85, Math.min(ARENA_HEIGHT - 85, pt.y + offY)),
+            hp: isNm ? 1500 : 1850,
+            maxHp: isNm ? 1500 : 1850,
+            warmth: 100,
+            isWarmed: true,
+            alive: true,
+          };
+        });
+      } else if (this.eventId === 'event_fp_refugees') {
+        const refPath = this.map.paths[0] ?? [{ x: 180, y: 360 }, { x: 1020, y: 360 }];
+        const midPt = this.samplePathAtFraction(refPath, 0.56);
+        this.barricadeWallMaxHp = isNm ? 4200 : 5200;
+        this.barricadeWallHp = this.barricadeWallMaxHp;
+        this.barricadeWallX = midPt.x;
+        this.barricadeWallY = midPt.y;
+      } else if (this.eventId === 'event_fp_surge') {
+        const railSources = this.map.railPaths && this.map.railPaths.length > 0 ? this.map.railPaths : this.map.paths;
+        const pts: { x: number; y: number }[] = [];
+        for (let idx = 0; idx < 10; idx++) {
+          const path = railSources[idx % railSources.length];
+          const frac = (Math.floor(idx / railSources.length) + 1) / (Math.ceil(10 / railSources.length) + 1);
+          const pt = this.samplePathAtFraction(path, frac);
+          const offsetY = idx % 2 === 0 ? -24 : 24;
+          pts.push({
+            x: Math.max(80, Math.min(ARENA_WIDTH - 90, pt.x)),
+            y: Math.max(70, Math.min(ARENA_HEIGHT - 70, pt.y + offsetY)),
+          });
+        }
+        this.cutTrains = pts.map((p, idx) => ({
+          uid: `cut_train_${idx + 1}`,
+          index: idx + 1,
+          x: p.x,
+          y: p.y,
+          rescued: false,
+          progress: 0,
+        }));
       }
     } else {
       const modeList = this.realm === 'frostpunk' ? FROSTPUNK_MODES : GAME_MODES;
@@ -195,24 +268,112 @@ export class GameSimulation {
       }));
     }
 
+    if (this.eventId === 'event_space_station') {
+      this.spaceStationTimeLeft = 720;
+      this.spaceStationEscalationTier = 1;
+      this.spaceStationWaveTimer = 18;
+      this.mastermindArrived = false;
+    }
+
+    if (this.playerLevel <= 1) {
+      this.units.push({
+        uid: nextUid('ac130_support'),
+        ownerTowerUid: 'env_support_ac130',
+        name: 'AC-130 Spooky Air Cover',
+        x: ARENA_WIDTH * 0.5,
+        y: ARENA_HEIGHT * 0.2,
+        hp: 99999,
+        maxHp: 99999,
+        speed: 135,
+        damage: 115,
+        fireRate: 2.2,
+        fireCooldown: 0.4,
+        range: 255,
+        splashRadius: 56,
+        damageType: 'Explosive',
+        stealthDetection: true,
+        airTargeting: true,
+        ignoreResistances: true,
+        stunDuration: 0,
+        isFlying: true,
+        unitLayer: 'air',
+        flightAltitude: 15.2,
+        unitRole: 'ac130',
+        aaEvasionPct: 1,
+        patrolAngle: 0,
+        lastShotTime: -10,
+        pathIndex: 0,
+        waypointIndex: 0,
+        color: '#38BDF8',
+        size: 26,
+        angle: 0,
+      });
+    }
+
     this.setBanner(
       this.eventId
         ? `EVENT ACTIVE: ${this.mode.name}`
-        : this.realm === 'frostpunk'
-          ? `Generator Lit: ${this.map.name} · ${this.mode.name}`
-          : `Mission Ready: ${this.map.name} · ${this.mode.name}`,
+        : this.playerLevel <= 1
+          ? `NEW COMMANDER COVER: AC-130 SPOOKY SUPPORT ON STATION`
+          : this.realm === 'frostpunk'
+            ? `Generator Lit: ${this.map.name} · ${this.mode.name}`
+            : `Mission Ready: ${this.map.name} · ${this.mode.name}`,
       4.5
     );
+  }
+
+  private samplePathAtFraction(path: { x: number; y: number }[], frac: number): { x: number; y: number } {
+    if (path.length === 0) return { x: ARENA_WIDTH * 0.5, y: ARENA_HEIGHT * 0.5 };
+    if (path.length === 1) return { ...path[0] };
+    let total = 0;
+    const lens: number[] = [];
+    for (let i = 0; i < path.length - 1; i++) {
+      const d = Math.hypot(path[i + 1].x - path[i].x, path[i + 1].y - path[i].y);
+      lens.push(d);
+      total += d;
+    }
+    let target = Math.max(0, Math.min(1, frac)) * Math.max(1, total);
+    for (let i = 0; i < lens.length; i++) {
+      if (target <= lens[i] || i === lens.length - 1) {
+        const t = lens[i] > 0 ? Math.min(1, target / lens[i]) : 0;
+        return {
+          x: path[i].x + (path[i + 1].x - path[i].x) * t,
+          y: path[i].y + (path[i + 1].y - path[i].y) * t,
+        };
+      }
+      target -= lens[i];
+    }
+    return { ...path[path.length - 1] };
+  }
+
+  public get site113GeneratorUpgradeCost(): number {
+    const costs = [0, 750, 1450, 2450, 3800];
+    if (this.site113GeneratorLevel >= this.site113GeneratorMaxLevel) return 0;
+    return costs[this.site113GeneratorLevel] ?? 3800;
+  }
+
+  public get autumnSeasonLabel(): string {
+    if (this.wave <= 5) return 'AUTUMN (+10°C)';
+    if (this.wave <= 10) return 'EARLY FROST (-25°C)';
+    return 'DEEP WINTER (-85°C)';
   }
 
   public get isStormWave(): boolean {
     if (this.eventId === 'event_great_whiteout') {
       return this.wave >= 10 && (this.wave % 5 === 0 || this.wave >= 20);
     }
+    if (this.eventId === 'event_fp_last_autumn') {
+      return this.wave >= 11 && (this.wave === 12 || this.wave === 15);
+    }
     return this.realm === 'frostpunk' && this.wave > 0 && this.wave % 5 === 0;
   }
 
   public get coldStageTemp(): number {
+    if (this.eventId === 'event_fp_last_autumn') {
+      if (this.wave <= 5) return Math.round(10 - Math.max(0, this.wave - 1) * 2.5);
+      if (this.wave <= 10) return Math.round(-15 - (this.wave - 6) * 5);
+      return Math.round(-55 - (this.wave - 11) * 7.5);
+    }
     // Drops every 2 waves from -20C down to -120C across Frostpunk & Great Whiteout
     const step = Math.floor(Math.max(0, this.wave - 1) / 2);
     const baseTemp = Math.max(-120, -20 - step * 10);
@@ -230,13 +391,80 @@ export class GameSimulation {
         t.chillLevel < 100 &&
         !(t.steamExtinguishTimer && t.steamExtinguishTimer > 0)
     ).length;
+    const genBonus = this.eventId === 'event_fp_last_autumn' ? Math.max(0, this.site113GeneratorLevel - 1) : 0;
     const overdriveBonus = this.overdriveActiveTimer > 0 ? 2 : 0;
-    return Math.min(4, 1 + warmHubs + overdriveBonus);
+    return Math.min(4, 1 + warmHubs + genBonus + overdriveBonus);
   }
 
   public setBanner(msg: string, duration = 3.5) {
     this.bannerMessage = msg;
     this.bannerTimer = duration;
+  }
+
+  public linkArcScientist(arcUid: string, targetUid: string): boolean {
+    const arc = this.towers.find((t) => t.uid === arcUid);
+    const target = this.towers.find((t) => t.uid === targetUid);
+    if (!arc || !target || arc.defId !== 'arc_scientist' || arc.uid === target.uid) return false;
+    if (target.rebuildTimer > 0) return false;
+    const arcStats = this.getEffectiveTowerStats(arc);
+    const dist = Math.hypot(target.x - arc.x, target.y - arc.y);
+    if (dist > arcStats.range + 40) {
+      this.addFloatingText(target.x, target.y - 20, 'OUT OF BIO-TETHER RANGE', '#F43F5E');
+      soundEngine.playAlert();
+      return false;
+    }
+    const prevTarget = arc.linkedTargetUid;
+    arc.linkedTargetUid = target.uid;
+    if (prevTarget && prevTarget !== target.uid) {
+      arc.killLinkKills = Math.floor((arc.killLinkKills ?? 0) * 0.5);
+    } else if (arc.killLinkKills === undefined) {
+      arc.killLinkKills = 0;
+    }
+    arc.lastBeamTargets = [{ x: target.x, y: target.y }];
+    this.spawnRing(target.x, target.y, 44, '#34D399');
+    this.addFloatingText(target.x, target.y - 24, 'BIO-TETHER LINKED!', '#6EE7B7');
+    soundEngine.playAbility();
+    return true;
+  }
+
+  public repairBarricadeWall(): boolean {
+    if (this.eventId !== 'event_fp_refugees' || this.barricadeWallMaxHp <= 0) return false;
+    if (this.phase === 'VICTORY' || this.phase === 'DEFEAT') return false;
+    if (this.barricadeWallHp >= this.barricadeWallMaxHp) return false;
+    if (this.cash < this.barricadeWallRepairCost) {
+      this.addFloatingText(this.barricadeWallX, this.barricadeWallY - 24, `NEED $${this.barricadeWallRepairCost}`, '#F43F5E');
+      soundEngine.playAlert();
+      return false;
+    }
+    this.cash -= this.barricadeWallRepairCost;
+    const gain = Math.round(this.barricadeWallMaxHp * 0.45);
+    this.barricadeWallHp = Math.min(this.barricadeWallMaxHp, this.barricadeWallHp + gain);
+    this.spawnRing(this.barricadeWallX, this.barricadeWallY, 68, '#38BDF8');
+    this.addFloatingText(this.barricadeWallX, this.barricadeWallY - 26, `BARRICADE +${gain} HP`, '#38BDF8');
+    soundEngine.playUpgrade();
+    return true;
+  }
+
+  public upgradeSite113Generator(): boolean {
+    if (this.eventId !== 'event_fp_last_autumn') return false;
+    if (this.phase === 'VICTORY' || this.phase === 'DEFEAT') return false;
+    if (this.site113GeneratorLevel >= this.site113GeneratorMaxLevel) return false;
+    const cost = this.site113GeneratorUpgradeCost;
+    if (this.cash < cost) {
+      const gen = this.map.generatorPos ?? { x: ARENA_WIDTH / 2, y: ARENA_HEIGHT / 2 };
+      this.addFloatingText(gen.x, gen.y - 26, `NEED $${cost}`, '#F43F5E');
+      soundEngine.playAlert();
+      return false;
+    }
+    this.cash -= cost;
+    this.site113GeneratorLevel += 1;
+    this.baseHp = Math.min(this.maxBaseHp, this.baseHp + 35);
+    const gen = this.map.generatorPos ?? { x: ARENA_WIDTH / 2, y: ARENA_HEIGHT / 2 };
+    this.spawnRing(gen.x, gen.y, 155 + this.site113GeneratorLevel * 34, '#F59E0B');
+    this.addFloatingText(gen.x, gen.y - 30, `GENERATOR LV.${this.site113GeneratorLevel}!`, '#FDE047');
+    this.setBanner(`SITE 113 GENERATOR UPGRADED TO LEVEL ${this.site113GeneratorLevel}/5!`, 3.6);
+    soundEngine.playUpgrade();
+    return true;
   }
 
   public igniteLantern(pylonUid?: string): boolean {
@@ -303,6 +531,54 @@ export class GameSimulation {
       });
       this.setBanner('ESCORT ACTIVE: PROTECT THE LEAD SCIENTIST TO EXTRACTION!', 4.0);
     }
+
+    // Frostpunk: The Refugees — spawn 1 Refugee Group each wave (Waves 1..20)
+    if (this.eventId === 'event_fp_refugees' && this.refugeesSpawned < this.refugeesTotal) {
+      const path = this.map.paths[0];
+      const startPt = path[0];
+      this.refugeesSpawned += 1;
+      const refHp = this.eventDifficulty === 'nightmare' ? 1150 : 1450;
+      this.units.push({
+        uid: nextUid('refugee'),
+        ownerTowerUid: 'env_refugees',
+        name: `Refugee Convoy #${this.refugeesSpawned}`,
+        x: startPt.x,
+        y: startPt.y,
+        hp: refHp,
+        maxHp: refHp,
+        shield: 200,
+        maxShield: 200,
+        shieldSlowOnBreak: 0.35,
+        speed: 44,
+        damage: 0,
+        fireRate: 0,
+        fireCooldown: 0,
+        range: 0,
+        splashRadius: 0,
+        damageType: 'Bullet',
+        stealthDetection: false,
+        airTargeting: false,
+        ignoreResistances: false,
+        stunDuration: 0,
+        isFlying: false,
+        isRefugeeGroup: true,
+        unitRole: 'refugee_group',
+        pathIndex: 0,
+        waypointIndex: 1,
+        color: '#FDE047',
+        size: 16,
+        angle: 0,
+      });
+    }
+
+    if (this.eventId === 'event_fp_last_autumn') {
+      if (this.wave === 6) {
+        this.setBanner('SEASON SHIFT: EARLY FROST (-15°C)! UPGRADE SITE 113 GENERATOR!', 4.5);
+      } else if (this.wave === 11) {
+        this.setBanner('SEASON SHIFT: DEEP WINTER (-55°C)! STRIKE WINTER APPROACHING!', 4.5);
+      }
+    }
+
     // Oil Derrick: each wave leaves a slowing oil spill on the road nearest the rig.
     for (const rig of this.towers) {
       if (rig.defId !== 'oil_derrick' || rig.rebuildTimer > 0) continue;
@@ -520,6 +796,27 @@ export class GameSimulation {
       souls: 0,
       shotCounter: 0,
       hpHistory: [stats.maxHp],
+      isOrbitalStationMode: false,
+      holdFire: false,
+      boneyardState:
+        defId === 'boneyard'
+          ? {
+              selectedWeapon: 'minigun',
+              minigunAmmo: 1000,
+              minigunMaxAmmo: 1000,
+              minigunReloadTimer: 0,
+              cannon20Ammo: 200,
+              cannon20MaxAmmo: 200,
+              cannon20ReloadTimer: 0,
+              howitzer130Ammo: 50,
+              howitzer130MaxAmmo: 50,
+              howitzer130ReloadTimer: 0,
+              orbitCenter: { x: ARENA_WIDTH * 0.5, y: ARENA_HEIGHT * 0.5 },
+              airframeStress: 0,
+              scrambleCooldown: 0,
+              planesDestroyedTimer: 0,
+            }
+          : undefined,
     };
 
     this.towers.push(tower);
@@ -674,13 +971,54 @@ export class GameSimulation {
     );
   }
 
+  public setBoneyardWeapon(towerUid: string, weapon: 'minigun' | 'cannon20' | 'howitzer130') {
+    const tower = this.towers.find((t) => t.uid === towerUid && t.defId === 'boneyard');
+    if (!tower?.boneyardState) return;
+    tower.boneyardState.selectedWeapon = weapon;
+    const labels = { minigun: 'MINIGUN ACTIVE', cannon20: '20MM CANNON ACTIVE', howitzer130: '130MM HOWITZER ACTIVE' };
+    this.addFloatingText(tower.x, tower.y - 22, labels[weapon], '#FACC15');
+  }
+
+  public toggleBoneyardHoldFire(towerUid: string) {
+    const tower = this.towers.find((t) => t.uid === towerUid && t.defId === 'boneyard');
+    if (!tower) return;
+    tower.holdFire = !tower.holdFire;
+    this.addFloatingText(tower.x, tower.y - 22, tower.holdFire ? 'AC-130: HOLD FIRE' : 'AC-130: WEAPONS FREE', '#38BDF8');
+  }
+
+  public setBoneyardOrbit(towerUid: string, x: number, y: number) {
+    const tower = this.towers.find((t) => t.uid === towerUid && t.defId === 'boneyard');
+    if (!tower?.boneyardState) return;
+    tower.boneyardState.orbitCenter = { x, y };
+    this.spawnRing(x, y, 70, '#38BDF8');
+    this.addFloatingText(x, y - 20, 'AC-130 ORBIT CENTERED', '#38BDF8');
+  }
+
+  public toggleOmegaOrbitalMode(towerUid: string) {
+    const tower = this.towers.find((t) => t.uid === towerUid && t.defId === 'omega_hangar');
+    if (!tower) return;
+    tower.isOrbitalStationMode = !tower.isOrbitalStationMode;
+    tower.terrainPlacedOn = tower.isOrbitalStationMode ? 'Air' : 'Land';
+    this.spawnRing(tower.x, tower.y, 76, tower.isOrbitalStationMode ? '#38BDF8' : '#FACC15');
+    this.addFloatingText(
+      tower.x,
+      tower.y - 24,
+      tower.isOrbitalStationMode ? 'ORBITAL STATION ASCENT (Y=13.5)' : 'SURFACE DOCK MODE',
+      '#38BDF8'
+    );
+  }
+
   public getWarmthZones(): WarmthZoneSnapshot[] {
     const zones: WarmthZoneSnapshot[] = [];
     if (this.realm === 'frostpunk' && this.map.generatorPos) {
+      const genRad =
+        this.eventId === 'event_fp_last_autumn'
+          ? 155 + this.site113GeneratorLevel * 34
+          : 195;
       zones.push({
         x: this.map.generatorPos.x,
         y: this.map.generatorPos.y,
-        radius: 195,
+        radius: genRad,
         isGenerator: true,
       });
     }
@@ -837,12 +1175,41 @@ export class GameSimulation {
       if (!litNear) eclipseMult = 0.7;
     }
 
+    // Arc Scientist Bio-Link cumulative kill buff
+    let bioLinkDmgBonus = 0;
+    let bioLinkRateBonus = 0;
+    if (!stats.noFriendlyBuffs) {
+      for (const arc of this.towers) {
+        if (
+          arc.defId === 'arc_scientist' &&
+          arc.linkedTargetUid === tower.uid &&
+          arc.rebuildTimer <= 0 &&
+          arc.disabledLockTimer <= 0 &&
+          arc.chillLevel < 100 &&
+          !arc.permanentlyFrozen
+        ) {
+          const arcDef = getTowerById(arc.defId);
+          if (!arcDef) continue;
+          const arcStats = computeTowerStats(arcDef, arc.topLevel, arc.bottomLevel);
+          const kills = arc.killLinkKills ?? 0;
+          const dmgGain = Math.min(arcStats.bioLinkMaxDmgPct, kills * arcStats.bioLinkDmgPerKill);
+          const rateGain = Math.min(arcStats.bioLinkMaxFireRatePct, kills * arcStats.bioLinkDmgPerKill * 0.65);
+          bioLinkDmgBonus = Math.max(bioLinkDmgBonus, dmgGain);
+          bioLinkRateBonus = Math.max(bioLinkRateBonus, rateGain);
+        }
+      }
+    }
+
     // Buff multipliers (unless tower rejects friendly buffs like Jet Trooper)
     const rangeMult =
       (cliffMult + (stats.noFriendlyBuffs ? 0 : tower.activeBuffs.rangePct + (tower.activeBuffs.encoreTimer > 0 ? 0.15 : 0))) *
       eclipseMult;
-    const dmgMult = 1 + (stats.noFriendlyBuffs ? 0 : tower.activeBuffs.damagePct + (tower.activeBuffs.rageTimer > 0 ? 0.5 : 0));
-    let rateMult = 1 + (stats.noFriendlyBuffs ? 0 : this.fireRateBuffBonus(tower));
+    const dmgMult =
+      1 +
+      (stats.noFriendlyBuffs
+        ? 0
+        : tower.activeBuffs.damagePct + (tower.activeBuffs.rageTimer > 0 ? 0.5 : 0) + bioLinkDmgBonus);
+    let rateMult = 1 + (stats.noFriendlyBuffs ? 0 : this.fireRateBuffBonus(tower) + bioLinkRateBonus);
     if (tower.barrageLockdownTimer && tower.barrageLockdownTimer > 0) {
       rateMult *= 2.0;
     }
@@ -871,13 +1238,31 @@ export class GameSimulation {
     stats.fireRate = Number((stats.fireRate * rateMult).toFixed(2));
 
     if (stats.spawnSlots.length > 0) {
+      let wardenCadenceMult = 1.0;
+      if (!stats.noFriendlyBuffs) {
+        const isPrisonOrPolice = ['prison_spawner', 'warden', 'tactical_ops_center', 'barracks'].includes(tower.defId);
+        for (const w of this.towers) {
+          if (w.rebuildTimer > 0 || w.disabledLockTimer > 0 || w.chillLevel >= 100 || w.permanentlyFrozen) continue;
+          const wDef = getTowerById(w.defId);
+          if (!wDef) continue;
+          const wStats = computeTowerStats(wDef, w.topLevel, w.bottomLevel);
+          if (!wStats.spawnerBuffAura) continue;
+          const inGlobalWarden = w.defId === 'warden' && w.bottomLevel >= 5;
+          if (inGlobalWarden || Math.hypot(tower.x - w.x, tower.y - w.y) <= wStats.range + 90) {
+            const baseCad = wStats.spawnerBuffAura.cadenceMult ?? 1.0;
+            const prisonMult = isPrisonOrPolice ? (wStats.spawnerBuffAura.prisonBonusMult ?? 1.0) : 1.0;
+            const effCad = 1 + (baseCad - 1) * prisonMult;
+            wardenCadenceMult = Math.max(wardenCadenceMult, effCad);
+          }
+        }
+      }
       stats.spawnSlots = stats.spawnSlots.map((slotCfg) => {
-        let spawnInterval = slotCfg.spawnInterval;
+        let spawnInterval = slotCfg.spawnInterval / wardenCadenceMult;
         if (tower.lowMoraleTimer > 0) spawnInterval *= 1.25;
         if (tower.engineerBoostTimer > 0) spawnInterval *= 0.25;
         return {
           ...slotCfg,
-          spawnInterval: Number(spawnInterval.toFixed(2)),
+          spawnInterval: Number(Math.max(1.8, spawnInterval).toFixed(2)),
         };
       });
       stats.spawnsUnit = stats.spawnSlots[0];
@@ -2249,6 +2634,277 @@ export class GameSimulation {
         this.addFloatingText(source.x, source.y - 24, `RADAR JAM (${jammed})`, '#22D3EE');
         break;
       }
+      case 'titan_frost_overdrive': {
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - tx, e.y - ty) <= rad + e.radius) {
+            this.damageEnemy(e, ability.power || 22000, 'Golden', true, source);
+            if (!e.traits.includes('FreezeImmune')) e.freezeTimer = Math.max(e.freezeTimer, 2.5);
+          }
+        }
+        for (const t of this.towers) {
+          if (t.rebuildTimer <= 0 && !t.permanentlyFrozen) {
+            t.chillLevel = 0;
+            t.activeBuffs.ctaTimer = Math.max(t.activeBuffs.ctaTimer, ability.duration || 8);
+          }
+        }
+        this.effects.push({ uid: nextUid('fx'), type: 'rail_lance', x: source.x, y: source.y, x2: tx, y2: ty, radius: 14, color: '#38BDF8', life: 0.55, maxLife: 0.55 });
+        this.effects.push({ uid: nextUid('fx'), type: 'frost_bell', x: tx, y: ty, radius: rad, color: '#38BDF8', life: 0.75, maxLife: 0.75 });
+        soundEngine.playExplosion();
+        this.addFloatingText(tx, ty - 28, 'TITAN FROST OVERDRIVE!', '#38BDF8');
+        break;
+      }
+      case 'warden_lockdown': {
+        for (const e of this.enemies) {
+          if (!e.traits.includes('Flying') && Math.hypot(e.x - source.x, e.y - source.y) <= rad + e.radius) {
+            this.damageEnemy(e, ability.power || 2400, 'Laser', true, source);
+            if (!e.traits.includes('StunImmune')) e.stunTimer = Math.max(e.stunTimer, 1.8);
+          }
+        }
+        for (const t of this.towers) {
+          if (t.rebuildTimer > 0) continue;
+          const tStats = this.getEffectiveTowerStats(t);
+          if (tStats.spawnSlots.length > 0 && t.slotTimers) {
+            for (const k of Object.keys(t.slotTimers)) {
+              t.slotTimers[k] = Math.min(t.slotTimers[k], 0.25);
+            }
+          }
+        }
+        this.spawnRing(source.x, source.y, rad, '#F59E0B');
+        this.addFloatingText(source.x, source.y - 26, 'RIOT LOCKDOWN & SPAWN SURGE!', '#F59E0B');
+        break;
+      }
+      case 'glacial_aegis_surge': {
+        const shieldGrant = ability.power || 2400;
+        for (const u of this.units) {
+          if (!u.isDropship && !u.stationary && !u.isCoalSled) {
+            u.maxShield = Math.max(u.maxShield ?? 0, shieldGrant);
+            u.shield = Math.min(u.maxShield, (u.shield ?? 0) + shieldGrant);
+            u.shieldSlowOnBreak = Math.max(u.shieldSlowOnBreak ?? 0, 0.35);
+          }
+        }
+        for (const t of this.towers) {
+          if (Math.hypot(t.x - source.x, t.y - source.y) <= rad) {
+            t.maxShield = Math.max(t.maxShield, shieldGrant);
+            t.shield = Math.min(t.maxShield, t.shield + shieldGrant);
+          }
+        }
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - source.x, e.y - source.y) <= rad + e.radius) {
+            e.slowPct = Math.max(e.slowPct, 0.35);
+            e.slowTimer = Math.max(e.slowTimer, 4.0);
+          }
+        }
+        this.effects.push({ uid: nextUid('fx'), type: 'frost_shield_burst', x: source.x, y: source.y, radius: rad, color: '#7DD3FC', life: 0.7, maxLife: 0.7 });
+        this.addFloatingText(source.x, source.y - 26, 'GLACIAL AEGIS SURGE!', '#7DD3FC');
+        break;
+      }
+      case 'arc_bio_link': {
+        const candidate = this.towers
+          .filter((t) => t.uid !== source.uid && t.rebuildTimer <= 0 && !getTowerById(t.defId)?.baseStats.noFriendlyBuffs)
+          .sort((a, b) => Math.hypot(a.x - tx, a.y - ty) - Math.hypot(b.x - tx, b.y - ty))[0];
+        if (candidate) {
+          this.linkArcScientist(source.uid, candidate.uid);
+        }
+        break;
+      }
+      case 'adrenaline_bloom': {
+        for (const u of this.units) {
+          if (Math.hypot(u.x - source.x, u.y - source.y) <= rad && !u.isDropship && !u.isCoalSled) {
+            u.hp = u.maxHp;
+          }
+        }
+        const linked = source.linkedTargetUid ? this.towers.find((t) => t.uid === source.linkedTargetUid) : undefined;
+        if (linked && linked.rebuildTimer <= 0) {
+          linked.activeBuffs.encoreTimer = Math.max(linked.activeBuffs.encoreTimer, ability.duration || 8);
+          this.spawnRing(linked.x, linked.y, 48, '#34D399');
+        }
+        this.spawnRing(source.x, source.y, rad, '#34D399');
+        this.addFloatingText(source.x, source.y - 26, 'ADRENALINE BLOOM!', '#6EE7B7');
+        break;
+      }
+      case 'emergency_grid_restore': {
+        const pct = ability.power || 0.45;
+        for (const t of this.towers) {
+          if (t.rebuildTimer > 0 || t.permanentlyFrozen) continue;
+          const tDef = getTowerById(t.defId);
+          if (!tDef?.baseStats.noHeal) {
+            t.hp = Math.min(t.maxHp, t.hp + Math.round(t.maxHp * pct));
+          }
+          t.burnTimer = 0;
+          t.radiationTimer = 0;
+          t.dreadCurseTimer = 0;
+          t.stunTimer = 0;
+          t.chillLevel = Math.max(0, t.chillLevel - 45);
+        }
+        for (const u of this.units) {
+          if (!u.isDropship && !u.isCoalSled) {
+            u.hp = Math.min(u.maxHp, u.hp + Math.round(u.maxHp * pct));
+          }
+        }
+        if (this.eventId === 'event_fp_refugees' && this.barricadeWallMaxHp > 0) {
+          this.barricadeWallHp = Math.min(this.barricadeWallMaxHp, this.barricadeWallHp + Math.round(this.barricadeWallMaxHp * pct));
+        }
+        this.spawnRing(source.x, source.y, rad, '#34D399');
+        this.addFloatingText(source.x, source.y - 26, 'EMERGENCY GRID RESTORED!', '#6EE7B7');
+        break;
+      }
+      case 'tiqqun_vohle_overclock': {
+        for (const t of this.towers) {
+          if (t.rebuildTimer > 0) continue;
+          t.activeBuffs.ctaTimer = Math.max(t.activeBuffs.ctaTimer, ability.duration || 8);
+          for (const k of Object.keys(t.abilityCooldowns)) {
+            t.abilityCooldowns[k] = Number((t.abilityCooldowns[k] * 0.6).toFixed(2));
+          }
+        }
+        this.spawnRing(source.x, source.y, 260, '#22D3EE');
+        this.addFloatingText(source.x, source.y - 28, 'VOHLE ENGINE OVERCLOCK!', '#22D3EE');
+        soundEngine.playAbility();
+        break;
+      }
+      case 'omega_orbital_ascent': {
+        this.toggleOmegaOrbitalMode(source.uid);
+        break;
+      }
+      case 'boneyard_hold_fire': {
+        this.toggleBoneyardHoldFire(source.uid);
+        break;
+      }
+      case 'boneyard_set_orbit': {
+        this.setBoneyardOrbit(source.uid, tx, ty);
+        break;
+      }
+      case 'boneyard_scramble': {
+        if (source.boneyardState) {
+          source.boneyardState.airframeStress = Math.min(100, source.boneyardState.airframeStress + (ability.power || 25));
+          if (source.boneyardState.airframeStress > 80) {
+            for (let ui = this.units.length - 1; ui >= 0; ui--) {
+              const u = this.units[ui];
+              if (u.ownerTowerUid === source.uid && (u.unitRole === 'a10_warthog' || u.unitRole === 'stealth_bomber')) {
+                this.effects.push({
+                  uid: nextUid('fx'),
+                  type: 'explosion',
+                  x: u.x,
+                  y: u.y,
+                  radius: 68,
+                  color: '#EF4444',
+                  life: 0.55,
+                  maxLife: 0.55,
+                });
+                this.units.splice(ui, 1);
+              }
+            }
+            source.boneyardState.planesDestroyedTimer = 45;
+            source.boneyardState.airframeStress = 0;
+            soundEngine.playExplosion();
+            soundEngine.playAlert();
+            this.setBanner('BONEYARD AIRFRAME OVERLOAD (>80%)! FLEET DOWN 45s', 4.5);
+          } else {
+            const bStats = this.getEffectiveTowerStats(source);
+            for (const slot of bStats.spawnSlots) {
+              this.spawnAlliedUnit(source, slot);
+              const newest = this.units[this.units.length - 1];
+              if (newest && newest.ownerTowerUid === source.uid) newest.lifeTimer = 26;
+            }
+            this.spawnRing(source.x, source.y, 120, '#F59E0B');
+            this.addFloatingText(source.x, source.y - 26, `SCRAMBLE! (STRESS ${Math.round(source.boneyardState.airframeStress)}%)`, '#FACC15');
+          }
+        }
+        break;
+      }
+      case 'archangel_hammer_of_dawn': {
+        const blastRad = rad || 185;
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - tx, e.y - ty) <= blastRad + e.radius) {
+            this.damageEnemy(e, ability.power || 32000, 'Golden', true, source);
+            e.burnDps = Math.max(e.burnDps, 520);
+            e.burnTimer = Math.max(e.burnTimer, 5.0);
+            e.resistanceStripPct = Math.max(e.resistanceStripPct, 0.55);
+          }
+        }
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'rail_lance',
+          x: tx,
+          y: Math.max(20, ty - 280),
+          x2: tx,
+          y2: ty,
+          radius: 24,
+          color: '#FACC15',
+          life: 0.75,
+          maxLife: 0.75,
+        });
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'solar_flare',
+          x: tx,
+          y: ty,
+          radius: blastRad,
+          color: '#FDE047',
+          life: 0.85,
+          maxLife: 0.85,
+        });
+        this.addFloatingText(tx, ty - 34, 'HAMMER OF DAWN!', '#FDE047');
+        soundEngine.playExplosion();
+        break;
+      }
+      case 'kronos_stasis_singularity': {
+        const sRad = rad || 260;
+        for (const e of this.enemies) {
+          if (Math.hypot(e.x - tx, e.y - ty) <= sRad + e.radius) {
+            this.damageEnemy(e, ability.power || 16000, 'Golden', true, source);
+            e.slowPct = Math.max(e.slowPct, 0.65);
+            e.slowTimer = Math.max(e.slowTimer, ability.duration || 6);
+            if (!e.traits.includes('Boss')) {
+              if (!e.traits.includes('FreezeImmune')) e.freezeTimer = Math.max(e.freezeTimer, 4.5);
+              const snap = e.rewindHistory?.[0];
+              if (snap) {
+                e.x = snap.x;
+                e.y = snap.y;
+                e.waypointIndex = snap.waypointIndex;
+                e.distanceTraveled = snap.distanceTraveled;
+              }
+            }
+          }
+        }
+        this.effects.push({
+          uid: nextUid('fx'),
+          type: 'temporal_rewind',
+          x: tx,
+          y: ty,
+          radius: sRad,
+          color: '#22D3EE',
+          life: 0.85,
+          maxLife: 0.85,
+        });
+        this.addFloatingText(tx, ty - 30, 'STASIS SINGULARITY!', '#22D3EE');
+        soundEngine.playAbility();
+        break;
+      }
+      case 'bastion_aegis_dome': {
+        const dRad = rad || 290;
+        const shieldGrant = ability.power || 3500;
+        for (const t of this.towers) {
+          if (t.rebuildTimer > 0) continue;
+          if (Math.hypot(t.x - source.x, t.y - source.y) <= dRad) {
+            t.activeBuffs.uberTimer = Math.max(t.activeBuffs.uberTimer, ability.duration || 7);
+            t.stunTimer = 0;
+            t.burnTimer = 0;
+            t.radiationTimer = 0;
+            t.dreadCurseTimer = 0;
+            if (!t.permanentlyFrozen) t.chillLevel = 0;
+            t.maxShield = Math.max(t.maxShield, shieldGrant);
+            t.shield = Math.max(t.shield, shieldGrant);
+            const tDef = getTowerById(t.defId);
+            if (!tDef?.baseStats.noHeal) {
+              t.hp = Math.min(t.maxHp, t.hp + Math.round(t.maxHp * 0.35));
+            }
+          }
+        }
+        this.spawnRing(source.x, source.y, dRad, '#10B981');
+        this.addFloatingText(source.x, source.y - 30, 'AEGIS INVULNERABILITY DOME!', '#34D399');
+        soundEngine.playAbility();
+        break;
+      }
     }
   }
 
@@ -2529,6 +3185,65 @@ export class GameSimulation {
       }
     }
 
+    // Frostpunk: The Arks — check warmth zones & drain unwarmed Arks in cold/storms
+    if (this.eventId === 'event_fp_arks' && this.seedlingArks.length > 0 && this.phase === 'WAVE_ACTIVE') {
+      const wZones = this.getWarmthZones();
+      for (const ark of this.seedlingArks) {
+        if (!ark.alive) continue;
+        ark.isWarmed =
+          this.overdriveActiveTimer > 0 ||
+          wZones.some((z) => Math.hypot(ark.x - z.x, ark.y - z.y) <= z.radius);
+        const enemyNear = this.enemies.some((e) => Math.hypot(e.x - ark.x, e.y - ark.y) <= e.radius + 36);
+        if (ark.isWarmed && !enemyNear) {
+          ark.warmth = Math.min(100, ark.warmth + 14 * dt);
+        } else {
+          const freezeDrain = !ark.isWarmed ? (this.isStormWave || this.coldStageTemp <= -50 ? 9 : 4.5) : 0;
+          ark.warmth = Math.max(0, ark.warmth - freezeDrain * dt);
+          if (ark.warmth <= 0) {
+            ark.hp = Math.max(0, ark.hp - (48 + Math.abs(this.coldStageTemp) * 0.5) * dt);
+          }
+          if (enemyNear) {
+            ark.hp = Math.max(0, ark.hp - 55 * dt);
+          }
+          if (ark.hp <= 0) {
+            ark.alive = false;
+            ark.hp = 0;
+            this.spawnRing(ark.x, ark.y, 70, '#38BDF8');
+            this.setBanner(`SEEDLING ARK #${ark.index} LOST TO THE FROST!`, 3.8);
+            soundEngine.playAlert();
+          }
+        }
+      }
+      if (this.seedlingArks.every((a) => !a.alive)) {
+        this.phase = 'DEFEAT';
+        this.setBanner('ALL 5 SEEDLING ARKS FROZEN · MISSION FAILED', 8);
+        return;
+      }
+    }
+
+    // Frostpunk: The Surge — rescue stranded Cut Trains on side rails when clear of hostiles
+    if (this.eventId === 'event_fp_surge' && this.cutTrains.length > 0 && this.phase === 'WAVE_ACTIVE') {
+      for (const ct of this.cutTrains) {
+        if (ct.rescued) continue;
+        const hostilesNear = this.enemies.some((e) => Math.hypot(e.x - ct.x, e.y - ct.y) <= 105);
+        const alliesNear =
+          this.towers.some((t) => t.rebuildTimer <= 0 && Math.hypot(t.x - ct.x, t.y - ct.y) <= 215) ||
+          this.units.some((u) => Math.hypot(u.x - ct.x, u.y - ct.y) <= 165);
+        if (!hostilesNear && alliesNear) {
+          ct.progress = Math.min(1, ct.progress + dt / 6.0);
+          if (ct.progress >= 1) {
+            ct.rescued = true;
+            this.cash += 350;
+            this.spawnRing(ct.x, ct.y, 56, '#22D3EE');
+            this.addFloatingText(ct.x, ct.y - 22, `CUT TRAIN #${ct.index} COUPLED +$350`, '#22D3EE');
+            soundEngine.playCash();
+          }
+        } else if (hostilesNear && ct.progress > 0) {
+          ct.progress = Math.max(0, ct.progress - dt * 0.12);
+        }
+      }
+    }
+
     // Record 1s snapshots (up to 6 = 5s history) for Temporal Rewind
     this.snapshotTimer += dt;
     if (this.snapshotTimer >= 1.0) {
@@ -2550,7 +3265,7 @@ export class GameSimulation {
       }
     }
 
-    // 1. Wave Spawning & Consistent 5.0s Prep Countdown
+    // 1. Wave Spawning & Consistent 5.0s Prep Countdown (or Space Station 12:00 Timed Survival)
     if (this.pendingSpawns.length > 0) {
       this.waveElapsed += dt;
       while (this.pendingSpawns.length > 0 && this.pendingSpawns[0].triggerTime <= this.waveElapsed) {
@@ -2559,7 +3274,57 @@ export class GameSimulation {
       }
     }
 
-    if (this.phase === 'PREPARING') {
+    if (this.eventId === 'event_space_station' && this.phase === 'WAVE_ACTIVE') {
+      this.spaceStationTimeLeft = Math.max(0, this.spaceStationTimeLeft - dt);
+      const elapsed = 720 - this.spaceStationTimeLeft;
+      const newTier = elapsed < 120 ? 1 : elapsed < 240 ? 2 : elapsed < 360 ? 3 : elapsed < 480 ? 4 : elapsed < 600 ? 5 : 6;
+      if (newTier > this.spaceStationEscalationTier) {
+        this.spaceStationEscalationTier = newTier;
+        this.setBanner(`ORBITAL ESCALATION TIER ${newTier}/6!`, 3.5);
+        if (newTier === 3) this.spawnEnemy('hostile_evolved_ranger', 0);
+        else if (newTier === 4) this.spawnEnemy('hostile_evolved_juggernaut', 0);
+        else if (newTier === 5) this.spawnEnemy('hostile_evolved_railgunner', 0);
+        else if (newTier === 6) {
+          this.spawnEnemy('hostile_evolved_juggernaut', 0);
+          this.spawnEnemy('hostile_evolved_railgunner', 1);
+        }
+      }
+      if (this.spaceStationTimeLeft <= 120 && !this.mastermindArrived) {
+        this.mastermindArrived = true;
+        this.spawnEnemy('boss_mastermind_helena', 0);
+        this.setBanner('FINAL 02:00 — DIRECTOR HELENA HAS ENTERED THE DECK!', 5.0);
+        soundEngine.playBossSiren();
+      }
+      const nonStaticHostiles = this.enemies.filter((e) => !e.isHostileTower).length;
+      this.spaceStationWaveTimer -= dt;
+      if (this.spaceStationTimeLeft > 8 && (this.spaceStationWaveTimer <= 0 || (this.pendingSpawns.length === 0 && nonStaticHostiles <= 1))) {
+        this.spaceStationWaveTimer = 18;
+        this.payWaveEconomy(this.wave);
+        this.wave += 1;
+        this.waveElapsed = 0;
+        const wDef = generateEventWave('event_space_station', Math.min(30, this.wave), this.eventDifficulty ?? 'normal', this.map.paths.length);
+        this.currentWaveDef = wDef;
+        for (const grp of wDef.groups) {
+          if (grp.enemyId === 'boss_mastermind_helena') continue;
+          for (let k = 0; k < grp.count; k++) {
+            this.pendingSpawns.push({
+              enemyId: grp.enemyId,
+              triggerTime: grp.delay + k * grp.interval,
+              pathIndex: grp.pathIndex ?? 0,
+            });
+          }
+        }
+        this.pendingSpawns.sort((a, b) => a.triggerTime - b.triggerTime);
+      }
+      const bossAlive = this.enemies.some((e) => e.archetypeId === 'boss_mastermind_helena' || e.traits.includes('Boss'));
+      if (this.spaceStationTimeLeft <= 0 && !bossAlive) {
+        this.payWaveEconomy(this.wave);
+        this.phase = 'VICTORY';
+        soundEngine.playWaveCleared();
+        this.setBanner('ORBIT OF PERFECTION CLEARED! MOON BASE UNLOCKED!', 8);
+        return;
+      }
+    } else if (this.phase === 'PREPARING') {
       if (this.wave > 0) {
         this.betweenWaveTimer = Math.max(0, this.betweenWaveTimer - dt);
         if (this.betweenWaveTimer <= 0) {
@@ -2776,6 +3541,18 @@ export class GameSimulation {
     soundEngine.playWaveCleared();
 
     if (this.mode.totalWaves > 0 && this.wave >= this.mode.totalWaves) {
+      if (this.eventId === 'event_fp_last_autumn' && this.site113GeneratorLevel < 3) {
+        this.phase = 'DEFEAT';
+        this.setBanner(`DEFEAT: SITE 113 GENERATOR ONLY LV.${this.site113GeneratorLevel} (NEED LV.3+)`, 8);
+        soundEngine.playAlert();
+        return;
+      }
+      if (this.eventId === 'event_fp_refugees' && this.refugeesSaved < this.refugeesRequired) {
+        this.phase = 'DEFEAT';
+        this.setBanner(`DEFEAT: ONLY ${this.refugeesSaved}/${this.refugeesRequired} REFUGEES BOARDED THE TITAN!`, 8);
+        soundEngine.playAlert();
+        return;
+      }
       this.phase = 'VICTORY';
       this.setBanner(`VICTORY! ${this.mode.name} Cleared!`, 8);
       return;
@@ -2802,7 +3579,15 @@ export class GameSimulation {
     }
 
     const pIdx = pathIndex % this.map.paths.length;
-    const startPt = overridePos ?? this.map.paths[pIdx][0];
+    let startPt: { x: number; y: number; waypointIndex?: number; distanceTraveled?: number } = overridePos ?? this.map.paths[pIdx][0];
+    if (arch.isHostileTower && !overridePos) {
+      const anchor = this.samplePathAtFraction(this.map.paths[pIdx], 0.25 + Math.random() * 0.52);
+      const ang = Math.random() * Math.PI * 2;
+      startPt = {
+        x: Math.max(85, Math.min(ARENA_WIDTH - 85, anchor.x + Math.cos(ang) * 68)),
+        y: Math.max(85, Math.min(ARENA_HEIGHT - 85, anchor.y + Math.sin(ang) * 68)),
+      };
+    }
     const isEndless = this.mode.id === 'endless' || this.mode.id === 'frost_endless';
     const endlessMult =
       isEndless && this.wave > 20 ? Math.pow(1.09, this.wave - 20) : 1.0;
@@ -2811,6 +3596,7 @@ export class GameSimulation {
     const scaledHp = Math.round(arch.hp * this.mode.hpMultiplier * waveScale * endlessMult);
     const bossPace = arch.traits.includes('Boss') ? BOSS_BASE_SPEED_MULT : 1;
     const scaledSpeed = arch.speed * this.mode.speedMultiplier * bossPace;
+    const earlyGameDmgMult = !this.eventId && this.wave <= 15 ? 0.62 : 1.0;
 
     this.enemies.push({
       uid: nextUid('enm'),
@@ -2832,7 +3618,7 @@ export class GameSimulation {
       cashReward: arch.cashReward,
       baseDamage: arch.baseDamage,
       attackType: arch.attackType,
-      attackDamage: Math.round(arch.attackDamage * Math.max(1, this.mode.hpMultiplier * 0.85)),
+      attackDamage: Math.round(arch.attackDamage * Math.max(1, this.mode.hpMultiplier * 0.85) * earlyGameDmgMult),
       attackRange: arch.attackRange,
       attackCooldown: arch.attackCooldown,
       attackTimer: Math.random() * 1.2 + 0.6,
@@ -2852,6 +3638,33 @@ export class GameSimulation {
       hitFlashTimer: 0,
       navalDamageMult: arch.navalDamageMult,
       isWaterborne: arch.isWaterborne,
+      isAntiAir: arch.isAntiAir,
+      antiAirDamage: arch.antiAirDamage ? Math.round(arch.antiAirDamage * earlyGameDmgMult) : undefined,
+      antiAirRange: arch.antiAirRange,
+      antiAirCooldown: arch.antiAirCooldown,
+      antiAirTimer: 0.7,
+      isHostileTower: arch.isHostileTower,
+      unitAttackType:
+        arch.unitAttackType ??
+        (arch.traits.includes('Boss') || arch.hp >= 2200 || arch.attackDamage >= 55
+          ? arch.attackRange > 85
+            ? 'ranged'
+            : 'melee'
+          : 'none'),
+      unitAttackDamage:
+        arch.unitAttackDamage !== undefined
+          ? Math.round(arch.unitAttackDamage * earlyGameDmgMult)
+          : arch.traits.includes('Boss') || arch.hp >= 2200 || arch.attackDamage >= 55
+            ? Math.round(Math.max(85, arch.attackDamage * 1.35) * Math.max(1, this.mode.hpMultiplier * 0.75) * earlyGameDmgMult)
+            : 0,
+      unitAttackRange:
+        arch.unitAttackRange ??
+        (arch.traits.includes('Boss') || arch.hp >= 2200 || arch.attackDamage >= 55
+          ? Math.max(120, arch.attackRange || 140)
+          : 0),
+      unitAttackCooldown:
+        arch.unitAttackCooldown ?? (arch.traits.includes('Boss') ? 1.7 : 2.0),
+      unitAttackTimer: 0.65,
     });
 
     if (arch.traits.includes('Boss')) {
@@ -3006,6 +3819,7 @@ export class GameSimulation {
 
       // Frostpunk Cold / Blizzard Chill (scaled by temp drop toward -120°C & Heat Power Tier; irreversible at 100%)
       if (this.realm === 'frostpunk') {
+        const temp = this.coldStageTemp;
         if (t.permanentlyFrozen || t.chillLevel >= 100) {
           t.chillLevel = 100;
           if (!t.permanentlyFrozen) {
@@ -3018,10 +3832,9 @@ export class GameSimulation {
             def.id === 'automaton_factory' ||
             def.id === 'steam_hub' ||
             (def.id === 'thermal_mortar' && t.bottomLevel >= 3);
-          if (t.isWarm || this.overdriveActiveTimer > 0 || freezeImmune) {
+          if (t.isWarm || this.overdriveActiveTimer > 0 || freezeImmune || temp >= 0) {
             t.chillLevel = Math.max(0, t.chillLevel - 38 * dt);
           } else if (this.phase === 'WAVE_ACTIVE') {
-            const temp = this.coldStageTemp;
             const heatTier = this.getHeatPowerTier();
             const heatReduction = 1 - Math.min(0.45, (heatTier - 1) * 0.15);
             const baseRate =
@@ -3085,13 +3898,66 @@ export class GameSimulation {
       // Aviator flies a figure-8, or pursues an enemy in range with out-in-out passes.
       if (def.id === 'aviator') {
         this.flyAviator(t, dt);
-      } else if (def.terrainType === 'Air') {
+      } else if (def.terrainType === 'Air' || t.isOrbitalStationMode) {
         // Air Patrol subtle hover/orbit
-        const orbitRadius = def.id === 'aviator' ? 42 : def.id === 'scout_balloon' ? 5 : 12;
-        const speed = def.id === 'aviator' ? 1.6 : def.id === 'scout_balloon' ? 0.45 : 0.9;
+        const orbitRadius = def.id === 'aviator' ? 42 : def.id === 'scout_balloon' ? 5 : def.id === 'omega_hangar' || def.id === 'tiqqun' ? 8 : 12;
+        const speed = def.id === 'aviator' ? 1.6 : def.id === 'scout_balloon' ? 0.45 : 0.75;
         t.patrolAngle += speed * dt;
         t.x = t.orbitCenterX + Math.cos(t.patrolAngle) * orbitRadius;
         t.y = t.orbitCenterY + Math.sin(t.patrolAngle) * orbitRadius;
+      }
+
+      // Boneyard AC-130 Ammo Reloads, Stress Decay & Orbital Spooky Maintenance
+      if (t.defId === 'boneyard' && t.boneyardState) {
+        const bs = t.boneyardState;
+        bs.airframeStress = Math.max(0, bs.airframeStress - 3.0 * dt);
+        if (bs.planesDestroyedTimer > 0) bs.planesDestroyedTimer = Math.max(0, bs.planesDestroyedTimer - dt);
+        if (bs.minigunReloadTimer > 0) {
+          bs.minigunReloadTimer = Math.max(0, bs.minigunReloadTimer - dt);
+          if (bs.minigunReloadTimer <= 0) bs.minigunAmmo = bs.minigunMaxAmmo;
+        }
+        if (bs.cannon20ReloadTimer > 0) {
+          bs.cannon20ReloadTimer = Math.max(0, bs.cannon20ReloadTimer - dt);
+          if (bs.cannon20ReloadTimer <= 0) bs.cannon20Ammo = bs.cannon20MaxAmmo;
+        }
+        if (bs.howitzer130ReloadTimer > 0) {
+          bs.howitzer130ReloadTimer = Math.max(0, bs.howitzer130ReloadTimer - dt);
+          if (bs.howitzer130ReloadTimer <= 0) bs.howitzer130Ammo = bs.howitzer130MaxAmmo;
+        }
+        if (t.topLevel >= 1 && !this.units.some((u) => u.ownerTowerUid === t.uid && u.unitRole === 'ac130')) {
+          this.units.push({
+            uid: nextUid('ac130'),
+            ownerTowerUid: t.uid,
+            name: 'Boneyard AC-130 Spooky',
+            x: bs.orbitCenter?.x ?? t.x,
+            y: bs.orbitCenter?.y ?? t.y,
+            hp: 4200 + t.topLevel * 900,
+            maxHp: 4200 + t.topLevel * 900,
+            speed: 145,
+            damage: 95,
+            fireRate: 6.5,
+            fireCooldown: 0,
+            range: 270,
+            splashRadius: 34,
+            damageType: t.topLevel >= 5 ? 'Golden' : 'Explosive',
+            stealthDetection: true,
+            airTargeting: false,
+            ignoreResistances: t.topLevel >= 4,
+            stunDuration: 0,
+            isFlying: true,
+            unitLayer: 'air',
+            flightAltitude: 15.5,
+            aaEvasionPct: 0.35,
+            unitRole: 'ac130',
+            patrolAngle: 0,
+            lastShotTime: -10,
+            pathIndex: 0,
+            waypointIndex: 0,
+            color: '#F59E0B',
+            size: 27,
+            angle: 0,
+          });
+        }
       }
 
       const stats = this.getEffectiveTowerStats(t);
@@ -3302,7 +4168,7 @@ export class GameSimulation {
           }
         }
 
-        if (stats.spawnSlots.length > 0) {
+        if (stats.spawnSlots.length > 0 && !(t.defId === 'boneyard' && (t.boneyardState?.planesDestroyedTimer ?? 0) > 0)) {
           const soulBoost =
             stats.isSoulHarvester && (t.souls ?? 0) >= 2 ? 1.75 : 1.0;
 
@@ -3394,7 +4260,88 @@ export class GameSimulation {
         }
       }
 
-      // Combat targeting & firing (pure spawners / Tactical Radar have canTowerAttack: false)
+      // Arc Scientist: unit repair + bio-tether beam tracking
+      if (t.defId === 'arc_scientist') {
+        if (stats.repairBeamPerSec > 0) {
+          for (const u of this.units) {
+            if (!u.isDropship && !u.stationary && u.hp < u.maxHp && Math.hypot(u.x - t.x, u.y - t.y) <= stats.range) {
+              u.hp = Math.min(u.maxHp, u.hp + stats.repairBeamPerSec * dt);
+            }
+          }
+        }
+        const linkedTarget = t.linkedTargetUid ? this.towers.find((x) => x.uid === t.linkedTargetUid && x.rebuildTimer <= 0) : undefined;
+        t.lastBeamTargets = linkedTarget && Math.hypot(linkedTarget.x - t.x, linkedTarget.y - t.y) <= stats.range + 40
+          ? [{ x: linkedTarget.x, y: linkedTarget.y }]
+          : [];
+      }
+
+      // Medical Automaton: multi-target Serum repair beams (towers + units + Barricade Wall)
+      if (stats.repairBeamCount > 0 && stats.repairBeamPerSec > 0) {
+        const beamTargets: { x: number; y: number }[] = [];
+        const damagedTowers = this.towers
+          .filter((ally) => {
+            if (ally.uid === t.uid || ally.rebuildTimer > 0) return false;
+            const aDef = getTowerById(ally.defId);
+            if (aDef?.baseStats.noHeal) return false;
+            const hasDebuff = Boolean(ally.burnTimer > 0 || (ally.radiationTimer ?? 0) > 0 || (ally.dreadCurseTimer ?? 0) > 0 || ally.stunTimer > 0);
+            const needsHeal = ally.hp < ally.maxHp || (ally.maxShield > 0 && ally.shield < ally.maxShield) || hasDebuff;
+            return needsHeal && Math.hypot(ally.x - t.x, ally.y - t.y) <= stats.range;
+          })
+          .sort((a, b) => a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp));
+
+        for (const ally of damagedTowers) {
+          if (beamTargets.length >= stats.repairBeamCount) break;
+          ally.hp = Math.min(ally.maxHp, ally.hp + stats.repairBeamPerSec * dt);
+          if (ally.maxShield > 0) {
+            ally.shield = Math.min(ally.maxShield, ally.shield + stats.repairBeamPerSec * 0.65 * dt);
+          }
+          ally.burnTimer = 0;
+          ally.radiationTimer = 0;
+          ally.dreadCurseTimer = 0;
+          ally.stunTimer = Math.min(ally.stunTimer, 0.15);
+          beamTargets.push({ x: ally.x, y: ally.y });
+        }
+
+        if (beamTargets.length < stats.repairBeamCount) {
+          const damagedUnits = this.units
+            .filter((u) => !u.isDropship && !u.stationary && u.hp < u.maxHp && Math.hypot(u.x - t.x, u.y - t.y) <= stats.range)
+            .sort((a, b) => a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp));
+          for (const u of damagedUnits) {
+            if (beamTargets.length >= stats.repairBeamCount) break;
+            u.hp = Math.min(u.maxHp, u.hp + stats.repairBeamPerSec * dt);
+            beamTargets.push({ x: u.x, y: u.y });
+          }
+        }
+
+        if (
+          this.eventId === 'event_fp_refugees' &&
+          this.barricadeWallMaxHp > 0 &&
+          this.barricadeWallHp < this.barricadeWallMaxHp &&
+          stats.repairWallPerSec > 0 &&
+          Math.hypot(this.barricadeWallX - t.x, this.barricadeWallY - t.y) <= stats.range + 90
+        ) {
+          this.barricadeWallHp = Math.min(this.barricadeWallMaxHp, this.barricadeWallHp + stats.repairWallPerSec * dt);
+          if (beamTargets.length < stats.repairBeamCount) {
+            beamTargets.push({ x: this.barricadeWallX, y: this.barricadeWallY });
+          }
+        }
+        t.lastBeamTargets = beamTargets;
+      }
+
+      // Snowpiercer / The Titan Frost Shield refresh aura on friendly units in range
+      if (stats.frostShieldAmount > 0 && (t.defId === 'snowpiercer' || t.defId === 'the_titan')) {
+        for (const u of this.units) {
+          if (u.isDropship || u.stationary || u.isCoalSled) continue;
+          if (Math.hypot(u.x - t.x, u.y - t.y) <= Math.max(stats.range, 210)) {
+            const cap = Math.max(u.maxShield ?? 0, stats.frostShieldAmount);
+            u.maxShield = cap;
+            u.shield = Math.min(cap, (u.shield ?? 0) + Math.max(45, stats.frostShieldAmount * 0.18) * dt);
+            u.shieldSlowOnBreak = Math.max(u.shieldSlowOnBreak ?? 0, 0.35);
+          }
+        }
+      }
+
+      // Combat targeting & firing (pure spawners / Tactical Radar / Arc Scientist / Medical Automaton skip)
       if (!stats.canTowerAttack || stats.damage <= 0 || stats.fireRate <= 0) continue;
 
       const target = this.pickTargetForTower(t, stats);
@@ -4137,17 +5084,62 @@ export class GameSimulation {
       return;
     }
 
-    // Hangar, Sky Fortress, Aircraft Carrier, T.O.C., Valkyrie Airplanes launch directly from owner base in airborne layer
+    // Hangar, Sky Fortress, Aircraft Carrier, Boneyard, Evolved Hangar/Apache, Omega Hangar air units launch from owner tower
     const spawnAtBaseAir = Boolean(
       (cfg.isFlying || unitLayer === 'air') &&
         (owner.defId === 'hangar' ||
           owner.defId === 'sky_fortress' ||
           owner.defId === 'aircraft_carrier' ||
           owner.defId === 'valkyrie_super_gunship' ||
+          owner.defId === 'boneyard' ||
+          owner.defId === 'evolved_hangar' ||
+          owner.defId === 'omega_hangar' ||
+          owner.defId === 'evolved_helicopter' ||
           cfg.unitRole === 'ac130' ||
           cfg.unitRole === 'vtol' ||
-          cfg.unitRole === 'gunship')
+          cfg.unitRole === 'gunship' ||
+          cfg.unitRole === 'a10_warthog' ||
+          cfg.unitRole === 'stealth_bomber' ||
+          cfg.unitRole === 'sky_dreadnought' ||
+          cfg.unitRole === 'orbital_interceptor')
     );
+    // Compute Warden Spawner Buff & Frost Shield bonuses for spawned ground/rail/water units
+    let spawnerHpMult = 1.0;
+    let spawnerDmgMult = 1.0;
+    let wardenBuffed = false;
+    const isPrisonOrPolice = ['prison_spawner', 'warden', 'tactical_ops_center', 'barracks'].includes(owner.defId);
+    for (const w of this.towers) {
+      if (w.rebuildTimer > 0 || w.disabledLockTimer > 0 || w.chillLevel >= 100 || w.permanentlyFrozen) continue;
+      const wDef = getTowerById(w.defId);
+      if (!wDef) continue;
+      const wStats = computeTowerStats(wDef, w.topLevel, w.bottomLevel);
+      if (!wStats.spawnerBuffAura) continue;
+      const inGlobalWarden = w.defId === 'warden' && w.bottomLevel >= 5;
+      if (inGlobalWarden || Math.hypot(owner.x - w.x, owner.y - w.y) <= wStats.range + 90) {
+        const pMult = isPrisonOrPolice ? (wStats.spawnerBuffAura.prisonBonusMult ?? 1.0) : 1.0;
+        const hpM = 1 + ((wStats.spawnerBuffAura.hpMult ?? 1) - 1) * pMult;
+        const dmgM = 1 + ((wStats.spawnerBuffAura.dmgMult ?? 1) - 1) * pMult;
+        spawnerHpMult = Math.max(spawnerHpMult, hpM);
+        spawnerDmgMult = Math.max(spawnerDmgMult, dmgM);
+        wardenBuffed = true;
+      }
+    }
+
+    const ownerStatsNow = this.getEffectiveTowerStats(owner);
+    let frostShieldCap = ownerStatsNow.frostShieldAmount;
+    for (const ft of this.towers) {
+      if (ft.rebuildTimer > 0 || (ft.defId !== 'snowpiercer' && ft.defId !== 'the_titan')) continue;
+      const fDef = getTowerById(ft.defId);
+      if (!fDef) continue;
+      const fStats = computeTowerStats(fDef, ft.topLevel, ft.bottomLevel);
+      if (fStats.frostShieldAmount > 0 && Math.hypot(exitPt.x - ft.x, exitPt.y - ft.y) <= Math.max(fStats.range, 240)) {
+        frostShieldCap = Math.max(frostShieldCap, fStats.frostShieldAmount);
+      }
+    }
+
+    const finalHp = Math.round(cfg.hp * spawnerHpMult);
+    const finalDmg = Math.round(cfg.damage * spawnerDmgMult);
+
     this.units.push({
       uid: nextUid('unit'),
       ownerTowerUid: owner.uid,
@@ -4155,10 +5147,14 @@ export class GameSimulation {
       name: cfg.unitName,
       x: spawnAtBaseAir ? owner.x : exitPt.x,
       y: spawnAtBaseAir ? owner.y : exitPt.y,
-      hp: cfg.hp,
-      maxHp: cfg.hp,
+      hp: finalHp,
+      maxHp: finalHp,
+      shield: frostShieldCap > 0 ? frostShieldCap : 0,
+      maxShield: frostShieldCap > 0 ? frostShieldCap : 0,
+      shieldSlowOnBreak: frostShieldCap > 0 ? 0.35 : 0,
+      isWardenBuffed: wardenBuffed,
       speed: cfg.speed,
-      damage: cfg.damage,
+      damage: finalDmg,
       fireRate: cfg.fireRate,
       fireCooldown: 0,
       range: cfg.range,
@@ -4172,6 +5168,7 @@ export class GameSimulation {
       unitLayer,
       flightAltitude: cfg.flightAltitude,
       orbitRadius: cfg.orbitRadius,
+      aaEvasionPct: cfg.aaEvasionPct,
       isKamikazeDrone: Boolean(cfg.isKamikazeDrone),
       isTrain: Boolean(cfg.isTrain),
       isMech,
@@ -4477,7 +5474,7 @@ export class GameSimulation {
       } else if (
         (u.isFlying || u.unitLayer === 'air') &&
         u.unitRole &&
-        ['fighter', 'bomber', 'awacs', 'vtol', 'ac130', 'gunship'].includes(u.unitRole)
+        ['fighter', 'bomber', 'awacs', 'vtol', 'ac130', 'gunship', 'a10_warthog', 'stealth_bomber', 'sky_dreadnought', 'orbital_interceptor'].includes(u.unitRole)
       ) {
         // === AIRBORNE AIRPLANE / AC-130 / VTOL ORBIT & HUNT BEHAVIOR ===
         const hasPatrol =
@@ -4492,10 +5489,9 @@ export class GameSimulation {
         let orbitRad = 95;
 
         if (u.unitRole === 'ac130') {
-          // Map-wide orbit: circles the whole arena, never tightly around the tower or ground units.
-          orbitCx = ARENA_WIDTH * 0.5;
-          orbitCy = ARENA_HEIGHT * 0.5;
-          orbitRad = Math.min(ARENA_WIDTH, ARENA_HEIGHT) * 0.5;
+          orbitCx = owner?.boneyardState?.orbitCenter?.x ?? ARENA_WIDTH * 0.5;
+          orbitCy = owner?.boneyardState?.orbitCenter?.y ?? ARENA_HEIGHT * 0.5;
+          orbitRad = owner?.defId === 'boneyard' ? 148 : Math.min(ARENA_WIDTH, ARENA_HEIGHT) * 0.5;
         } else if (u.unitRole === 'vtol') {
           if (u.huntBoss) {
             const bossOrStrongest = this.pickGlobalPriorityEnemy();
@@ -4566,7 +5562,7 @@ export class GameSimulation {
           u.range > 75 && u.fireRate > 0 && u.damage > 0 && !u.isFlying && !u.isTrain && !u.isCoalSled && u.unitRole !== 'scientist_convoy';
         u.isHoldingLine = Boolean(hasHoldBuff && targetInRange && isRangedSpawnerUnit);
 
-        if (u.isCoalSled || u.unitRole === 'scientist_convoy') {
+        if (u.isCoalSled || u.unitRole === 'scientist_convoy' || u.isRefugeeGroup) {
           if (u.waypointIndex < path.length) {
             const wp = path[u.waypointIndex];
             const dx = wp.x - u.x;
@@ -4591,6 +5587,11 @@ export class GameSimulation {
               this.cash += 1200;
               this.addFloatingText(u.x, u.y - 24, 'SCIENTIST EXTRACTED +$1,200!', '#22D3EE');
               this.setBanner('LEAD SCIENTIST RESCUED! +$1,200 RESEARCH BONUS', 3.5);
+              soundEngine.playCash();
+            } else if (u.isRefugeeGroup) {
+              this.refugeesSaved += 1;
+              this.cash += 200;
+              this.addFloatingText(u.x, u.y - 24, `REFUGEES BOARDED TITAN (${this.refugeesSaved}/${this.refugeesTotal}) +$200`, '#FDE047');
               soundEngine.playCash();
             } else {
               this.cash += 450;
@@ -4627,11 +5628,53 @@ export class GameSimulation {
 
       // Fire while advancing, flying, patrolling water, hovering, or holding the line
       if (u.fireRate > 0 && u.damage > 0) {
+        let effDamage = u.damage;
+        let effRate = u.fireRate;
+        let effSplash = u.splashRadius;
+        let effIgnoreRes = u.ignoreResistances;
+        let canFireWeapon = !(owner?.defId === 'boneyard' && owner.holdFire);
+
+        if (u.unitRole === 'ac130' && owner?.defId === 'boneyard' && owner.boneyardState) {
+          const bs = owner.boneyardState;
+          const speedScalar = owner.topLevel >= 2 ? 1.35 : 1.0;
+          if (bs.selectedWeapon === 'minigun') {
+            effDamage = Math.round((78 + owner.topLevel * 32) * (owner.topLevel >= 2 ? 1.35 : 1.0));
+            effRate = 9.0 * speedScalar;
+            effSplash = 22;
+            if (bs.minigunAmmo <= 0) canFireWeapon = false;
+          } else if (bs.selectedWeapon === 'cannon20') {
+            effDamage = Math.round((240 + owner.topLevel * 95) * (owner.topLevel >= 3 ? 1.4 : 1.0));
+            effRate = 3.5 * speedScalar;
+            effSplash = 58;
+            if (bs.cannon20Ammo <= 0) canFireWeapon = false;
+          } else {
+            effDamage = Math.round((950 + owner.topLevel * 380) * (owner.topLevel >= 4 ? 1.45 : 1.0));
+            effRate = 0.9 * speedScalar;
+            effSplash = 92;
+            effIgnoreRes = owner.topLevel >= 4;
+            if (bs.howitzer130Ammo <= 0) canFireWeapon = false;
+          }
+        }
+
         u.fireCooldown -= dt;
-        if (u.fireCooldown <= 0 && targetInRange) {
-          u.fireCooldown = 1 / u.fireRate;
+        if (canFireWeapon && u.fireCooldown <= 0 && targetInRange) {
+          u.fireCooldown = 1 / effRate;
           u.lastShotTime = this.simTime;
-          this.damageEnemy(targetInRange, u.damage, u.damageType, u.ignoreResistances, owner);
+          if (u.unitRole === 'ac130' && owner?.defId === 'boneyard' && owner.boneyardState) {
+            const bs = owner.boneyardState;
+            const reloadMult = owner.topLevel >= 2 ? 0.72 : 1.0;
+            if (bs.selectedWeapon === 'minigun') {
+              bs.minigunAmmo = Math.max(0, bs.minigunAmmo - 1);
+              if (bs.minigunAmmo === 0) bs.minigunReloadTimer = 150 * reloadMult;
+            } else if (bs.selectedWeapon === 'cannon20') {
+              bs.cannon20Ammo = Math.max(0, bs.cannon20Ammo - 1);
+              if (bs.cannon20Ammo === 0) bs.cannon20ReloadTimer = 300 * reloadMult;
+            } else {
+              bs.howitzer130Ammo = Math.max(0, bs.howitzer130Ammo - 1);
+              if (bs.howitzer130Ammo === 0) bs.howitzer130ReloadTimer = 60 * reloadMult;
+            }
+          }
+          this.damageEnemy(targetInRange, effDamage, owner?.topLevel && owner.topLevel >= 5 && u.unitRole === 'ac130' ? 'Golden' : u.damageType, effIgnoreRes, owner);
           if (u.resistanceStripPct && u.resistanceStripPct > 0) {
             targetInRange.resistanceStripPct = Math.max(
               targetInRange.resistanceStripPct,
@@ -4642,13 +5685,13 @@ export class GameSimulation {
             targetInRange.burnDps = Math.max(targetInRange.burnDps, u.burnDps);
             targetInRange.burnTimer = Math.max(targetInRange.burnTimer, 3.0);
           }
-          if (u.splashRadius > 0) {
+          if (effSplash > 0) {
             for (const other of this.enemies) {
               if (
                 other.uid !== targetInRange.uid &&
-                Math.hypot(other.x - targetInRange.x, other.y - targetInRange.y) <= u.splashRadius
+                Math.hypot(other.x - targetInRange.x, other.y - targetInRange.y) <= effSplash
               ) {
-                this.damageEnemy(other, Math.round(u.damage * 0.6), u.damageType, u.ignoreResistances, owner);
+                this.damageEnemy(other, Math.round(effDamage * 0.6), owner?.topLevel && owner.topLevel >= 5 && u.unitRole === 'ac130' ? 'Golden' : u.damageType, effIgnoreRes, owner);
               }
             }
           }
@@ -4659,7 +5702,7 @@ export class GameSimulation {
             y: u.y,
             x2: targetInRange.x,
             y2: targetInRange.y,
-            radius: u.isDropship ? 3.5 : 2,
+            radius: u.isDropship || u.unitRole === 'ac130' ? 3.5 : 2,
             color: u.color,
             life: 0.12,
             maxLife: 0.12,
@@ -4950,35 +5993,53 @@ export class GameSimulation {
           surgeMult = 1 + (BOSS_SURGE_MULT - 1) * ramp;
         }
         const effectiveSpeed = e.speed * (1 - Math.min(0.75, e.slowPct)) * timeFieldMult * surgeMult;
-        const path = this.map.paths[e.pathIndex];
-        if (e.waypointIndex < path.length) {
-          const wp = path[e.waypointIndex];
-          const dx = wp.x - e.x;
-          const dy = wp.y - e.y;
-          const dist = Math.hypot(dx, dy);
-          const step = effectiveSpeed * dt;
-          if (dist <= step) {
-            e.x = wp.x;
-            e.y = wp.y;
-            e.distanceTraveled += dist;
-            e.waypointIndex += 1;
-          } else {
-            e.x += (dx / dist) * step;
-            e.y += (dy / dist) * step;
-            e.distanceTraveled += step;
+        const blockedByBarricade =
+          this.eventId === 'event_fp_refugees' &&
+          this.barricadeWallHp > 0 &&
+          !e.traits.includes('Flying') &&
+          Math.hypot(e.x - this.barricadeWallX, e.y - this.barricadeWallY) <= e.radius + 32;
+
+        if (e.isHostileTower) {
+          // Hostile Corrupted Evolved Towers remain stationary on Space Station deck
+        } else if (blockedByBarricade) {
+          const wallDps = Math.max(35, e.attackDamage || e.baseDamage * 2.5);
+          this.barricadeWallHp = Math.max(0, this.barricadeWallHp - wallDps * dt);
+          if (this.barricadeWallHp <= 0) {
+            this.spawnRing(this.barricadeWallX, this.barricadeWallY, 85, '#F43F5E');
+            this.setBanner('BARRICADE BREACHED! DEFEND REFUGEE CONVOYS & REPAIR WALL!', 4.2);
+            soundEngine.playExplosion();
           }
         } else {
-          // Leaked!
-          if (e.baseDamage > 0) this.hadBaseDamage = true;
-          this.baseHp = Math.max(0, this.baseHp - e.baseDamage);
-          this.enemies.splice(i, 1);
-          soundEngine.playAlert();
-          if (this.baseHp <= 0) {
-            this.phase = 'DEFEAT';
-            this.setBanner('BASE DESTROYED · MISSION FAILED', 8);
-            return;
+          const path = this.map.paths[e.pathIndex];
+          if (e.waypointIndex < path.length) {
+            const wp = path[e.waypointIndex];
+            const dx = wp.x - e.x;
+            const dy = wp.y - e.y;
+            const dist = Math.hypot(dx, dy);
+            const step = effectiveSpeed * dt;
+            if (dist <= step) {
+              e.x = wp.x;
+              e.y = wp.y;
+              e.distanceTraveled += dist;
+              e.waypointIndex += 1;
+            } else {
+              e.x += (dx / dist) * step;
+              e.y += (dy / dist) * step;
+              e.distanceTraveled += step;
+            }
+          } else {
+            // Leaked!
+            if (e.baseDamage > 0) this.hadBaseDamage = true;
+            this.baseHp = Math.max(0, this.baseHp - e.baseDamage);
+            this.enemies.splice(i, 1);
+            soundEngine.playAlert();
+            if (this.baseHp <= 0) {
+              this.phase = 'DEFEAT';
+              this.setBanner('BASE DESTROYED · MISSION FAILED', 8);
+              return;
+            }
+            continue;
           }
-          continue;
         }
       }
 
@@ -5003,6 +6064,211 @@ export class GameSimulation {
                 return;
               }
             }
+          }
+        }
+      }
+
+      // Mini-Boss & Big-Enemy Anti-Unit Combat (strikes Spawner AlliedUnits & Refugees directly!)
+      if (
+        e.unitAttackType &&
+        e.unitAttackType !== 'none' &&
+        (e.unitAttackDamage ?? 0) > 0 &&
+        (e.unitAttackRange ?? 0) > 0 &&
+        e.freezeTimer <= 0 &&
+        e.stunTimer <= 0 &&
+        (e.radarJamTimer ?? 0) <= 0
+      ) {
+        e.unitAttackTimer = (e.unitAttackTimer ?? 0.5) - dt;
+        if (e.unitAttackTimer <= 0) {
+          let bestUnit: AlliedUnit | null = null;
+          let bestDist = Infinity;
+          for (const u of this.units) {
+            if (
+              u.isDropship ||
+              u.stationary ||
+              u.isCoalSled ||
+              u.unitRole === 'scientist_convoy' ||
+              (u.isSubmerged && (u.isCloakedTimer ?? 0) > 0)
+            ) {
+              continue;
+            }
+            if ((u.unitLayer === 'air' || u.isFlying) && !e.traits.includes('Flying') && e.unitAttackType !== 'ranged') {
+              continue;
+            }
+            const d = Math.hypot(u.x - e.x, u.y - e.y);
+            if (d <= (e.unitAttackRange ?? 120) + u.size && d < bestDist) {
+              bestDist = d;
+              bestUnit = u;
+            }
+          }
+          if (bestUnit) {
+            e.unitAttackTimer = e.unitAttackCooldown ?? 1.8;
+            e.lastUnitAttackTime = this.simTime;
+            e.lastUnitTargetX = bestUnit.x;
+            e.lastUnitTargetY = bestUnit.y;
+
+            if (bestUnit.ignoreFirstHit && !bestUnit.firstHitIgnored) {
+              bestUnit.firstHitIgnored = true;
+              this.addFloatingText(bestUnit.x, bestUnit.y - 18, 'SUB EVADED!', '#38BDF8');
+            } else {
+              let dmgRem = e.unitAttackDamage ?? 120;
+              const prevShield = bestUnit.shield ?? 0;
+              if (prevShield > 0) {
+                const absorbed = Math.min(prevShield, dmgRem);
+                bestUnit.shield = prevShield - absorbed;
+                dmgRem -= absorbed;
+                if (prevShield > 0 && bestUnit.shield <= 0 && bestUnit.shieldSlowOnBreak) {
+                  for (const enemyNear of this.enemies) {
+                    if (Math.hypot(enemyNear.x - bestUnit.x, enemyNear.y - bestUnit.y) <= 95 + enemyNear.radius) {
+                      enemyNear.slowPct = Math.max(enemyNear.slowPct, bestUnit.shieldSlowOnBreak);
+                      enemyNear.slowTimer = Math.max(enemyNear.slowTimer, 3.0);
+                    }
+                  }
+                  this.effects.push({
+                    uid: nextUid('fx'),
+                    type: 'frost_shield_burst',
+                    x: bestUnit.x,
+                    y: bestUnit.y,
+                    radius: 95,
+                    color: '#7DD3FC',
+                    life: 0.45,
+                    maxLife: 0.45,
+                  });
+                }
+              }
+              if (dmgRem > 0) {
+                bestUnit.hp -= dmgRem;
+              }
+            }
+
+            if (e.unitAttackType === 'ranged') {
+              this.effects.push({
+                uid: nextUid('fx'),
+                type: 'tracer',
+                x: e.x,
+                y: e.y,
+                x2: bestUnit.x,
+                y2: bestUnit.y,
+                radius: 3,
+                color: e.accentColor || '#F43F5E',
+                life: 0.16,
+                maxLife: 0.16,
+              });
+            } else {
+              this.effects.push({
+                uid: nextUid('fx'),
+                type: 'shockwave',
+                x: bestUnit.x,
+                y: bestUnit.y,
+                radius: 42,
+                color: e.accentColor || '#F97316',
+                life: 0.3,
+                maxLife: 0.3,
+              });
+            }
+
+            if (bestUnit.hp <= 0) {
+              const uOwner = this.towers.find((t) => t.uid === bestUnit!.ownerTowerUid);
+              this.detonateUnitCore(bestUnit, uOwner);
+              this.effects.push({
+                uid: nextUid('fx'),
+                type: 'explosion',
+                x: bestUnit.x,
+                y: bestUnit.y,
+                radius: 30,
+                color: bestUnit.color,
+                life: 0.35,
+                maxLife: 0.35,
+              });
+              this.effects.push({
+                uid: nextUid('fx'),
+                type: 'debris',
+                x: bestUnit.x,
+                y: bestUnit.y,
+                radius: 26,
+                color: bestUnit.color,
+                life: 0.6,
+                maxLife: 0.6,
+              });
+              if (bestUnit.isRefugeeGroup) {
+                this.addFloatingText(bestUnit.x, bestUnit.y - 22, 'REFUGEE GROUP LOST!', '#F43F5E');
+              }
+              const uIdx = this.units.findIndex((u) => u.uid === bestUnit!.uid);
+              if (uIdx !== -1) this.units.splice(uIdx, 1);
+            }
+          } else {
+            e.unitAttackTimer = 0.35;
+          }
+        }
+      }
+
+      // Dedicated Anti-Air Enemy Combat (Flak Trooper, Sky-Hunter Drone, SAM Carrier, Orbital AA Phalanx, Helena)
+      if (
+        e.isAntiAir &&
+        (e.antiAirDamage ?? 0) > 0 &&
+        (e.antiAirRange ?? 0) > 0 &&
+        e.freezeTimer <= 0 &&
+        e.stunTimer <= 0 &&
+        (e.radarJamTimer ?? 0) <= 0
+      ) {
+        e.antiAirTimer = (e.antiAirTimer ?? 0.65) - dt;
+        if (e.antiAirTimer <= 0) {
+          let bestAir: AlliedUnit | null = null;
+          let bestAirDist = Infinity;
+          for (const u of this.units) {
+            if (!(u.unitLayer === 'air' || u.isFlying)) continue;
+            if (u.ownerTowerUid === 'env_support_ac130' || u.isDropship) continue;
+            const d = Math.hypot(u.x - e.x, u.y - e.y);
+            if (d <= (e.antiAirRange ?? 210) + u.size && d < bestAirDist) {
+              bestAirDist = d;
+              bestAir = u;
+            }
+          }
+          if (bestAir) {
+            e.antiAirTimer = e.antiAirCooldown ?? 1.6;
+            e.antiAirTargetUid = bestAir.uid;
+            this.effects.push({
+              uid: nextUid('fx'),
+              type: 'tracer',
+              x: e.x,
+              y: e.y,
+              x2: bestAir.x,
+              y2: bestAir.y,
+              radius: 2.8,
+              color: '#FB7185',
+              life: 0.16,
+              maxLife: 0.16,
+            });
+            if (Math.random() < (bestAir.aaEvasionPct ?? 0)) {
+              this.addFloatingText(bestAir.x, bestAir.y - 18, 'EVADE', '#38BDF8');
+            } else {
+              let aaRem = e.antiAirDamage ?? 95;
+              const prevSh = bestAir.shield ?? 0;
+              if (prevSh > 0) {
+                const abs = Math.min(prevSh, aaRem);
+                bestAir.shield = prevSh - abs;
+                aaRem -= abs;
+              }
+              if (aaRem > 0) bestAir.hp -= aaRem;
+              if (bestAir.hp <= 0) {
+                const uOwner = this.towers.find((t) => t.uid === bestAir!.ownerTowerUid);
+                this.detonateUnitCore(bestAir, uOwner);
+                this.effects.push({
+                  uid: nextUid('fx'),
+                  type: 'explosion',
+                  x: bestAir.x,
+                  y: bestAir.y,
+                  radius: 34,
+                  color: '#F43F5E',
+                  life: 0.4,
+                  maxLife: 0.4,
+                });
+                const uIdx = this.units.findIndex((u) => u.uid === bestAir!.uid);
+                if (uIdx !== -1) this.units.splice(uIdx, 1);
+              }
+            }
+          } else {
+            e.antiAirTimer = 0.4;
           }
         }
       }
@@ -5233,7 +6499,33 @@ export class GameSimulation {
 
       if (dist <= step + 6) {
         if (p.targetIsTower) {
-          this.resolveEnemyProjectileHit(p);
+          let intercepted = false;
+          for (const bz of this.towers) {
+            if (bz.defId !== 'bastion_zero' || bz.rebuildTimer > 0 || bz.stunTimer > 0 || bz.chillLevel >= 100) continue;
+            const bzStats = this.getEffectiveTowerStats(bz);
+            if (bzStats.ciwsInterceptChance > 0 && Math.hypot(bz.x - p.targetX, bz.y - p.targetY) <= bzStats.range + 30) {
+              if (Math.random() < bzStats.ciwsInterceptChance) {
+                intercepted = true;
+                this.effects.push({
+                  uid: nextUid('fx'),
+                  type: 'beam',
+                  x: bz.x,
+                  y: bz.y,
+                  x2: p.x,
+                  y2: p.y,
+                  radius: 3,
+                  color: '#10B981',
+                  life: 0.16,
+                  maxLife: 0.16,
+                });
+                this.addFloatingText(p.x, p.y - 12, 'CIWS INTERCEPT!', '#34D399');
+                break;
+              }
+            }
+          }
+          if (!intercepted) {
+            this.resolveEnemyProjectileHit(p);
+          }
         } else {
           this.resolveTowerProjectileHit(p);
         }
@@ -5657,6 +6949,23 @@ export class GameSimulation {
       owner.totalDamage += actualDealt;
     }
 
+    // The Tiqqun Boss Hit Bounty (when Boss takes direct damage)
+    if (e.traits.includes('Boss') && actualDealt > 0 && !silent) {
+      let bossBounty = 0;
+      for (const tiq of this.towers) {
+        if (tiq.defId !== 'tiqqun' || tiq.rebuildTimer > 0 || tiq.chillLevel >= 100) continue;
+        const ts = this.getEffectiveTowerStats(tiq);
+        if (ts.dlsBossHitBounty > bossBounty) bossBounty = ts.dlsBossHitBounty;
+      }
+      if (bossBounty > 0) {
+        this.cash += bossBounty;
+        if (this.simTime - this.lastBossBountyFxTime >= 0.45) {
+          this.lastBossBountyFxTime = this.simTime;
+          this.addFloatingText(e.x, e.y - e.radius - 16, `+$${bossBounty} DLS`, '#FACC15');
+        }
+      }
+    }
+
     if (!silent && finalDmg >= 4) {
       const color =
         dmgType === 'Golden'
@@ -5673,20 +6982,34 @@ export class GameSimulation {
 
     if (e.hp <= 0) {
       this.totalKills += 1;
-      const totalReward = e.cashReward + bountyPerKill;
+      let dlsKillBonusPct = 0;
+      for (const tiq of this.towers) {
+        if (tiq.defId !== 'tiqqun' || tiq.rebuildTimer > 0 || tiq.chillLevel >= 100) continue;
+        const ts = this.getEffectiveTowerStats(tiq);
+        dlsKillBonusPct = Math.min(1.0, dlsKillBonusPct + ts.dlsKillBonusPct);
+      }
+      const totalReward = Math.round(e.cashReward * (1 + dlsKillBonusPct)) + bountyPerKill;
       this.cash += totalReward;
       if (owner) {
         owner.kills += 1;
         if (bountyPerKill > 0) owner.cashGenerated += bountyPerKill;
       }
 
-      // Soul Harbinger harvests Souls from nearby deaths
+      // Soul Harbinger harvests Souls & Arc Scientist builds Bio-Link kill stacks
       for (const sh of this.towers) {
         if (sh.defId === 'soul_harbinger' && sh.rebuildTimer <= 0) {
           const shStats = this.getEffectiveTowerStats(sh);
           if (Math.hypot(sh.x - e.x, sh.y - e.y) <= shStats.range + 45) {
             const gain = e.traits.includes('Boss') ? 4 : 1;
             sh.souls = Math.min(shStats.soulMaxCapacity, (sh.souls ?? 0) + gain);
+          }
+        } else if (sh.defId === 'arc_scientist' && sh.rebuildTimer <= 0 && sh.linkedTargetUid) {
+          const shStats = this.getEffectiveTowerStats(sh);
+          if (
+            (owner && owner.uid === sh.linkedTargetUid) ||
+            Math.hypot(sh.x - e.x, sh.y - e.y) <= shStats.range + 45
+          ) {
+            sh.killLinkKills = Math.min(40, (sh.killLinkKills ?? 0) + 1);
           }
         }
       }
@@ -5734,13 +7057,24 @@ export class GameSimulation {
     }
   }
 
-  /** Orbital Gunship: applies or removes the air buff on friendly air units and reveals Stealth while it is on station. */
+  /** Orbital Gunship & Omega Hangar: applies/removes air buffs on friendly air units and reveals Stealth. */
   private updateAirBuff() {
     const gunship = this.orbitalGunshipUid
       ? this.units.find((u) => u.uid === this.orbitalGunshipUid)
       : undefined;
     const active = Boolean(gunship);
     if (!active) this.orbitalGunshipUid = null;
+
+    let bestOmegaAirBuff = 0;
+    let bestOmegaEvasion = 0;
+    for (const oh of this.towers) {
+      if (oh.defId !== 'omega_hangar' || oh.rebuildTimer > 0 || oh.chillLevel >= 100) continue;
+      const oStats = this.getEffectiveTowerStats(oh);
+      const ascentBonus = oh.isOrbitalStationMode ? 0.1 : 0;
+      bestOmegaAirBuff = Math.max(bestOmegaAirBuff, oStats.omegaAirBuffPct + ascentBonus);
+      bestOmegaEvasion = Math.max(bestOmegaEvasion, oStats.omegaAaEvasionPct + ascentBonus);
+    }
+
     for (const u of this.units) {
       if (!(u.isFlying || u.unitLayer === 'air')) continue;
       if (active && !u.airBuffed) {
@@ -5753,6 +7087,16 @@ export class GameSimulation {
         u.fireRate /= 1.25;
         u.range /= 1.15;
         u.airBuffed = false;
+      }
+
+      if (bestOmegaAirBuff > 0 && !u.isAirBuffedOmega) {
+        u.damage = Math.round(u.damage * (1 + bestOmegaAirBuff));
+        u.isAirBuffedOmega = true;
+      } else if (bestOmegaAirBuff <= 0 && u.isAirBuffedOmega) {
+        u.isAirBuffedOmega = false;
+      }
+      if (u.ownerTowerUid !== 'env_support_ac130') {
+        u.aaEvasionPct = Math.min(0.85, Math.max(u.aaEvasionPct ?? 0, bestOmegaEvasion));
       }
     }
     if (active) {
@@ -5843,6 +7187,16 @@ export class GameSimulation {
           ? 0
           : Math.max(0, Math.ceil(8 - this.waveElapsed));
 
+    const arksAliveCount = this.seedlingArks.filter((a) => a.alive).length;
+    const cutTrainsRescued = this.cutTrains.filter((c) => c.rescued).length;
+    let eventRewardScalePct = 100;
+    if (this.eventId === 'event_fp_arks') {
+      const table = [0, 40, 55, 70, 85, 100];
+      eventRewardScalePct = table[Math.max(0, Math.min(5, arksAliveCount))] ?? 100;
+    } else if (this.eventId === 'event_fp_surge') {
+      eventRewardScalePct = cutTrainsRescued < 2 ? 50 : cutTrainsRescued < 6 ? 75 : 100;
+    }
+
     return {
       realm: this.realm,
       supplyCrates: this.supplyCrates.map((c) => ({ uid: c.uid, value: c.value, life: c.life })),
@@ -5885,6 +7239,31 @@ export class GameSimulation {
       scientistEscortHp: this.eventId === 'event_evolutions' ? this.scientistEscortHp : undefined,
       scientistEscortMaxHp: this.eventId === 'event_evolutions' ? this.scientistEscortMaxHp : undefined,
       scientistRescued: this.eventId === 'event_evolutions' ? this.scientistRescued : undefined,
+      seedlingArks: this.eventId === 'event_fp_arks' ? this.seedlingArks.map((a) => ({ ...a })) : undefined,
+      arksAliveCount: this.eventId === 'event_fp_arks' ? arksAliveCount : undefined,
+      arksTotal: this.eventId === 'event_fp_arks' ? this.seedlingArks.length : undefined,
+      barricadeWallHp: this.eventId === 'event_fp_refugees' ? Math.ceil(this.barricadeWallHp) : undefined,
+      barricadeWallMaxHp: this.eventId === 'event_fp_refugees' ? this.barricadeWallMaxHp : undefined,
+      barricadeWallPos: this.eventId === 'event_fp_refugees' ? { x: this.barricadeWallX, y: this.barricadeWallY } : undefined,
+      barricadeWallRepairCost: this.eventId === 'event_fp_refugees' ? this.barricadeWallRepairCost : undefined,
+      refugeesSaved: this.eventId === 'event_fp_refugees' ? this.refugeesSaved : undefined,
+      refugeesRequired: this.eventId === 'event_fp_refugees' ? this.refugeesRequired : undefined,
+      refugeesTotal: this.eventId === 'event_fp_refugees' ? this.refugeesTotal : undefined,
+      refugeesSpawned: this.eventId === 'event_fp_refugees' ? this.refugeesSpawned : undefined,
+      site113GeneratorLevel: this.eventId === 'event_fp_last_autumn' ? this.site113GeneratorLevel : undefined,
+      site113GeneratorUpgradeCost: this.eventId === 'event_fp_last_autumn' ? this.site113GeneratorUpgradeCost : undefined,
+      autumnSeasonLabel: this.eventId === 'event_fp_last_autumn' ? this.autumnSeasonLabel : undefined,
+      autumnTempC: this.eventId === 'event_fp_last_autumn' ? this.coldStageTemp : undefined,
+      cutTrains: this.eventId === 'event_fp_surge' ? this.cutTrains.map((c) => ({ ...c })) : undefined,
+      cutTrainsRescued: this.eventId === 'event_fp_surge' ? cutTrainsRescued : undefined,
+      cutTrainsTotal: this.eventId === 'event_fp_surge' ? this.cutTrains.length : undefined,
+      eventRewardScalePct,
+      isSpaceStationEvent: this.eventId === 'event_space_station',
+      spaceStationTimeLeft: this.eventId === 'event_space_station' ? this.spaceStationTimeLeft : undefined,
+      spaceStationEscalationTier: this.eventId === 'event_space_station' ? this.spaceStationEscalationTier : undefined,
+      hostileEvolvedTowersAlive: this.enemies.filter((e) => e.isHostileTower).length,
+      mastermindArrived: this.mastermindArrived,
+      tiqqunSectorBonus: this.towers.reduce((maxB, t) => Math.max(maxB, t.defId === 'tiqqun' ? t.bottomLevel : 0), 0),
       secretTracker: {
         hadBaseDamage: this.hadBaseDamage,
         towerDeaths: this.towerDeaths,

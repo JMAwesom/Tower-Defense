@@ -1111,6 +1111,53 @@ export function buildTerrain3D(map: MapDefinition): BuiltTerrain3D {
       canopy.position.set(px + (px > 0 ? -0.35 : 0.35), 4.65, pz);
       root.add(mound, trunk, canopy);
     }
+  } else if (map.eventId === 'event_space_station') {
+    // Horizon Orbital Space Station Deck: Outer Docking Ring, Cyan Containment Trusses & Horizon Shuttles
+    const hullMat = getStdMat('#1E293B', { metalness: 0.82, roughness: 0.26 });
+    const cyanGlow = getStdMat('#22D3EE', { emissive: '#0EA5E9', emissiveIntensity: 1.65 });
+    const crimsonGlow = getStdMat('#EF4444', { emissive: '#DC2626', emissiveIntensity: 1.4 });
+    // Deep-space orbital ring encircling station deck
+    const outerRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(68, 1.25, 8, 48)), hullMat);
+    outerRing.rotation.x = Math.PI / 2;
+    outerRing.position.y = -3.8;
+    const neonRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(67.2, 0.28, 6, 48)), cyanGlow);
+    neonRing.rotation.x = Math.PI / 2;
+    neonRing.position.y = -3.1;
+    root.add(outerRing, neonRing);
+    // 4 Corner Containment Trusses & Hostile Security Pylons
+    for (const [tx, tz] of [[-52, -28], [52, -28], [-52, 28], [52, 28]]) {
+      const pylon = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.4, 8.2, 2.4)), hullMat);
+      pylon.position.set(tx, 4.1, tz);
+      pylon.castShadow = true;
+      const strip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.55, 0.45, 2.55)), crimsonGlow);
+      strip.position.set(tx, 7.6, tz);
+      root.add(pylon, strip);
+    }
+  } else if (map.eventId === 'event_fp_last_autumn') {
+    // Site 113 Excavation Crane Towers & Steel Scaffolding
+    const steelScaffold = getStdMat('#475569', { metalness: 0.72, roughness: 0.35 });
+    const amberBeacon = getStdMat('#F59E0B', { emissive: '#D97706', emissiveIntensity: 1.4 });
+    for (const [sx, sz] of [[-48, -26], [48, -26], [-48, 26], [48, 26]]) {
+      const crane = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 8.5, 1.6)), steelScaffold);
+      crane.position.set(sx, 4.25, sz);
+      crane.castShadow = true;
+      const arm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.5, 0.65, 0.85)), steelScaffold);
+      arm.position.set(sx + (sx > 0 ? -2.2 : 2.2), 8.2, sz);
+      const lamp = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.42, 8, 6)), amberBeacon);
+      lamp.position.set(sx, 8.85, sz);
+      root.add(crane, arm, lamp);
+    }
+  } else if (map.eventId === 'event_fp_arks' || map.eventId === 'event_fp_refugees' || map.eventId === 'event_fp_surge') {
+    // Frostpunk Outer Snow-Drifts & Steam-Pipe Conduits
+    const pipeMat = getStdMat('#64748B', { metalness: 0.75, roughness: 0.35 });
+    const iceMat = getStdMat('#BAE6FD', { roughness: 0.28, transparent: true, opacity: 0.85 });
+    for (const [px, pz] of [[-54, -27], [54, -27], [-54, 27], [54, 27]]) {
+      const spire = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.4, 6.2, 5)), iceMat);
+      spire.position.set(px, 3.0, pz);
+      const vent = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.42, 0.52, 4.2, 8)), pipeMat);
+      vent.position.set(px * 0.86, 2.1, pz * 0.86);
+      root.add(spire, vent);
+    }
   }
 
   return {

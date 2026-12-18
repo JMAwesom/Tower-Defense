@@ -17,6 +17,7 @@ export type TerrainType =
   | 'AirCliff'
   | 'LandCliff'
   | 'Railroad'
+  | 'LandRailNaval'
   | 'LandCliffNavalAir';
 
 export type DamageType =
@@ -87,7 +88,21 @@ export type AbilityEffectType =
   | 'lifeguard_rescue'
   | 'polar_blizzard_charge'
   | 'oil_ignition'
-  | 'radar_jam';
+  | 'radar_jam'
+  | 'titan_frost_overdrive'
+  | 'warden_lockdown'
+  | 'glacial_aegis_surge'
+  | 'arc_bio_link'
+  | 'adrenaline_bloom'
+  | 'emergency_grid_restore'
+  | 'tiqqun_vohle_overclock'
+  | 'omega_orbital_ascent'
+  | 'boneyard_scramble'
+  | 'boneyard_hold_fire'
+  | 'boneyard_set_orbit'
+  | 'archangel_hammer_of_dawn'
+  | 'kronos_stasis_singularity'
+  | 'bastion_aegis_dome';
 
 export interface AbilityDefinition {
   id: string;
@@ -199,8 +214,13 @@ export interface UnitSpawnConfig {
     | 'submarine'
     | 'boat'
     | 'gunship'
-    | 'snow_express';
+    | 'snow_express'
+    | 'a10_warthog'
+    | 'stealth_bomber'
+    | 'sky_dreadnought'
+    | 'orbital_interceptor';
   dropshipPayload?: DropshipPayloadItem[];
+  aaEvasionPct?: number;
   resistanceStripPct?: number;
   warmthRadius?: number;
   explodeOnDeathDamage?: number;
@@ -322,6 +342,20 @@ export interface TowerBaseStats {
   markDamageBonusPct?: number; // Sniper 0.10, Coastal Battery Spotted Shells 0.20
   multiLockCount?: number; // Evolved Missile Trooper multi-lock (4 targets at once)
   cloakTargets?: 'all' | 'submarine';
+  frostShieldAmount?: number;
+  spawnerBuffAura?: { hpMult?: number; dmgMult?: number; cadenceMult?: number; prisonBonusMult?: number };
+  repairBeamCount?: number;
+  repairBeamPerSec?: number;
+  repairWallPerSec?: number;
+  bioLinkDmgPerKill?: number;
+  bioLinkMaxDmgPct?: number;
+  bioLinkMaxFireRatePct?: number;
+  dlsKillBonusPct?: number;
+  dlsBossHitBounty?: number;
+  tiqqunLimitBoosts?: { standard: number; elite: number; mo: number };
+  ciwsInterceptChance?: number;
+  omegaAirBuffPct?: number;
+  omegaAaEvasionPct?: number;
   buffAura?: BuffAuraConfig;
   spawnsUnit?: UnitSpawnConfig;
   spawnSlots?: UnitSpawnConfig[];
@@ -413,6 +447,19 @@ export interface UpgradeTier {
   droneSwarmConfig?: { count: number; stunAirDuration: number; damage: number };
   zeppelinSensorConfig?: { radius: number; pulseInterval?: number; globalPulseDuration?: number; permanentReveal?: boolean };
   landingCraftConfig?: { troopCount: number; unitHpAdd: number; beachBarrageDamage?: number; beachBarrageRadius?: number };
+  frostShieldAmountAdd?: number;
+  spawnerBuffAuraOverride?: { hpMult?: number; dmgMult?: number; cadenceMult?: number; prisonBonusMult?: number };
+  repairBeamCountAdd?: number;
+  repairBeamPerSecAdd?: number;
+  repairWallPerSecAdd?: number;
+  bioLinkMaxDmgPctAdd?: number;
+  bioLinkMaxFireRatePctAdd?: number;
+  dlsKillBonusPctAdd?: number;
+  dlsBossHitBountyAdd?: number;
+  tiqqunLimitBoostsOverride?: { standard: number; elite: number; mo: number };
+  ciwsInterceptChanceAdd?: number;
+  omegaAirBuffPctAdd?: number;
+  omegaAaEvasionPctAdd?: number;
   grantsAbility?: AbilityDefinition;
 }
 
@@ -479,7 +526,23 @@ export type TowerSilhouette =
   | 'evolved_cryo'
   | 'evolved_artillery'
   | 'evolved_heli'
-  | 'evolved_medic';
+  | 'evolved_medic'
+  | 'the_titan'
+  | 'warden'
+  | 'snowpiercer'
+  | 'arc_scientist'
+  | 'medical_automaton'
+  | 'boneyard'
+  | 'tiqqun'
+  | 'evolved_hangar'
+  | 'evolved_sniper'
+  | 'evolved_farm'
+  | 'evolved_armored_factory'
+  | 'evolved_helicopter'
+  | 'omega_hangar'
+  | 'archangel_ion'
+  | 'project_kronos'
+  | 'bastion_zero';
 
 export interface VisualConfig {
   silhouette: TowerSilhouette;
@@ -590,6 +653,20 @@ export interface ComputedTowerStats {
   droneSwarmConfig?: { count: number; stunAirDuration: number; damage: number };
   zeppelinSensorConfig?: { radius: number; pulseInterval?: number; globalPulseDuration?: number; permanentReveal?: boolean };
   landingCraftConfig?: { troopCount: number; unitHpAdd: number; beachBarrageDamage?: number; beachBarrageRadius?: number };
+  frostShieldAmount: number;
+  spawnerBuffAura?: { hpMult?: number; dmgMult?: number; cadenceMult?: number; prisonBonusMult?: number };
+  repairBeamCount: number;
+  repairBeamPerSec: number;
+  repairWallPerSec: number;
+  bioLinkDmgPerKill: number;
+  bioLinkMaxDmgPct: number;
+  bioLinkMaxFireRatePct: number;
+  dlsKillBonusPct: number;
+  dlsBossHitBounty: number;
+  tiqqunLimitBoosts?: { standard: number; elite: number; mo: number };
+  ciwsInterceptChance: number;
+  omegaAirBuffPct: number;
+  omegaAaEvasionPct: number;
   weaponModes?: WeaponMode[];
   abilities: AbilityDefinition[];
 }
@@ -682,6 +759,20 @@ export function computeTowerStats(
     multiLockCount: b.multiLockCount ?? 1,
     clusterBomblets: b.clusterBomblets ?? 0,
     cloakTargets: b.cloakTargets ?? 'all',
+    frostShieldAmount: b.frostShieldAmount ?? 0,
+    spawnerBuffAura: b.spawnerBuffAura ? { ...b.spawnerBuffAura } : undefined,
+    repairBeamCount: b.repairBeamCount ?? 0,
+    repairBeamPerSec: b.repairBeamPerSec ?? 0,
+    repairWallPerSec: b.repairWallPerSec ?? 0,
+    bioLinkDmgPerKill: b.bioLinkDmgPerKill ?? 0,
+    bioLinkMaxDmgPct: b.bioLinkMaxDmgPct ?? 0,
+    bioLinkMaxFireRatePct: b.bioLinkMaxFireRatePct ?? 0,
+    dlsKillBonusPct: b.dlsKillBonusPct ?? 0,
+    dlsBossHitBounty: b.dlsBossHitBounty ?? 0,
+    tiqqunLimitBoosts: b.tiqqunLimitBoosts ? { ...b.tiqqunLimitBoosts } : undefined,
+    ciwsInterceptChance: b.ciwsInterceptChance ?? 0,
+    omegaAirBuffPct: b.omegaAirBuffPct ?? 0,
+    omegaAaEvasionPct: b.omegaAaEvasionPct ?? 0,
     buffAura: b.buffAura ? { ...b.buffAura } : undefined,
     spawnsUnit: undefined,
     spawnSlots: [],
@@ -768,6 +859,21 @@ export function computeTowerStats(
     if (tier.droneSwarmConfig) stats.droneSwarmConfig = { ...tier.droneSwarmConfig };
     if (tier.zeppelinSensorConfig) stats.zeppelinSensorConfig = { ...tier.zeppelinSensorConfig };
     if (tier.landingCraftConfig) stats.landingCraftConfig = { ...tier.landingCraftConfig };
+    if (tier.frostShieldAmountAdd) stats.frostShieldAmount += tier.frostShieldAmountAdd;
+    if (tier.spawnerBuffAuraOverride) {
+      stats.spawnerBuffAura = { ...(stats.spawnerBuffAura ?? {}), ...tier.spawnerBuffAuraOverride };
+    }
+    if (tier.repairBeamCountAdd) stats.repairBeamCount += tier.repairBeamCountAdd;
+    if (tier.repairBeamPerSecAdd) stats.repairBeamPerSec += tier.repairBeamPerSecAdd;
+    if (tier.repairWallPerSecAdd) stats.repairWallPerSec += tier.repairWallPerSecAdd;
+    if (tier.bioLinkMaxDmgPctAdd) stats.bioLinkMaxDmgPct += tier.bioLinkMaxDmgPctAdd;
+    if (tier.bioLinkMaxFireRatePctAdd) stats.bioLinkMaxFireRatePct += tier.bioLinkMaxFireRatePctAdd;
+    if (tier.dlsKillBonusPctAdd) stats.dlsKillBonusPct += tier.dlsKillBonusPctAdd;
+    if (tier.dlsBossHitBountyAdd) stats.dlsBossHitBounty += tier.dlsBossHitBountyAdd;
+    if (tier.tiqqunLimitBoostsOverride) stats.tiqqunLimitBoosts = { ...tier.tiqqunLimitBoostsOverride };
+    if (tier.ciwsInterceptChanceAdd) stats.ciwsInterceptChance = Math.min(0.85, stats.ciwsInterceptChance + tier.ciwsInterceptChanceAdd);
+    if (tier.omegaAirBuffPctAdd) stats.omegaAirBuffPct += tier.omegaAirBuffPctAdd;
+    if (tier.omegaAaEvasionPctAdd) stats.omegaAaEvasionPct = Math.min(0.75, stats.omegaAaEvasionPct + tier.omegaAaEvasionPctAdd);
     if (!suppressSpawnOverride && tier.spawnSlotUpdates) {
       for (const upd of tier.spawnSlotUpdates) {
         const key = upd.slot ?? 'primary';
@@ -877,4 +983,45 @@ export function computeTowerStats(
   }
 
   return stats;
+}
+
+/**
+ * Computes effective map-wide placement limit for a tower definition,
+ * dynamically boosted by any placed Tiqqun Bottom-Path Sector Expansion.
+ * Tiqqun itself always keeps its strict placement limit of 1.
+ */
+export function getEffectivePlacementLimit(
+  def: TowerDefinition,
+  placedTowers: { defId: string; topLevel: number; bottomLevel: number }[]
+): number {
+  if (def.id === 'tiqqun') return 1;
+  let maxStandard = 0;
+  let maxElite = 0;
+  let maxMo = 0;
+
+  for (const t of placedTowers) {
+    if (t.defId !== 'tiqqun' || t.bottomLevel <= 0) continue;
+    // Bottom path Sector Expansion tiers: 1->+1/+0/+0, 2->+2/+1/+0, 3->+3/+1/+0, 4->+4/+2/+0, 5->+4/+2/+1
+    const bl = t.bottomLevel;
+    const std = bl >= 4 ? 4 : bl;
+    const elite = bl >= 4 ? 2 : bl >= 2 ? 1 : 0;
+    const mo = bl >= 5 ? 1 : 0;
+    if (std > maxStandard) maxStandard = std;
+    if (elite > maxElite) maxElite = elite;
+    if (mo > maxMo) maxMo = mo;
+  }
+
+  if (def.category === 'MagnumOpus') {
+    return def.placementLimit + maxMo;
+  }
+  if (
+    def.category === 'Crystal' ||
+    def.category === 'Event' ||
+    def.category === 'Evolved' ||
+    def.category === 'Custom' ||
+    def.category === 'Frostpunk'
+  ) {
+    return def.placementLimit + maxElite;
+  }
+  return def.placementLimit + maxStandard;
 }

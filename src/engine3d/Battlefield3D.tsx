@@ -31,6 +31,7 @@ interface Battlefield3DProps {
   placingTowerId: string | null;
   selectedTowerUid: string | null;
   targetingAbility?: TargetedAbilityRequest | null;
+  linkingArcTowerUid?: string | null;
   graphicsQuality?: GraphicsQuality;
   touchConfirmPlacement?: boolean;
   onRegisterCameraControls?: (api: {
@@ -40,6 +41,7 @@ interface Battlefield3DProps {
   onSelectTower: (uid: string | null) => void;
   onPlaceTower: (simX: number, simY: number, shiftKey: boolean) => void;
   onExecuteTargetedAbility?: (simX: number, simY: number) => void;
+  onLinkArcTarget?: (targetTowerUid: string) => void;
   onCancelAction: () => void;
   onHudUpdate: (hud: MatchHUDState) => void;
   onMatchEndCheck: (hud: MatchHUDState) => void;
@@ -87,6 +89,7 @@ interface TowerEntry {
 interface UnitEntry {
   mesh: THREE.Group;
   shadow?: THREE.Mesh;
+  frostShieldBubble?: THREE.Mesh;
   walkPhase: number;
   prevAngle: number;
   lastShotTime: number;
@@ -178,12 +181,14 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
   placingTowerId,
   selectedTowerUid,
   targetingAbility = null,
+  linkingArcTowerUid = null,
   graphicsQuality = 'high',
   touchConfirmPlacement = false,
   onRegisterCameraControls,
   onSelectTower,
   onPlaceTower,
   onExecuteTargetedAbility,
+  onLinkArcTarget,
   onCancelAction,
   onHudUpdate,
   onMatchEndCheck,
@@ -214,6 +219,8 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
   placingIdRef.current = placingTowerId;
   const targetingAbilityRef = useRef(targetingAbility);
   targetingAbilityRef.current = targetingAbility;
+  const linkingArcRef = useRef(linkingArcTowerUid);
+  linkingArcRef.current = linkingArcTowerUid;
   const selectedUidRef = useRef(selectedTowerUid);
   selectedUidRef.current = selectedTowerUid;
   const qualityRef = useRef<GraphicsQuality>(graphicsQuality);
@@ -227,6 +234,7 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
     onSelectTower,
     onPlaceTower,
     onExecuteTargetedAbility,
+    onLinkArcTarget,
     onCancelAction,
     onHudUpdate,
     onMatchEndCheck,
@@ -236,6 +244,7 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
     onSelectTower,
     onPlaceTower,
     onExecuteTargetedAbility,
+    onLinkArcTarget,
     onCancelAction,
     onHudUpdate,
     onMatchEndCheck,
@@ -466,6 +475,99 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
       scene.add(grp);
       lanternVisuals.push({ uid: lp.uid, grp, bulbMat, radiusRing, radiusRingMat, pointLight });
     }
+
+    // Frostpunk Story Props (5 Seedling Arks, Barricade Wall, Site 113 Generator Core, 10 Cut Trains)
+    const arkVisuals: { uid: string; grp: THREE.Group; domeMat: THREE.MeshStandardMaterial }[] = [];
+    const arkBaseGeo = new THREE.CylinderGeometry(2.1, 2.4, 0.45, 8);
+    const arkDomeGeo = new THREE.SphereGeometry(1.75, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+    for (const ark of simRef.current.seedlingArks) {
+      const grp = new THREE.Group();
+      const gy = getGroundY(simRef.current.map, ark.x, ark.y);
+      grp.position.set(simToWorldX(ark.x), gy, simToWorldZ(ark.y));
+      const base = new THREE.Mesh(arkBaseGeo, getStdMat('#334155', { metalness: 0.7, roughness: 0.35 }));
+      base.position.y = 0.22;
+      grp.add(base);
+      const domeMat = new THREE.MeshStandardMaterial({
+        color: '#10B981',
+        emissive: '#059669',
+        emissiveIntensity: 0.95,
+        transparent: true,
+        opacity: 0.78,
+        roughness: 0.15,
+      });
+      const dome = new THREE.Mesh(arkDomeGeo, domeMat);
+      dome.position.y = 0.42;
+      grp.add(dome);
+      scene.add(grp);
+      arkVisuals.push({ uid: ark.uid, grp, domeMat });
+    }
+
+    let barricadeGroup: THREE.Group | null = null;
+    if (simRef.current.eventId === 'event_fp_refugees') {
+      barricadeGroup = new THREE.Group();
+      const bPt = { x: 850, y: 360 };
+      const bGy = getGroundY(simRef.current.map, bPt.x, bPt.y);
+      barricadeGroup.position.set(simToWorldX(bPt.x), bGy, simToWorldZ(bPt.y));
+      const wall = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 2.8, 9.2),
+        getStdMat('#475569', { metalness: 0.65, roughness: 0.45 })
+      );
+      wall.position.y = 1.4;
+      const stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(1.5, 0.36, 9.3),
+        getStdMat('#F59E0B', { emissive: '#D97706', emissiveIntensity: 0.8 })
+      );
+      stripe.position.y = 2.2;
+      barricadeGroup.add(wall, stripe);
+      scene.add(barricadeGroup);
+    }
+
+    let site113CoreGroup: THREE.Group | null = null;
+    let site113CrownRings: THREE.Mesh[] = [];
+    if (simRef.current.eventId === 'event_fp_last_autumn') {
+      site113CoreGroup = new THREE.Group();
+      const gPt = simRef.current.map.generatorPos ?? { x: 600, y: 360 };
+      const gGy = getGroundY(simRef.current.map, gPt.x, gPt.y);
+      site113CoreGroup.position.set(simToWorldX(gPt.x), gGy, simToWorldZ(gPt.y));
+      for (let lvl = 1; lvl <= 5; lvl++) {
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(2.6 + lvl * 0.35, 0.14, 6, 22),
+          getStdMat('#F59E0B', { emissive: '#EA580C', emissiveIntensity: 1.5 })
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 1.4 + lvl * 1.15;
+        ring.visible = lvl <= simRef.current.site113GeneratorLevel;
+        site113CoreGroup.add(ring);
+        site113CrownRings.push(ring);
+      }
+      scene.add(site113CoreGroup);
+    }
+
+    const cutTrainVisuals: { uid: string; grp: THREE.Group; glowMat: THREE.MeshStandardMaterial }[] = [];
+    const cutCarGeo = new THREE.BoxGeometry(3.4, 1.45, 1.65);
+    for (const ct of simRef.current.cutTrains) {
+      const grp = new THREE.Group();
+      const gy = getGroundY(simRef.current.map, ct.x, ct.y);
+      grp.position.set(simToWorldX(ct.x), gy + 0.75, simToWorldZ(ct.y));
+      const body = new THREE.Mesh(cutCarGeo, getStdMat('#334155', { metalness: 0.7, roughness: 0.4 }));
+      const glowMat = new THREE.MeshStandardMaterial({ color: '#38BDF8', emissive: '#0EA5E9', emissiveIntensity: 0.45 });
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.38, 8, 6), glowMat);
+      lamp.position.y = 1.05;
+      grp.add(body, lamp);
+      scene.add(grp);
+      cutTrainVisuals.push({ uid: ct.uid, grp, glowMat });
+    }
+
+    const frostShieldBubbleGeo = new THREE.SphereGeometry(1.55, 12, 10);
+    const frostShieldBubbleMat = new THREE.MeshStandardMaterial({
+      color: '#7DD3FC',
+      emissive: '#38BDF8',
+      emissiveIntensity: 0.9,
+      transparent: true,
+      opacity: 0.24,
+      wireframe: true,
+    });
+    const tetherBeamMeshes = new Map<string, THREE.Mesh>();
 
     // Supply crates dropped from the sky by top-path farms (sim coords; click pick is in onClick)
     const crateVisuals = new Map<string, { grp: THREE.Group; chute: THREE.Mesh }>();
@@ -757,6 +859,28 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
       const res = raycastArena(e.clientX, e.clientY);
       if (!res) return;
 
+      // Arc Scientist Link-Tower Target Mode
+      if (linkingArcRef.current) {
+        const hitUid = findTowerUnderRay();
+        let targetUid = hitUid;
+        if (!targetUid) {
+          const s = simRef.current;
+          let minD = 38;
+          for (const t of s.towers) {
+            if (t.uid === linkingArcRef.current) continue;
+            const d = Math.hypot(t.x - res.simX, t.y - res.simY);
+            if (d < minD) {
+              minD = d;
+              targetUid = t.uid;
+            }
+          }
+        }
+        if (targetUid && targetUid !== linkingArcRef.current) {
+          callbacksRef.current.onLinkArcTarget?.(targetUid);
+        }
+        return;
+      }
+
       // Targeted Ability Execution
       if (targetingAbilityRef.current) {
         callbacksRef.current.onExecuteTargetedAbility?.(res.simX, res.simY);
@@ -947,11 +1071,49 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         fog.color.copy(eraBg);
         fog.density = 0.0046;
         sun.intensity = 1.65;
+      } else if (s.eventId === 'event_space_station') {
+        const spaceBg = new THREE.Color('#040812');
+        scene.background = spaceBg;
+        fog.color.copy(spaceBg);
+        fog.density = 0.0028;
+        sun.intensity = 1.95;
       } else {
         scene.background = calmBg;
         fog.color.copy(calmBg);
         fog.density = 0.0042;
         sun.intensity = 1.85;
+      }
+
+      // Sync Frostpunk Story Event Props
+      for (let i = 0; i < arkVisuals.length; i++) {
+        const av = arkVisuals[i];
+        const ark = s.seedlingArks.find((a) => a.uid === av.uid);
+        if (!ark) continue;
+        if (ark.alive) {
+          av.domeMat.color.set('#10B981');
+          av.domeMat.emissive.set('#059669');
+          av.domeMat.emissiveIntensity = 0.85 + Math.sin(nowSec * 3.5 + i) * 0.25;
+        } else {
+          av.domeMat.color.set('#64748B');
+          av.domeMat.emissive.set('#0EA5E9');
+          av.domeMat.emissiveIntensity = 0.15;
+        }
+      }
+      if (barricadeGroup) {
+        barricadeGroup.visible = s.barricadeWallHp > 0;
+      }
+      for (let lvl = 0; lvl < site113CrownRings.length; lvl++) {
+        const ring = site113CrownRings[lvl];
+        ring.visible = lvl + 1 <= s.site113GeneratorLevel;
+        if (ring.visible) ring.rotation.z += rawDt * (0.6 + lvl * 0.2);
+      }
+      for (let i = 0; i < cutTrainVisuals.length; i++) {
+        const cv = cutTrainVisuals[i];
+        const ct = s.cutTrains.find((c) => c.uid === cv.uid);
+        if (!ct) continue;
+        cv.glowMat.color.set(ct.rescued ? '#10B981' : '#F59E0B');
+        cv.glowMat.emissive.set(ct.rescued ? '#059669' : '#EA580C');
+        cv.glowMat.emissiveIntensity = ct.rescued ? 1.8 : 0.7 + Math.sin(nowSec * 5 + i) * 0.3;
       }
 
       // Sync Ancient Lantern Pylons
@@ -1208,14 +1370,18 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           const p = Math.min(1, entry.popT / POP_DURATION);
           entry.mesh.scale.setScalar(Math.max(0.01, easeOutBack(p)));
         }
-        const isAir = def.terrainType === 'Air';
+        const isAir = def.terrainType === 'Air' || Boolean(t.isOrbitalStationMode);
         const windSway =
           def.id === 'scout_balloon'
             ? Math.sin(nowSec * (isStorm ? 4.8 : 1.9) + t.x) * (isStorm ? 0.55 : 0.22)
             : 0;
 
         let wy = isAir
-          ? (def.id === 'valkyrie_super_gunship'
+          ? (t.isOrbitalStationMode
+              ? 13.5
+              : def.id === 'tiqqun'
+              ? 12.5
+              : def.id === 'valkyrie_super_gunship'
               ? 10.5
               : AIR_BASE_HEIGHT + (def.id === 'aviator' ? 1.8 : 0)) +
             Math.sin(nowSec * 2.5 + t.x) * 0.25
@@ -1474,6 +1640,38 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         } else if (beamMesh) {
           beamMesh.visible = false;
         }
+        // Arc Scientist & Medical Automaton Tether Beams (lastBeamTargets)
+        const beamTargets = t.lastBeamTargets ?? [];
+        const maxTetherSlots = 4;
+        for (let bi = 0; bi < maxTetherSlots; bi++) {
+          const tKey = `tether:${t.uid}:${bi}`;
+          let tm = tetherBeamMeshes.get(tKey);
+          const bt = t.rebuildTimer <= 0 ? beamTargets[bi] : undefined;
+          if (bt) {
+            if (!tm) {
+              const tCol = t.defId === 'arc_scientist' ? '#10B981' : '#22D3EE';
+              tm = new THREE.Mesh(
+                unitCylGeo,
+                getStdMat(tCol, { emissive: tCol, emissiveIntensity: 1.9, transparent: true, opacity: 0.85 })
+              );
+              dynamicGroup.add(tm);
+              tetherBeamMeshes.set(tKey, tm);
+            }
+            const btGy = getGroundY(s.map, bt.x, bt.y);
+            orientCylinderBetween(
+              tm,
+              wx,
+              wy + 2.1,
+              wz,
+              simToWorldX(bt.x),
+              btGy + 1.5,
+              simToWorldZ(bt.y),
+              t.defId === 'arc_scientist' ? 0.14 : 0.11
+            );
+          } else if (tm) {
+            tm.visible = false;
+          }
+        }
       }
 
       for (const [uid, entry] of towerEntries) {
@@ -1488,6 +1686,13 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           if (bm) {
             dynamicGroup.remove(bm);
             beamMeshes.delete(`beam:${uid}`);
+          }
+          for (let bi = 0; bi < 4; bi++) {
+            const tm = tetherBeamMeshes.get(`tether:${uid}:${bi}`);
+            if (tm) {
+              dynamicGroup.remove(tm);
+              tetherBeamMeshes.delete(`tether:${uid}:${bi}`);
+            }
           }
         }
       }
@@ -1570,6 +1775,19 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         if (entry.shadow) {
           entry.shadow.position.set(ux, isWaterUnit ? 0.02 : Math.max(0.08, groundY + 0.08), uz);
           entry.shadow.visible = !u.isSubmerged;
+        }
+
+        // Allied Unit Frost Shield Overlay Bubble
+        if ((u.shield ?? 0) > 0 && !u.isSubmerged) {
+          if (!entry.frostShieldBubble) {
+            entry.frostShieldBubble = new THREE.Mesh(frostShieldBubbleGeo, frostShieldBubbleMat);
+            dynamicGroup.add(entry.frostShieldBubble);
+          }
+          entry.frostShieldBubble.visible = true;
+          entry.frostShieldBubble.position.set(ux, uy + 0.9, uz);
+          entry.frostShieldBubble.rotation.y += rawDt * 1.1;
+        } else if (entry.frostShieldBubble) {
+          entry.frostShieldBubble.visible = false;
         }
 
         // GDA Dropship Tilt-Nacelles + Opening Rear Cargo Ramp
@@ -1689,6 +1907,7 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         if (!activeUnitIds.has(uid)) {
           dynamicGroup.remove(entry.mesh);
           if (entry.shadow) dynamicGroup.remove(entry.shadow);
+          if (entry.frostShieldBubble) dynamicGroup.remove(entry.frostShieldBubble);
           unitEntries.delete(uid);
         }
       }
@@ -2221,11 +2440,20 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             );
             dynamicGroup.add(cyl);
             entry = { obj: cyl, kind: 'tracer', maxLife: fx.maxLife, radius: fx.radius };
-          } else if (fx.type === 'broadside' || fx.type === 'frost_bell') {
+          } else if (
+            fx.type === 'broadside' ||
+            fx.type === 'frost_bell' ||
+            fx.type === 'frost_shield_burst'
+          ) {
             const rng = new THREE.Mesh(
               unitRingGeo,
               new THREE.MeshBasicMaterial({
-                color: fx.type === 'broadside' ? '#2DD4BF' : fx.color || '#7DD3FC',
+                color:
+                  fx.type === 'broadside'
+                    ? '#2DD4BF'
+                    : fx.type === 'frost_shield_burst'
+                    ? '#7DD3FC'
+                    : fx.color || '#7DD3FC',
                 transparent: true,
                 opacity: 0.9,
                 side: THREE.DoubleSide,
@@ -2234,6 +2462,20 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
             rng.position.set(wx, gy + 0.35, wz);
             dynamicGroup.add(rng);
             entry = { obj: rng, kind: 'ring', maxLife: fx.maxLife, radius: fx.radius * WORLD_SCALE };
+          } else if (
+            (fx.type === 'bio_tether' || fx.type === 'serum_beam') &&
+            fx.x2 !== undefined &&
+            fx.y2 !== undefined
+          ) {
+            const gx2 = getGroundY(s.map, fx.x2, fx.y2);
+            const tCol = fx.type === 'bio_tether' ? '#10B981' : '#22D3EE';
+            const cyl = new THREE.Mesh(
+              unitCylGeo,
+              getStdMat(tCol, { emissive: tCol, emissiveIntensity: 2.0, transparent: true, opacity: 0.9 })
+            );
+            orientCylinderBetween(cyl, wx, gy + 1.8, wz, simToWorldX(fx.x2), gx2 + 1.5, simToWorldZ(fx.y2), 0.14);
+            dynamicGroup.add(cyl);
+            entry = { obj: cyl, kind: 'tracer', maxLife: fx.maxLife, radius: fx.radius };
           } else if (fx.type === 'debris') {
             const grp = new THREE.Group();
             grp.position.set(wx, gy + 0.6, wz);
@@ -2749,6 +2991,12 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
       unitDiscGeo.dispose();
       debrisBoxGeo.dispose();
       dropPodGeo.dispose();
+      arkBaseGeo.dispose();
+      arkDomeGeo.dispose();
+      for (const av of arkVisuals) av.domeMat.dispose();
+      for (const cv of cutTrainVisuals) cv.glowMat.dispose();
+      frostShieldBubbleGeo.dispose();
+      frostShieldBubbleMat.dispose();
       envRT.dispose();
       pmrem.dispose();
       renderer.dispose();
@@ -2760,7 +3008,7 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
       <div
         ref={mountRef}
         className={`w-full h-full touch-none ${
-          placingTowerId || targetingAbility ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
+          placingTowerId || targetingAbility || linkingArcTowerUid ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
         }`}
       />
 

@@ -159,7 +159,6 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
       range: 255,
       maxHp: 280,
       damageType: 'Bullet',
-      airTargeting: true,
     },
     topPath: [
       {
@@ -174,10 +173,11 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
         level: 2,
         name: 'Coal-Incendiary Rounds',
         cost: 920,
-        description: 'Fire DMG rounds apply 45 Burn DPS & +50 DMG',
+        description: 'Anti-Air targeting, Fire DMG rounds apply 45 Burn DPS & +50 DMG',
         damageAdd: 50,
         damageTypeOverride: 'Fire',
         burnDpsAdd: 45,
+        airTargeting: true,
       },
       {
         level: 3,
@@ -223,7 +223,8 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
         level: 2,
         name: 'Arctic Scout Optics',
         cost: 840,
-        description: 'Permanent Stealth Detection, +25 Range & +30 DMG',
+        description: 'Anti-Air + Stealth Detection, +25 Range & +30 DMG',
+        airTargeting: true,
         stealthDetection: true,
         rangeAdd: 25,
         damageAdd: 30,
@@ -805,7 +806,6 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
       maxHp: 900,
       damageType: 'Bullet',
       stealthDetection: true,
-      airTargeting: true,
       buffAura: {
         fireRateBonusPct: 0.15,
         rangeBonusPct: 0.1,
@@ -845,8 +845,9 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
         level: 2,
         name: 'Propaganda Banners',
         cost: 2400,
-        description: 'Clears Low Morale faster, +18% Damage & +25% Fire Rate aura',
+        description: 'Anti-Air command sidearm, clears Low Morale faster, +18% Damage & +25% Fire Rate aura',
         rangeAdd: 30,
+        airTargeting: true,
         buffAuraOverride: {
           fireRateBonusPct: 0.25,
           damageBonusPct: 0.18,
@@ -939,7 +940,8 @@ export const FROSTPUNK_TOWERS: TowerDefinition[] = [
         level: 2,
         name: 'Loyal Marksmen',
         cost: 2700,
-        description: 'Deploys high-precision Loyal Marksmen (235px range, strips armor)',
+        description: 'Anti-Air command sidearm & deploys high-precision Loyal Marksmen (235px range, strips armor)',
+        airTargeting: true,
         spawnsUnitOverride: {
           unitName: 'Loyal Marksman',
           hp: 1450,

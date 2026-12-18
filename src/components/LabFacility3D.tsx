@@ -4,14 +4,23 @@ import { buildLabFacilityMesh3D } from '../engine3d/models3d';
 
 interface LabFacility3DProps {
   labLevel: number;
+  moonBaseLevel?: number;
+  dataCoreLevel?: number;
+  passiveUpgradeLevel?: number;
   height?: number;
 }
 
 /**
  * Interactive slowly rotating 3D preview of the Evolved Research Facility
- * (Tier 0 Outpost -> Tier 1 Annex -> Tier 2 Crystal Reactor -> Tier 3 Orbital Uplink -> Tier 4 Space Station).
+ * plus Data-Core Reactors, Passive Defense Array, and Lunar Outpost / Magnum Opus Bay.
  */
-export function LabFacility3D({ labLevel, height = 220 }: LabFacility3DProps) {
+export function LabFacility3D({
+  labLevel,
+  moonBaseLevel = 0,
+  dataCoreLevel = 0,
+  passiveUpgradeLevel = 1,
+  height = 220,
+}: LabFacility3DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -37,7 +46,11 @@ export function LabFacility3D({ labLevel, height = 220 }: LabFacility3DProps) {
     rim.position.set(-7, 5, -6);
     scene.add(rim);
 
-    const model = buildLabFacilityMesh3D(labLevel);
+    const model = buildLabFacilityMesh3D(labLevel, {
+      moonBaseLevel,
+      dataCoreLevel,
+      passiveUpgradeLevel,
+    });
     scene.add(model);
 
     const box = new THREE.Box3().setFromObject(model);
@@ -67,7 +80,7 @@ export function LabFacility3D({ labLevel, height = 220 }: LabFacility3DProps) {
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [labLevel, height]);
+  }, [labLevel, moonBaseLevel, dataCoreLevel, passiveUpgradeLevel, height]);
 
   return (
     <div
@@ -78,3 +91,4 @@ export function LabFacility3D({ labLevel, height = 220 }: LabFacility3DProps) {
     />
   );
 }
+

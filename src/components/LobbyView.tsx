@@ -1,5 +1,10 @@
-import React, { useMemo, useState } from 'react';
-import { canUseSandbox } from '../profiles/progression';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  EVENTS_UNLOCK_LEVEL,
+  canAccessEvents,
+  canUseSandbox,
+  getEffectiveEvolvedRPCost,
+} from '../profiles/progression';
 import {
   Search,
   Lock,
@@ -22,6 +27,7 @@ import {
   Atom,
   Info,
   X,
+  RefreshCw,
 } from 'lucide-react';
 import {
   FROSTPUNK_TOWERS,
@@ -44,7 +50,7 @@ import {
 import { MAPS } from '../data/maps';
 import { GAME_MODES } from '../data/gamemodes';
 import { FROSTPUNK_MAPS, FROSTPUNK_MODES } from '../data/frostpunkData';
-import { EVENTS_LIST, getEventMapById } from '../data/eventsData';
+import { EVENTS_LIST, getEventMapById, getEventMapsForEvent } from '../data/eventsData';
 import {
   EventDifficulty,
   EventId,
@@ -62,10 +68,17 @@ import { ResearchLab } from './ResearchLab';
 import { TowerProfileModal } from './TowerProfileModal';
 import { isWinEventSatisfied } from '../App';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import {
+  getCloudServerUrl,
+  getCloudSyncBadgeStatus,
+  setCloudServerUrl,
+  subscribeCloudState,
+} from '../services/profileSync';
 
 type LobbyTab = 'deploy' | 'events' | 'loadout' | 'armory' | 'research' | 'audio' | 'settings';
 
 interface LobbyViewProps {
+  profileId: string;
   progress: PlayerProgress;
   selectedMapId: string;
   selectedModeId: GameModeId;
@@ -78,6 +91,9 @@ interface LobbyViewProps {
   onUnlockTower: (tower: TowerDefinition) => void;
   onResearchPhase: (towerId: string) => void;
   onUpgradeLab: () => void;
+  onUpgradeDataCore: () => void;
+  onUpgradePassiveLab: () => void;
+  onUpgradeMoonBase: () => void;
   onUnlockEvolvedTower: (towerId: string) => void;
   onEquipTower: (slotIndex: number, towerId: string, deckRealm?: GameRealm) => void;
   onUnequipSlot?: (slotIndex: number, deckRealm?: GameRealm) => void;
@@ -85,10 +101,11 @@ interface LobbyViewProps {
   onImportSave: (file: File) => Promise<boolean>;
   onStartMatch: () => void;
   onStartFrostpunkMatch: (mapId: string, modeId: GameModeId) => void;
-  onStartEventMatch: (eventId: EventId, difficulty: EventDifficulty) => void;
+  onStartEventMatch: (eventId: EventId, difficulty: EventDifficulty, mapId?: string) => void;
 }
 
 export const LobbyView: React.FC<LobbyViewProps> = ({
+  profileId,
   progress,
   selectedMapId,
   selectedModeId,
@@ -101,6 +118,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   onUnlockTower,
   onResearchPhase,
   onUpgradeLab,
+  onUpgradeDataCore,
+  onUpgradePassiveLab,
+  onUpgradeMoonBase,
   onUnlockEvolvedTower,
   onEquipTower,
   onUnequipSlot,
@@ -136,14 +156,38 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
     event_summer_break: 'normal',
     event_tower_battles: 'normal',
     event_evolutions: 'normal',
+    event_fp_arks: 'normal',
+    event_fp_refugees: 'normal',
+    event_fp_last_autumn: 'normal',
+    event_fp_surge: 'normal',
+    event_space_station: 'normal',
+  });
+  const [eventSelectedMapIds, setEventSelectedMapIds] = useState<Record<EventId, string>>(() => {
+    const initial = {} as Record<EventId, string>;
+    for (const ev of EVENTS_LIST) {
+      initial[ev.id] = ev.mapId;
+    }
+    return initial;
   });
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  const [syncServerInput, setSyncServerInput] = useState<string>(() => getCloudServerUrl(profileId));
+  const [syncServerFeedback, setSyncServerFeedback] = useState<string | null>(null);
+  const [, setCloudTick] = useState(0);
+
+  useEffect(() => {
+    setSyncServerInput(getCloudServerUrl(profileId));
+    return subscribeCloudState(() => setCloudTick((n) => n + 1));
+  }, [profileId]);
 
   const { isInstallable, isInstalled, isIOS, isOnline, swReady, promptInstall } = usePWAInstall();
+  const syncStatus = getCloudSyncBadgeStatus(profileId, isOnline);
+
+  const isSandboxActive = canUseSandbox(progress.level) && Boolean(progress.sandboxMode);
+  const eventsUnlocked = isSandboxActive || canAccessEvents(progress.level);
 
   const canBringFrostpunkInStandard = Boolean(
-    progress.sandboxMode ||
+    isSandboxActive ||
       progress.frostpunkChapter1Won ||
       progress.frostpunkCleared
   );
@@ -168,7 +212,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   };
 
   const isTowerUnlocked = (tower: TowerDefinition) => {
-    if (progress.sandboxMode) return true;
+    if (isSandboxActive) return true;
     if (isEditingFrostDeck && tower.category === 'Frostpunk') return true;
     if (tower.unlockType === 'research' && (progress.moResearch?.[tower.id] ?? 0) >= 3) {
       return true;
@@ -190,9 +234,10 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const canAffordUnlock = (tower: TowerDefinition) => {
     if (isPurchaseEventLocked(tower)) return false;
     if (tower.unlockType === 'evolved') {
+      const effectiveCost = getEffectiveEvolvedRPCost(tower.unlockCost, progress);
       return (
         (progress.labLevel ?? 0) >= (tower.researchTierRequired ?? 1) &&
-        (progress.researchPoints ?? 0) >= tower.unlockCost
+        (progress.researchPoints ?? 0) >= effectiveCost
       );
     }
     if (tower.unlockCost < 0 || tower.unlockType === 'research' || tower.unlockType === 'secret') {
@@ -249,7 +294,21 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const unlockedRosterCount = rosterTowers.filter((t) => isTowerUnlocked(t)).length;
 
   const whiteoutEvent = EVENTS_LIST.find((e) => e.id === 'event_great_whiteout');
-  const gdaEvents = EVENTS_LIST.filter((e) => e.id !== 'event_great_whiteout');
+  const frostpunkStoryEvents = EVENTS_LIST.filter(
+    (e) =>
+      e.id === 'event_fp_arks' ||
+      e.id === 'event_fp_refugees' ||
+      e.id === 'event_fp_last_autumn' ||
+      e.id === 'event_fp_surge'
+  );
+  const gdaEvents = EVENTS_LIST.filter(
+    (e) =>
+      e.id !== 'event_great_whiteout' &&
+      e.id !== 'event_fp_arks' &&
+      e.id !== 'event_fp_refugees' &&
+      e.id !== 'event_fp_last_autumn' &&
+      e.id !== 'event_fp_surge'
+  ).sort((a, b) => (a.id === 'event_space_station' ? -1 : b.id === 'event_space_station' ? 1 : 0));
 
   const categories: ('All' | TowerCategory)[] = isEditingFrostDeck
     ? ['All', 'Frostpunk']
@@ -272,8 +331,13 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
   const renderEventCard = (ev: (typeof EVENTS_LIST)[number]) => {
     const diff = eventDifficulties[ev.id] ?? 'normal';
-    const evMap = getEventMapById(ev.mapId);
+    const eventMaps = getEventMapsForEvent(ev.id);
+    const selectedEvMapId = eventSelectedMapIds[ev.id] ?? ev.mapId;
+    const evMap = getEventMapById(selectedEvMapId) ?? getEventMapById(ev.mapId);
     const rewardTower = getTowerById(ev.rewardTowerId);
+    const bonusRewardTowers = (ev.bonusRewardTowerIds ?? [])
+      .map((id) => getTowerById(id))
+      .filter((t): t is TowerDefinition => Boolean(t));
     const rewardUnlocked = rewardTower ? isTowerUnlocked(rewardTower) : false;
     const clearedNormal = Boolean(progress.completedEvents?.[ev.id]?.normal);
     const clearedNightmare = Boolean(progress.completedEvents?.[ev.id]?.nightmare);
@@ -300,12 +364,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border ${
-                    ev.id === 'event_great_whiteout'
+                    ev.realm === 'frostpunk'
                       ? 'bg-sky-500/15 border-sky-500/40 text-sky-300'
                       : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
                   }`}
                 >
-                  {ev.id === 'event_great_whiteout' ? 'Unified Main Deck (All Towers)' : 'Standard TDX Deck'}
+                  {ev.realm === 'frostpunk' ? 'Unified Main Deck (All Towers)' : 'Standard TDX Deck'}
                 </span>
                 {evMap?.hasRailroad && (
                   <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/15 border border-amber-500/40 text-amber-300 flex items-center gap-1">
@@ -344,8 +408,32 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
           {evMap && (
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-              <div className="sm:col-span-5">
+              <div className="sm:col-span-5 space-y-2">
                 <MapPreview map={evMap} />
+                {eventMaps.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {eventMaps.map((mOpt, mIdx) => {
+                      const activeMap = mOpt.id === selectedEvMapId;
+                      return (
+                        <button
+                          key={mOpt.id}
+                          type="button"
+                          onClick={() =>
+                            setEventSelectedMapIds((prev) => ({ ...prev, [ev.id]: mOpt.id }))
+                          }
+                          className={`px-2 py-1 rounded text-[10px] font-mono font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                            activeMap
+                              ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                              : 'bg-[#121C2A] border-slate-800 text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {mIdx === 0 ? 'Map 1: ' : 'Map 2: '}
+                          {mOpt.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
               <div className="sm:col-span-7 space-y-2">
                 <p className="text-xs text-slate-300 leading-relaxed">{ev.description}</p>
@@ -365,31 +453,57 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         </div>
 
         <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          {rewardTower && (
-            <button
-              onClick={() => {
-                setDeckRealm('standard');
-                setInspectedStdId(rewardTower.id);
-                setProfileTowerId(rewardTower.id);
-                setActiveTab('armory');
-              }}
-              className="flex items-center gap-2.5 px-3 py-2 rounded bg-[#141E2D] hover:bg-[#1A283B] border border-slate-700/80 transition-colors cursor-pointer text-left"
-            >
-              <TowerIcon tower={rewardTower} size={32} className="shrink-0" />
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                  <span>Reward Tower</span>
-                  {rewardTower.usableInFrostpunk && (
-                    <span className="text-sky-300 font-bold">· Both Modes</span>
-                  )}
+          <div className="flex flex-wrap items-center gap-2">
+            {rewardTower && (
+              <button
+                onClick={() => {
+                  setDeckRealm('standard');
+                  setInspectedStdId(rewardTower.id);
+                  setProfileTowerId(rewardTower.id);
+                  setActiveTab('armory');
+                }}
+                className="flex items-center gap-2.5 px-3 py-2 rounded bg-[#141E2D] hover:bg-[#1A283B] border border-slate-700/80 transition-colors cursor-pointer text-left"
+              >
+                <TowerIcon tower={rewardTower} size={32} className="shrink-0" />
+                <div>
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                    <span>Reward Tower</span>
+                    {rewardTower.usableInFrostpunk && (
+                      <span className="text-sky-300 font-bold">· Both Modes</span>
+                    )}
+                  </div>
+                  <div className="text-xs font-bold text-slate-100 flex items-center gap-1.5">
+                    <span>{rewardTower.name}</span>
+                    {rewardUnlocked && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                  </div>
                 </div>
-                <div className="text-xs font-bold text-slate-100 flex items-center gap-1.5">
-                  <span>{rewardTower.name}</span>
-                  {rewardUnlocked && <Check className="w-3.5 h-3.5 text-emerald-400" />}
-                </div>
-              </div>
-            </button>
-          )}
+              </button>
+            )}
+            {bonusRewardTowers.map((bt) => {
+              const bUnlocked = isTowerUnlocked(bt);
+              return (
+                <button
+                  key={bt.id}
+                  onClick={() => {
+                    setDeckRealm('standard');
+                    setInspectedStdId(bt.id);
+                    setProfileTowerId(bt.id);
+                    setActiveTab('armory');
+                  }}
+                  className="flex items-center gap-2 px-2.5 py-2 rounded bg-[#141E2D] hover:bg-[#1A283B] border border-sky-500/40 transition-colors cursor-pointer text-left"
+                >
+                  <TowerIcon tower={bt} size={28} className="shrink-0" />
+                  <div>
+                    <div className="text-[9px] uppercase tracking-wider text-sky-300">Bonus Reward</div>
+                    <div className="text-[11px] font-bold text-slate-100 flex items-center gap-1">
+                      <span>{bt.name}</span>
+                      {bUnlocked && <Check className="w-3 h-3 text-emerald-400" />}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
 
           <div className="flex flex-wrap items-center gap-2.5 ml-auto">
             <div className="flex items-center p-0.5 rounded bg-[#121C2A] border border-slate-800 text-xs">
@@ -430,7 +544,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             </div>
 
             <button
-              onClick={() => onStartEventMatch(ev.id, diff)}
+              onClick={() => onStartEventMatch(ev.id, diff, selectedEvMapId)}
               className={`px-4 py-2 rounded font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                 diff === 'nightmare'
                   ? 'bg-rose-500 hover:bg-rose-400 text-white'
@@ -475,7 +589,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           {(
             [
               { id: 'deploy', label: 'Play' },
-              { id: 'events', label: 'Events' },
+              { id: 'events', label: eventsUnlocked ? 'Events' : `Events (Lv.${EVENTS_UNLOCK_LEVEL})` },
               { id: 'loadout', label: 'Loadout' },
               { id: 'armory', label: 'Armory' },
               { id: 'research', label: 'Research Lab' },
@@ -492,7 +606,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   : 'text-slate-400 border-transparent hover:text-slate-100'
               }`}
             >
-              {tab.id === 'events' && <Sparkles className="w-3.5 h-3.5" />}
+              {tab.id === 'events' && (
+                eventsUnlocked ? <Sparkles className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5 text-amber-400" />
+              )}
               {tab.id === 'research' && <Atom className="w-3.5 h-3.5 text-amber-400" />}
               {tab.label}
             </button>
@@ -590,16 +706,26 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
         <div className="flex items-center gap-2.5">
           <span
-            className={`px-2.5 py-1 rounded text-[11px] font-semibold border flex items-center gap-1.5 ${
-              !isOnline
-                ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                : swReady
+            className={`px-2.5 py-1 rounded text-[11px] font-semibold border flex items-center gap-1.5 whitespace-nowrap ${
+              syncStatus === 'syncing'
+                ? 'bg-sky-500/15 border-sky-500/40 text-sky-300'
+                : syncStatus === 'synced'
                   ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
             }`}
           >
-            {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-            {!isOnline ? 'Offline Mode' : swReady ? 'Offline Ready' : 'Local Save Active'}
+            {syncStatus === 'syncing' ? (
+              <RefreshCw className="w-3 h-3 animate-spin" />
+            ) : syncStatus === 'synced' ? (
+              <Wifi className="w-3 h-3" />
+            ) : (
+              <WifiOff className="w-3 h-3" />
+            )}
+            {syncStatus === 'syncing'
+              ? 'Syncing...'
+              : syncStatus === 'synced'
+                ? 'Cloud Synced'
+                : 'Offline Mode — Saved Locally'}
           </span>
 
           <button
@@ -839,7 +965,38 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           </div>
         )}
 
-        {activeTab === 'events' && (
+        {activeTab === 'events' && !eventsUnlocked && (
+          <div className="tab-enter max-w-2xl mx-auto my-8 rounded-xl bg-[#0D1521]/95 border border-amber-500/50 p-8 text-center space-y-4 shadow-2xl">
+            <div className="w-14 h-14 mx-auto rounded-lg bg-amber-500/15 border border-amber-400/50 flex items-center justify-center">
+              <Lock className="w-7 h-7 text-amber-400" />
+            </div>
+            <h2 className="font-display text-2xl font-bold text-slate-100">
+              LOCKED: Reach Level {EVENTS_UNLOCK_LEVEL} to Unlock Events (Current: Lv.{progress.level ?? 1} / {EVENTS_UNLOCK_LEVEL})
+            </h2>
+            <p className="text-xs text-slate-300 leading-relaxed max-w-lg mx-auto">
+              Earn XP by clearing waves and winning Standard GDA operations (Easy, Intermediate, Elite, Expert, Gauntlet, Nightmare). Events, Frostpunk Operations, and Space Station Horizon unlock permanently at Level {EVENTS_UNLOCK_LEVEL}.
+            </p>
+            <div className="max-w-sm mx-auto space-y-1.5">
+              <div className="h-2 bg-slate-900 rounded overflow-hidden border border-slate-800">
+                <div
+                  className="h-full bg-amber-400 transition-all"
+                  style={{ width: `${Math.min(100, ((progress.level ?? 1) / EVENTS_UNLOCK_LEVEL) * 100)}%` }}
+                />
+              </div>
+              <div className="text-[11px] font-mono text-amber-300">
+                Level {progress.level ?? 1} / {EVENTS_UNLOCK_LEVEL}
+              </div>
+            </div>
+            <button
+              onClick={() => setActiveTab('deploy')}
+              className="px-5 py-2.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs cursor-pointer"
+            >
+              Return to Standard Operations
+            </button>
+          </div>
+        )}
+
+        {activeTab === 'events' && eventsUnlocked && (
           <div className="tab-enter space-y-8">
             <div className="flex flex-wrap items-center justify-between gap-4 bg-[#0D1521]/92 px-5 py-4 rounded-lg border border-slate-800">
               <div>
@@ -848,7 +1005,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   Special Operations &amp; Frostpunk Chapter
                 </h2>
                 <p className="text-xs text-slate-300 mt-1">
-                  Play the Frostpunk: Protect the Flames Chapter 1 expedition to unlock Frostpunk towers for Standard TDX, or clear any of the 12 Special Events offline to earn Event Coins, MO Cores, RP, and exclusive Event Reward Towers!
+                  Play the Frostpunk: Protect the Flames Chapter 1 expedition to unlock Frostpunk towers for Standard TDX, or clear any of the {EVENTS_LIST.length} Special Events offline to earn Event Coins, MO Cores, RP, and exclusive Event Reward Towers!
                 </p>
               </div>
               <div className="px-3 py-1.5 rounded bg-[#121C2A] border border-slate-700 text-xs font-mono text-slate-200 tabular-nums">
@@ -974,7 +1131,23 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               </div>
             </section>
 
-            {/* SECTION 2: GDA SPECIAL OPERATIONS ARCHIVE (4 EVENTS) */}
+            {/* SECTION 2: FROSTPUNK STORY CHAPTERS (ARKS, REFUGEES, LAST AUTUMN, THE SURGE) */}
+            <section className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-xl font-bold tracking-wide text-sky-200 flex items-center gap-2">
+                  <Snowflake className="w-5 h-5 text-sky-400" />
+                  Frostpunk Story Chapters (Arks · Refugees · Last Autumn · The Surge)
+                </h3>
+                <span className="text-xs font-mono text-sky-300/80">
+                  Save ALL Refugees + Rescue 10/10 Cut Trains to unlock The Titan (Magnum Opus)
+                </span>
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {frostpunkStoryEvents.map((ev) => renderEventCard(ev))}
+              </div>
+            </section>
+
+            {/* SECTION 3: GDA SPECIAL OPERATIONS ARCHIVE */}
             <section className="space-y-4">
               <h3 className="font-display text-xl font-bold tracking-wide text-slate-100 flex items-center gap-2">
                 <Shield className="w-5 h-5 text-amber-400" />
@@ -1384,7 +1557,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                                   : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
                               }`}
                             >
-                              BUY: {tower.unlockCost} RP
+                              BUY: {getEffectiveEvolvedRPCost(tower.unlockCost, progress)} RP
                             </button>
                           )
                         ) : tower.unlockType === 'research' ? (
@@ -1468,6 +1641,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             progress={progress}
             onResearchPhase={onResearchPhase}
             onUpgradeLab={onUpgradeLab}
+            onUpgradeDataCore={onUpgradeDataCore}
+            onUpgradePassiveLab={onUpgradePassiveLab}
+            onUpgradeMoonBase={onUpgradeMoonBase}
             onUnlockEvolvedTower={onUnlockEvolvedTower}
             onInspectInArmory={(towerId) => {
               setDeckRealm('standard');
@@ -1573,6 +1749,45 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 </div>
                 {saveFeedback && (
                   <div className="text-xs text-emerald-300">{saveFeedback}</div>
+                )}
+              </div>
+
+              {/* Cloud Sync Server URL */}
+              <div className="pt-3 border-t border-slate-800 space-y-2">
+                <div className="text-xs font-semibold text-slate-200 uppercase tracking-wider">
+                  Cloud Sync Server URL
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Leave blank to use the built-in hybrid sync API on this server, or enter an external sync endpoint URL.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="url"
+                    value={syncServerInput}
+                    onChange={(e) => {
+                      setSyncServerInput(e.target.value);
+                      setSyncServerFeedback(null);
+                    }}
+                    placeholder="https://your-sync-server.example.com"
+                    className="flex-1 min-w-[200px] px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCloudServerUrl(profileId, syncServerInput);
+                      setSyncServerFeedback(
+                        syncServerInput.trim()
+                          ? 'Cloud sync endpoint saved.'
+                          : 'Reverted to built-in hybrid sync endpoint.'
+                      );
+                    }}
+                    className="px-3.5 py-1.5 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs cursor-pointer"
+                  >
+                    Save
+                  </button>
+                </div>
+                {syncServerFeedback && (
+                  <div className="text-xs text-emerald-300">{syncServerFeedback}</div>
                 )}
               </div>
             </div>

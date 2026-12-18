@@ -17,6 +17,7 @@ import { getTowerCompactTags } from '../data/towerFilters';
 import { GameRealm, PlayerProgress } from '../types/game';
 import { TowerIcon } from './TowerIcon';
 import { PortraitPreview, TowerPortrait3D } from './TowerPortrait3D';
+import { getEffectiveEvolvedRPCost } from '../profiles/progression';
 
 interface TowerProfileModalProps {
   tower: TowerDefinition;
@@ -156,6 +157,7 @@ export const TowerProfileModal: React.FC<TowerProfileModalProps> = ({
           </button>
         );
       }
+      const effectiveRpCost = getEffectiveEvolvedRPCost(tower.unlockCost, progress);
       return (
         <button
           onClick={() => onUnlockEvolved(tower.id)}
@@ -167,7 +169,7 @@ export const TowerProfileModal: React.FC<TowerProfileModalProps> = ({
           }`}
         >
           <Unlock className="w-3.5 h-3.5" />
-          Buy: {tower.unlockCost} RP
+          Buy: {effectiveRpCost.toLocaleString()} RP
         </button>
       );
     }
