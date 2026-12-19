@@ -129,6 +129,7 @@ export interface EnemyArchetype {
   antiAirRange?: number;
   antiAirCooldown?: number;
   isHostileTower?: boolean;
+  instantKillIfUnshielded?: boolean;
   description: string;
 }
 
@@ -359,6 +360,8 @@ export interface ActiveEnemy {
   antiAirTimer?: number;
   antiAirTargetUid?: string;
   isHostileTower?: boolean;
+  brittleTimer?: number;
+  emperorPhase?: number;
 }
 
 export interface AlliedUnit {
@@ -612,6 +615,10 @@ export interface BossTelegraphWarning {
   navalDamageMult?: number;
   color: string;
   label?: string;
+  sourceX?: number;
+  sourceY?: number;
+  isSniperTelegraph?: boolean;
+  instantKillIfUnshielded?: boolean;
 }
 
 export interface FloatingText {
@@ -735,6 +742,7 @@ export interface MatchHUDState {
   intermissionTimer: number | null;
   canSkipWave: boolean;
   isStormWave: boolean;
+  isBreatherWave?: boolean;
   overdriveCooldown: number;
   overdriveActiveTimer: number;
   overdriveCost: number;

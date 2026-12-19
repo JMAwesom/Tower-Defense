@@ -873,7 +873,21 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   <div className="p-2.5 rounded bg-[#162030] border border-slate-800">
                     <dt className="text-slate-400">Wave schedule</dt>
                     <dd className="font-mono text-slate-100">
-                      {selectedMode.totalWaves > 0 ? `${selectedMode.totalWaves} waves · Bosses W25 & W30` : 'Infinite · Bosses W25+'}
+                      {selectedMode.id === 'easy'
+                        ? '18 waves · Final Boss W18'
+                        : selectedMode.id === 'intermediate'
+                          ? '22 waves · Bosses W18 & W22'
+                          : selectedMode.id === 'elite'
+                            ? '25 waves · Dual W23 & Final W25'
+                            : selectedMode.id === 'expert'
+                              ? '32 waves · Air W20, Trio W26 & W32'
+                              : selectedMode.id === 'gauntlet'
+                                ? '38 waves · Boss Rush W20/25/32 & Dual W38'
+                                : selectedMode.id === 'nightmare'
+                                  ? '50 waves · Raids, Rush & W50 Emperor'
+                                  : selectedMode.totalWaves > 0
+                                    ? `${selectedMode.totalWaves} waves · Checkpoints`
+                                    : 'Infinite · Bosses W25+'}
                     </dd>
                   </div>
                   <div className="p-2.5 rounded bg-[#162030] border border-slate-800">

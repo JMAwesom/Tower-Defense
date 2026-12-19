@@ -3458,6 +3458,41 @@ export function buildEnemyMesh3D(enemy: ActiveEnemy): THREE.Group {
     } else if (enemy.archetypeId === 'boss_chimera_titan') {
       addPart(root, cylGeo(0.22 * s, 0.24 * s, 1.8 * s, 8), accMat, 0.9 * s, 1.9 * s, -0.8 * s, 0, 0, Math.PI / 2);
       addPart(root, cylGeo(0.22 * s, 0.24 * s, 1.8 * s, 8), accMat, 0.9 * s, 1.9 * s, 0.8 * s, 0, 0, Math.PI / 2);
+    } else if (enemy.archetypeId === 'boss_air_raid_ace') {
+      const skyGlow = getStdMat('#38BDF8', { emissive: '#0EA5E9', emissiveIntensity: 1.7 });
+      addPart(root, boxGeo(3.6 * s, 0.65 * s, 1.35 * s), darkMat, 0, 2.35 * s, 0);
+      addPart(root, boxGeo(1.35 * s, 0.2 * s, 4.8 * s), bodyMat, -0.15 * s, 2.4 * s, 0);
+      addPart(root, cylGeo(0.45 * s, 0.5 * s, 1.25 * s, 8), skyGlow, -0.2 * s, 2.4 * s, -1.75 * s, 0, 0, Math.PI / 2);
+      addPart(root, cylGeo(0.45 * s, 0.5 * s, 1.25 * s, 8), skyGlow, -0.2 * s, 2.4 * s, 1.75 * s, 0, 0, Math.PI / 2);
+      addPart(root, cylGeo(0.18 * s, 0.22 * s, 1.8 * s, 8), skyGlow, 1.45 * s, 2.05 * s, 0, 0, 0, Math.PI / 2);
+    } else if (enemy.archetypeId === 'boss_air_sniper') {
+      const sniperLaser = getStdMat('#EF4444', { emissive: '#DC2626', emissiveIntensity: 2.0 });
+      addPart(root, boxGeo(2.8 * s, 0.58 * s, 1.1 * s), darkMat, 0, 2.45 * s, 0);
+      addPart(root, boxGeo(0.95 * s, 0.16 * s, 4.4 * s), accMat, -0.35 * s, 2.48 * s, 0);
+      addPart(root, cylGeo(0.14 * s, 0.2 * s, 3.2 * s, 8), sniperLaser, 1.9 * s, 2.35 * s, 0, 0, 0, Math.PI / 2);
+      addPart(root, sphereGeo(0.38 * s, 10, 8), sniperLaser, 0.9 * s, 2.55 * s, 0);
+    } else if (enemy.archetypeId === 'boss_trio_fast') {
+      const speedGlow = getStdMat('#7DD3FC', { emissive: '#38BDF8', emissiveIntensity: 1.8 });
+      addPart(root, boxGeo(0.25 * s, 0.9 * s, 1.9 * s), speedGlow, -0.55 * s, 1.75 * s, 0, 0, 0, -0.35);
+      addPart(root, boxGeo(1.7 * s, 0.16 * s, 0.24 * s), speedGlow, 1.05 * s, 1.45 * s, -0.8 * s);
+      addPart(root, boxGeo(1.7 * s, 0.16 * s, 0.24 * s), speedGlow, 1.05 * s, 1.45 * s, 0.8 * s);
+    } else if (enemy.archetypeId === 'boss_trio_tank') {
+      const amberMat = getStdMat('#F59E0B', { emissive: '#D97706', emissiveIntensity: 1.4 });
+      addPart(root, boxGeo(1.35 * s, 1.55 * s, 2.15 * s), darkMat, 0, 1.65 * s, 0);
+      addPart(root, boxGeo(0.32 * s, 2.2 * s, 1.85 * s), amberMat, 1.05 * s, 1.45 * s, 0);
+      addPart(root, cylGeo(0.28 * s, 0.32 * s, 1.6 * s, 8), darkMat, 0.55 * s, 2.35 * s, -1.05 * s, 0, 0, Math.PI / 2);
+      addPart(root, cylGeo(0.28 * s, 0.32 * s, 1.6 * s, 8), darkMat, 0.55 * s, 2.35 * s, 1.05 * s, 0, 0, Math.PI / 2);
+    } else if (enemy.archetypeId === 'boss_the_emperor') {
+      const emperorGold = getStdMat('#FACC15', { emissive: '#EAB308', emissiveIntensity: 1.75, metalness: 0.9, roughness: 0.18 });
+      const emperorCrimson = getStdMat('#EF4444', { emissive: '#B91C1C', emissiveIntensity: 1.65 });
+      const halo = addPart(root, torusGeo(2.25 * s, 0.16 * s, 8, 28), emperorGold, -0.25 * s, 2.35 * s, 0, 0, Math.PI / 2, 0);
+      root.userData.chronoHalo = halo;
+      addPart(root, boxGeo(1.4 * s, 2.15 * s, 1.85 * s), emperorCrimson, 0, 1.8 * s, 0);
+      addPart(root, coneGeo(0.45 * s, 1.25 * s, 6), emperorGold, 0, 3.35 * s, 0);
+      addPart(root, coneGeo(0.22 * s, 1.15 * s, 5), emperorGold, 0.1 * s, 3.25 * s, -0.45 * s, -0.28, 0, 0);
+      addPart(root, coneGeo(0.22 * s, 1.15 * s, 5), emperorGold, 0.1 * s, 3.25 * s, 0.45 * s, 0.28, 0, 0);
+      addPart(root, cylGeo(0.26 * s, 0.32 * s, 2.3 * s, 8), emperorGold, 1.15 * s, 1.95 * s, -1.05 * s, 0, 0, Math.PI / 2);
+      addPart(root, cylGeo(0.26 * s, 0.32 * s, 2.3 * s, 8), emperorGold, 1.15 * s, 1.95 * s, 1.05 * s, 0, 0, Math.PI / 2);
     }
   }
 

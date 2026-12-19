@@ -147,56 +147,91 @@ export const ENEMY_ARCHETYPES: Record<string, EnemyArchetype> = {
     unitAttackType: 'ranged', unitAttackDamage: 950, unitAttackRange: 245, unitAttackCooldown: 1.5,
     description: 'Nightmare supreme boss wielding devastating telegraphed AoE calamity blasts.',
   },
+  boss_air_raid_ace: {
+    id: 'boss_air_raid_ace', name: 'Sky-Valkyrie Air Boss', hp: 26000, speed: 58, cashReward: 2800, baseDamage: 240, radius: 30,
+    color: '#0F172A', accentColor: '#38BDF8', traits: ['Boss', 'Flying', 'Armored', 'StunImmune'], resistances: { Bullet: 0.45, Melee: 0.05, Explosive: 0.7 },
+    attackType: 'aoe', attackDamage: 115, attackRange: 230, attackCooldown: 8.5, attackSplash: 110,
+    isAntiAir: true, antiAirDamage: 165, antiAirRange: 250, antiAirCooldown: 1.8,
+    description: 'Airborne dreadnought gunship leading heavy air raids and contesting air squadrons.',
+  },
+  boss_trio_fast: {
+    id: 'boss_trio_fast', name: 'Vanguard Sprinter', hp: 34000, speed: 62, cashReward: 3200, baseDamage: 300, radius: 28,
+    color: '#0EA5E9', accentColor: '#7DD3FC', traits: ['Boss', 'Stealth', 'StunImmune'], resistances: { Explosive: 0.65 },
+    attackType: 'single', attackDamage: 160, attackRange: 195, attackCooldown: 6.5,
+    unitAttackType: 'melee', unitAttackDamage: 320, unitAttackRange: 75, unitAttackCooldown: 1.3,
+    description: 'High-velocity Stealth Trio Boss blitzing frontlines while forcing Stealth Detection.',
+  },
+  boss_trio_tank: {
+    id: 'boss_trio_tank', name: 'Bastion Juggernaut', hp: 96000, speed: 22, cashReward: 4200, baseDamage: 450, radius: 36,
+    color: '#3F3F46', accentColor: '#F59E0B', traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'], resistances: { Bullet: 0.28, Explosive: 0.45, Fire: 0.5 },
+    attackType: 'stun', attackDamage: 210, attackRange: 215, attackCooldown: 9.0, attackSplash: 115, attackStun: 1.6,
+    unitAttackType: 'melee', unitAttackDamage: 540, unitAttackRange: 80, unitAttackCooldown: 1.6,
+    description: 'Ultra-armored Trio Juggernaut absorbing punishment and slamming tower clusters.',
+  },
+  boss_air_sniper: {
+    id: 'boss_air_sniper', name: 'Orbital Deadeye Sniper', hp: 42000, speed: 38, cashReward: 3800, baseDamage: 350, radius: 30,
+    color: '#312E81', accentColor: '#EF4444', traits: ['Boss', 'Flying', 'Armored', 'StunImmune'], resistances: { Bullet: 0.4, Melee: 0.05 },
+    attackType: 'snipe', attackDamage: 2400, attackRange: 650, attackCooldown: 60,
+    instantKillIfUnshielded: true,
+    description: 'Airborne Trio Sniper Boss locking on every 60s with a 3s red laser telegraph — unshielded towers are one-shot, Shielded towers survive!',
+  },
+  boss_the_emperor: {
+    id: 'boss_the_emperor', name: 'THE EMPEROR', hp: 420000, speed: 28, cashReward: 25000, baseDamage: 9999, radius: 44,
+    color: '#7F1D1D', accentColor: '#FACC15', traits: ['Boss', 'Armored', 'StunImmune', 'FreezeImmune'], resistances: { Bullet: 0.22, Explosive: 0.35, Fire: 0.4, Ice: 0.45, Laser: 0.6 },
+    attackType: 'aoe', attackDamage: 420, attackRange: 300, attackCooldown: 9.0, attackSplash: 165, attackStun: 1.6, attackBurnDps: 55,
+    unitAttackType: 'ranged', unitAttackDamage: 1200, unitAttackRange: 260, unitAttackCooldown: 1.4,
+    description: 'Supreme 3-Phase Nightmare Wave 50 Final Boss. Escalates speed, shockwaves, and solar strikes at 66% & 33% HP!',
+  },
 };
 
 export const GAME_MODES: GameModeConfig[] = [
   {
-    id: 'easy', name: 'Easy', subtitle: '30 Waves · Bosses Wave 25 & 30 · Plague Enforcer',
-    startingCash: 950, startingBaseHp: 200, totalWaves: 30, hpMultiplier: 0.85, speedMultiplier: 0.92,
+    id: 'easy', name: 'Easy', subtitle: '18 Waves · Final Boss Wave 18 · Plague Enforcer',
+    startingCash: 950, startingBaseHp: 200, totalWaves: 18, hpMultiplier: 0.85, speedMultiplier: 0.92,
     goldReward: 500, crystalReward: 0,
-    description: 'Standard GDA training deployment. Introduces Armored & Stealth enemies before Plague Enforcer.',
+    description: 'Standard GDA training deployment. Introduces Armored & Stealth enemies before Plague Enforcer on Wave 18.',
     bossName: 'Plague Enforcer',
   },
   {
-    id: 'intermediate', name: 'Intermediate', subtitle: '30 Waves · Bosses Wave 25 & 30 · Plague Doctor',
-    startingCash: 1100, startingBaseHp: 175, totalWaves: 30, hpMultiplier: 1.0, speedMultiplier: 1.0,
+    id: 'intermediate', name: 'Intermediate', subtitle: '22 Waves · Mini-Boss W18 & Final Boss W22 · Plague Doctor',
+    startingCash: 1100, startingBaseHp: 175, totalWaves: 22, hpMultiplier: 1.0, speedMultiplier: 1.0,
     goldReward: 850, crystalReward: 0,
-    description: 'Introduces Flying Scout Drones, burn-dealing Revived Zombies, and the Revived Plague Doctor.',
+    description: 'Introduces Flying Scout Drones, Plague Enforcer Mini-Boss at Wave 18, and Revived Plague Doctor on Wave 22.',
     bossName: 'Revived Plague Doctor',
   },
   {
-    id: 'elite', name: 'Elite', subtitle: '30 Waves · Bosses Wave 25 & 30 · Eradicator MK II',
-    startingCash: 1350, startingBaseHp: 150, totalWaves: 30, hpMultiplier: 1.2, speedMultiplier: 1.04,
+    id: 'elite', name: 'Elite', subtitle: '25 Waves · Dual Bosses W23 & Final Boss W25 · Eradicator MK II',
+    startingCash: 1350, startingBaseHp: 150, totalWaves: 25, hpMultiplier: 1.2, speedMultiplier: 1.04,
     goldReward: 1500, crystalReward: 140,
-    description: 'Heavy armored assaults, Riot Titans, Shadow Assassins, and Eradicator MK II boss combat.',
+    description: 'Heavy armored assaults, Dual Bosses at Wave 23, and Eradicator MK II on Wave 25.',
     bossName: 'Eradicator MK II',
   },
   {
-    id: 'expert', name: 'Expert', subtitle: '30 Waves · Bosses Wave 25 & 30 · Apex Predator',
-    startingCash: 1750, startingBaseHp: 135, totalWaves: 30, hpMultiplier: 1.45, speedMultiplier: 1.07,
+    id: 'expert', name: 'Expert', subtitle: '32 Waves · Air Raid W20, Trio Boss W26 & Final Boss W32 · Apex Predator',
+    startingCash: 1750, startingBaseHp: 135, totalWaves: 32, hpMultiplier: 1.45, speedMultiplier: 1.07,
     goldReward: 2400, crystalReward: 260,
-    description: 'Intense multi-trait swarms, Assault Gunships, Laser Guards, and the Apex Predator.',
+    description: 'Air Raid at Wave 20, the 3-Boss Trio with Orbital Air Sniper at Wave 26, and Apex Predator on Wave 32.',
     bossName: 'Apex Predator',
   },
   {
-    id: 'gauntlet', name: 'Gauntlet', subtitle: '30 Waves · Boss Rush W20/W25 & Dual W30 · Rescues Chief Researcher',
-    startingCash: 2150, startingBaseHp: 125, totalWaves: 30, hpMultiplier: 1.65, speedMultiplier: 1.09,
+    id: 'gauntlet', name: 'Gauntlet', subtitle: '38 Waves · Boss Rush W20/W25/W32 & Dual W38 · Rescues Chief Researcher',
+    startingCash: 2150, startingBaseHp: 125, totalWaves: 38, hpMultiplier: 1.65, speedMultiplier: 1.09,
     goldReward: 3400, crystalReward: 420,
-    description: 'Harder than Expert with 5s pace, multi-trait waves, Boss Rush (W20, W25 & Dual W30), and rescues the Chief Researcher for Magnum Opus!',
+    description: '38-Wave Boss Rush (W20 Eradicator, W25 Air Raid, W32 Trio Bosses, W38 Dual Final Boss) rescuing Chief Researcher!',
     bossName: 'Apex Predator + Calamity Sovereign',
   },
   {
-    id: 'nightmare', name: 'Nightmare', subtitle: '30 Waves · Bosses Wave 25 & 30 · Calamity Sovereign',
-    startingCash: 2500, startingBaseHp: 120, totalWaves: 30, hpMultiplier: 1.8, speedMultiplier: 1.1,
-    goldReward: 4200, crystalReward: 520,
-    description: 'Peak TDX tactical challenge. Void Stalkers, Calamity Titans, and Calamity Sovereign on Wave 30.',
-    bossName: 'Calamity Sovereign',
+    id: 'nightmare', name: 'Nightmare', subtitle: '50 Waves · Air Raids, Boss Rush & Wave 50 Final Boss · THE EMPEROR',
+    startingCash: 2600, startingBaseHp: 120, totalWaves: 50, hpMultiplier: 1.8, speedMultiplier: 1.1,
+    goldReward: 5600, crystalReward: 720,
+    description: '50-Wave Marathon! Air Raids (W20/W30/W42-45), 3-Boss Trio (W25), Scaled Bosses (W35/W38), and THE EMPEROR at Wave 50.',
+    bossName: 'THE EMPEROR',
   },
   {
-    id: 'endless', name: 'Endless', subtitle: 'Infinite Scaling · Bosses Wave 25+',
+    id: 'endless', name: 'Endless', subtitle: 'Infinite Scaling · Bosses & Emperor Rotations Wave 25+',
     startingCash: 1800, startingBaseHp: 150, totalWaves: 0, hpMultiplier: 1.3, speedMultiplier: 1.04,
     goldReward: 180, crystalReward: 25,
-    description: 'Endless survival! Scales indefinitely with Boss waves starting at Wave 25 and every 5 rounds thereafter.',
+    description: 'Endless survival! Scales indefinitely with Boss, Air Raid, Trio, and Emperor waves starting at Wave 25.',
     bossName: 'Escalating Bosses',
   },
 ];
@@ -204,6 +239,10 @@ export const GAME_MODES: GameModeConfig[] = [
 export function generateWave(waveNumber: number, modeId: GameModeId, pathCount: number): WaveDefinition {
   const groups: WaveGroup[] = [];
   const lane = (idx: number) => idx % Math.max(1, pathCount);
+  const isHeavyAirRaidWave =
+    (modeId === 'expert' && waveNumber === 20) ||
+    (modeId === 'gauntlet' && waveNumber === 25) ||
+    (modeId === 'nightmare' && (waveNumber === 20 || waveNumber === 30 || (waveNumber >= 42 && waveNumber <= 45)));
 
   // Early waves (1-6)
   if (waveNumber === 1) {
@@ -223,108 +262,165 @@ export function generateWave(waveNumber: number, modeId: GameModeId, pathCount: 
     groups.push({ enemyId: 'stealth_scout', count: 6, interval: 1.0, delay: 0, pathIndex: 0 });
     groups.push({ enemyId: 'heavy', count: 4, interval: 1.5, delay: 3, pathIndex: lane(1) });
   } else {
-    // Procedural structured TDX progression for waves 7+
-    const scale = Math.max(1, waveNumber - 5);
+    // Procedural structured progression for waves 7+ (capped for late-wave legibility & performance)
+    const scale = Math.min(28, Math.max(1, waveNumber - 5));
     if (waveNumber >= 7 && waveNumber < 16) {
       groups.push({ enemyId: 'zombie', count: 8 + Math.floor(scale * 1.4), interval: 0.45, delay: 0, pathIndex: 0 });
       groups.push({ enemyId: 'speedy', count: 5 + Math.floor(scale * 1.1), interval: 0.5, delay: 2, pathIndex: lane(1) });
       groups.push({ enemyId: 'heavy', count: 3 + Math.floor(scale * 0.7), interval: 1.2, delay: 3, pathIndex: 0 });
     }
-    if (waveNumber >= 8) {
-      groups.push({ enemyId: 'stealth_scout', count: 4 + Math.floor(scale * 0.8), interval: 0.75, delay: 1.5, pathIndex: lane(1) });
+    if (waveNumber >= 8 && waveNumber < 26) {
+      groups.push({ enemyId: 'stealth_scout', count: Math.min(18, 4 + Math.floor(scale * 0.8)), interval: 0.75, delay: 1.5, pathIndex: lane(1) });
     }
-    if (waveNumber >= 10) {
-      groups.push({ enemyId: 'armored_zombie', count: 4 + Math.floor(scale * 0.8), interval: 1.0, delay: 2.5, pathIndex: 0 });
+    if (waveNumber >= 10 && waveNumber < 32) {
+      groups.push({ enemyId: 'armored_zombie', count: Math.min(18, 4 + Math.floor(scale * 0.75)), interval: 0.95, delay: 2.5, pathIndex: 0 });
     }
     if (waveNumber >= 11) {
-      groups.push({ enemyId: 'flak_trooper', count: 2 + Math.floor((waveNumber - 10) * 0.45), interval: 1.35, delay: 3.2, pathIndex: 0 });
+      groups.push({ enemyId: 'flak_trooper', count: Math.min(10, 2 + Math.floor((waveNumber - 10) * 0.35)), interval: 1.25, delay: 3.0, pathIndex: 0 });
     }
     if (waveNumber >= 12) {
-      groups.push({ enemyId: 'flying_drone', count: 4 + Math.floor(scale * 0.65), interval: 0.9, delay: 3, pathIndex: lane(1) });
+      groups.push({ enemyId: 'flying_drone', count: Math.min(16, 4 + Math.floor(scale * 0.55)), interval: 0.85, delay: 2.5, pathIndex: lane(1) });
     }
     if (waveNumber >= 14) {
-      groups.push({ enemyId: 'sky_hunter_drone', count: 2 + Math.floor((waveNumber - 13) * 0.4), interval: 1.4, delay: 3.8, pathIndex: lane(1) });
+      groups.push({ enemyId: 'sky_hunter_drone', count: Math.min(10, 2 + Math.floor((waveNumber - 13) * 0.35)), interval: 1.25, delay: 3.5, pathIndex: lane(1) });
     }
     if (waveNumber >= 15) {
-      groups.push({ enemyId: 'revived_zombie', count: 3 + Math.floor((waveNumber - 13) * 0.7), interval: 1.1, delay: 2, pathIndex: 0 });
+      groups.push({ enemyId: 'revived_zombie', count: Math.min(14, 3 + Math.floor((waveNumber - 13) * 0.55)), interval: 1.0, delay: 2.0, pathIndex: 0 });
     }
     if (waveNumber >= 17) {
-      groups.push({ enemyId: 'sam_carrier', count: 1 + Math.floor((waveNumber - 16) * 0.35), interval: 1.85, delay: 4.5, pathIndex: 0 });
+      groups.push({ enemyId: 'sam_carrier', count: Math.min(7, 1 + Math.floor((waveNumber - 16) * 0.3)), interval: 1.75, delay: 4.0, pathIndex: 0 });
     }
     if (waveNumber >= 18) {
-      groups.push({ enemyId: 'riot_tank', count: 2 + Math.floor((waveNumber - 17) * 0.45), interval: 1.6, delay: 4, pathIndex: lane(1) });
-      groups.push({ enemyId: 'stealth_assassin', count: 2 + Math.floor((waveNumber - 17) * 0.4), interval: 1.4, delay: 5, pathIndex: 0 });
+      groups.push({ enemyId: 'riot_tank', count: Math.min(10, 2 + Math.floor((waveNumber - 17) * 0.38)), interval: 1.45, delay: 3.8, pathIndex: lane(1) });
+      groups.push({ enemyId: 'stealth_assassin', count: Math.min(10, 2 + Math.floor((waveNumber - 17) * 0.35)), interval: 1.35, delay: 4.5, pathIndex: 0 });
     }
     if (waveNumber >= 21) {
-      groups.push({ enemyId: 'heavy_flyer', count: 2 + Math.floor((waveNumber - 20) * 0.4), interval: 1.7, delay: 4.5, pathIndex: lane(1) });
+      groups.push({ enemyId: 'heavy_flyer', count: Math.min(10, 2 + Math.floor((waveNumber - 20) * 0.38)), interval: 1.5, delay: 4.2, pathIndex: lane(1) });
     }
     if (waveNumber >= 23) {
-      groups.push({ enemyId: 'laser_trooper', count: 2 + Math.floor((waveNumber - 22) * 0.45), interval: 1.5, delay: 5, pathIndex: 0 });
+      groups.push({ enemyId: 'laser_trooper', count: Math.min(12, 2 + Math.floor((waveNumber - 22) * 0.42)), interval: 1.4, delay: 4.6, pathIndex: 0 });
     }
-    if (waveNumber >= 24 && (modeId === 'gauntlet' || modeId === 'nightmare' || modeId === 'endless')) {
-      groups.push({ enemyId: 'orbital_aa_phalanx', count: 1 + Math.floor((waveNumber - 23) * 0.35), interval: 2.0, delay: 5.5, pathIndex: lane(1) });
+    if (waveNumber >= 24 && (modeId === 'expert' || modeId === 'gauntlet' || modeId === 'nightmare' || modeId === 'endless')) {
+      groups.push({ enemyId: 'orbital_aa_phalanx', count: Math.min(7, 1 + Math.floor((waveNumber - 23) * 0.3)), interval: 1.85, delay: 5.0, pathIndex: lane(1) });
     }
     if (waveNumber >= 26 && (modeId === 'expert' || modeId === 'gauntlet' || modeId === 'nightmare' || modeId === 'endless')) {
-      groups.push({ enemyId: 'void_stalker', count: 2 + Math.floor((waveNumber - 25) * 0.4), interval: 1.8, delay: 6, pathIndex: lane(1) });
+      groups.push({ enemyId: 'void_stalker', count: Math.min(10, 2 + Math.floor((waveNumber - 25) * 0.38)), interval: 1.65, delay: 5.5, pathIndex: lane(1) });
     }
     if (waveNumber >= 28 && (modeId === 'gauntlet' || modeId === 'nightmare' || modeId === 'endless')) {
-      groups.push({ enemyId: 'calamity_titan', count: 1 + Math.floor((waveNumber - 27) * 0.35), interval: 2.6, delay: 7, pathIndex: 0 });
+      groups.push({ enemyId: 'calamity_titan', count: Math.min(7, 1 + Math.floor((waveNumber - 27) * 0.32)), interval: 2.35, delay: 6.2, pathIndex: 0 });
+    }
+
+    if (isHeavyAirRaidWave) {
+      groups.push({ enemyId: 'flying_drone', count: 12, interval: 0.55, delay: 1.0, pathIndex: 0 });
+      groups.push({ enemyId: 'heavy_flyer', count: 6, interval: 1.15, delay: 2.5, pathIndex: lane(1) });
+      groups.push({ enemyId: 'sky_hunter_drone', count: 5, interval: 1.1, delay: 3.0, pathIndex: 0 });
     }
   }
 
-  // Standardized Wave 25 (Sub-Boss) & Wave 30 (Final Boss) checkpoints (Gauntlet also rushes W20 Sub-Boss + Dual W30 Apex)
   let bossAnnouncement: string | undefined;
 
-  if (modeId === 'gauntlet') {
+  if (modeId === 'easy') {
+    if (waveNumber === 18) {
+      groups.push({ enemyId: 'boss_plague_hound', count: 1, interval: 1, delay: 4.5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 18 — FINAL BOSS: Plague Enforcer!';
+    }
+  } else if (modeId === 'intermediate') {
+    if (waveNumber === 18) {
+      groups.push({ enemyId: 'boss_plague_hound', count: 1, interval: 1, delay: 4.5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 18 — MINI-BOSS APPROACHING: Plague Enforcer!';
+    } else if (waveNumber === 22) {
+      groups.push({ enemyId: 'boss_plague_doctor', count: 1, interval: 1, delay: 5.0, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 22 — FINAL BOSS: Revived Plague Doctor!';
+    }
+  } else if (modeId === 'elite') {
+    if (waveNumber === 23) {
+      groups.push({ enemyId: 'boss_plague_doctor', count: 1, interval: 1, delay: 4.5, pathIndex: 0 });
+      groups.push({ enemyId: 'boss_eradicator_mk2', count: 1, interval: 1, delay: 8.5, pathIndex: lane(1) });
+      bossAnnouncement = 'WAVE 23 — DUAL BOSSES: Revived Plague Doctor & Eradicator MK II!';
+    } else if (waveNumber === 25) {
+      groups.push({ enemyId: 'boss_eradicator_mk2', count: 1, interval: 1, delay: 5.0, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 25 — FINAL BOSS: Eradicator MK II!';
+    }
+  } else if (modeId === 'expert') {
+    if (waveNumber === 20) {
+      groups.push({ enemyId: 'boss_air_raid_ace', count: 1, interval: 1, delay: 5.0, pathIndex: lane(1) });
+      bossAnnouncement = 'WAVE 20 — AIR RAID SIEGE: Sky-Valkyrie Air Boss!';
+    } else if (waveNumber === 26) {
+      groups.push({ enemyId: 'boss_trio_fast', count: 1, interval: 1, delay: 3.5, pathIndex: 0 });
+      groups.push({ enemyId: 'boss_trio_tank', count: 1, interval: 1, delay: 6.5, pathIndex: lane(1) });
+      groups.push({ enemyId: 'boss_air_sniper', count: 1, interval: 1, delay: 8.5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 26 — 3-BOSS TRIO: Vanguard Sprinter, Bastion Juggernaut & Orbital Deadeye Sniper!';
+    } else if (waveNumber === 32) {
+      groups.push({ enemyId: 'boss_apex_predator', count: 1, interval: 1, delay: 5.5, pathIndex: 0 });
+      bossAnnouncement = 'WAVE 32 — FINAL BOSS: Apex Predator!';
+    }
+  } else if (modeId === 'gauntlet') {
     if (waveNumber === 20) {
       groups.push({ enemyId: 'boss_eradicator_mk2', count: 1, interval: 1, delay: 4.5, pathIndex: 0 });
-      bossAnnouncement = 'GAUNTLET W20 — BOSS RUSH I: ERADICATOR MK II!';
+      bossAnnouncement = 'GAUNTLET W20 — BOSS RUSH I: Eradicator MK II!';
     } else if (waveNumber === 25) {
-      groups.push({ enemyId: 'boss_apex_predator', count: 1, interval: 1, delay: 5, pathIndex: 0 });
-      bossAnnouncement = 'GAUNTLET W25 — BOSS RUSH II: APEX PREDATOR!';
-    } else if (waveNumber === 30) {
+      groups.push({ enemyId: 'boss_air_raid_ace', count: 1, interval: 1, delay: 5.0, pathIndex: lane(1) });
+      bossAnnouncement = 'GAUNTLET W25 — AIR RAID BOSS RUSH II: Sky-Valkyrie Air Boss!';
+    } else if (waveNumber === 32) {
+      groups.push({ enemyId: 'boss_trio_fast', count: 1, interval: 1, delay: 3.5, pathIndex: 0 });
+      groups.push({ enemyId: 'boss_trio_tank', count: 1, interval: 1, delay: 6.5, pathIndex: lane(1) });
+      groups.push({ enemyId: 'boss_air_sniper', count: 1, interval: 1, delay: 8.5, pathIndex: 0 });
+      bossAnnouncement = 'GAUNTLET W32 — 3-BOSS TRIO RUSH: Sprinter, Juggernaut & Air Sniper!';
+    } else if (waveNumber === 38) {
       groups.push({ enemyId: 'boss_apex_predator', count: 1, interval: 1, delay: 4.5, pathIndex: 0 });
       groups.push({ enemyId: 'boss_calamity_sovereign', count: 1, interval: 1, delay: 8.5, pathIndex: lane(1) });
-      bossAnnouncement = 'GAUNTLET W30 — DUAL APEX FINAL BOSS: APEX PREDATOR & CALAMITY SOVEREIGN!';
+      bossAnnouncement = 'GAUNTLET W38 — DUAL FINAL BOSS: Apex Predator & Calamity Sovereign!';
     }
-  } else if (modeId !== 'endless') {
-    if (waveNumber === 25) {
-      const subBossMap: Partial<Record<GameModeId, string>> = {
-        easy: 'boss_plague_hound',
-        intermediate: 'boss_plague_hound',
-        elite: 'boss_plague_doctor',
-        expert: 'boss_eradicator_mk2',
-        nightmare: 'boss_apex_predator',
-      };
-      const subId = subBossMap[modeId] ?? 'boss_plague_doctor';
-      groups.push({ enemyId: subId, count: 1, interval: 1, delay: 5, pathIndex: 0 });
-      bossAnnouncement = `WAVE 25 — SUB-BOSS APPROACHING: ${ENEMY_ARCHETYPES[subId].name}!`;
+  } else if (modeId === 'nightmare') {
+    if (waveNumber === 20) {
+      groups.push({ enemyId: 'boss_air_raid_ace', count: 1, interval: 1, delay: 5.0, pathIndex: lane(1) });
+      bossAnnouncement = 'NIGHTMARE W20 — AIR RAID SIEGE I: Sky-Valkyrie Air Boss!';
+    } else if (waveNumber === 25) {
+      groups.push({ enemyId: 'boss_trio_fast', count: 1, interval: 1, delay: 3.5, pathIndex: 0 });
+      groups.push({ enemyId: 'boss_trio_tank', count: 1, interval: 1, delay: 6.5, pathIndex: lane(1) });
+      groups.push({ enemyId: 'boss_air_sniper', count: 1, interval: 1, delay: 8.5, pathIndex: 0 });
+      bossAnnouncement = 'NIGHTMARE W25 — 3-BOSS TRIO: Vanguard Sprinter, Bastion Juggernaut & Air Sniper!';
     } else if (waveNumber === 30) {
-      const bossMap: Partial<Record<GameModeId, string>> = {
-        easy: 'boss_plague_hound',
-        intermediate: 'boss_plague_doctor',
-        elite: 'boss_eradicator_mk2',
-        expert: 'boss_apex_predator',
-        nightmare: 'boss_calamity_sovereign',
-      };
-      const bId = bossMap[modeId] ?? 'boss_calamity_sovereign';
-      groups.push({ enemyId: bId, count: 1, interval: 1, delay: 5.5, pathIndex: 0 });
-      bossAnnouncement = `WAVE 30 — FINAL BOSS: ${ENEMY_ARCHETYPES[bId].name}!`;
+      groups.push({ enemyId: 'boss_air_raid_ace', count: 1, interval: 1, delay: 4.5, pathIndex: lane(1) });
+      bossAnnouncement = 'NIGHTMARE W30 — AIR RAID SIEGE II: Sky-Valkyrie Air Boss!';
+    } else if (waveNumber === 35) {
+      groups.push({ enemyId: 'boss_plague_doctor', count: 1, interval: 1, delay: 4.0, pathIndex: 0 });
+      groups.push({ enemyId: 'boss_eradicator_mk2', count: 2, interval: 5.5, delay: 6.5, pathIndex: lane(1) });
+      bossAnnouncement = 'NIGHTMARE W35 — SCALED ELITE BOSS WAVE!';
+    } else if (waveNumber === 38) {
+      groups.push({ enemyId: 'boss_apex_predator', count: 2, interval: 6.0, delay: 4.5, pathIndex: 0 });
+      bossAnnouncement = 'NIGHTMARE W38 — SCALED EXPERT BOSS WAVE: Dual Apex Predators!';
+    } else if (waveNumber >= 42 && waveNumber <= 44) {
+      bossAnnouncement = `NIGHTMARE W${waveNumber} — HEAVY AIR RAID SIEGE (${waveNumber - 41}/4)!`;
+    } else if (waveNumber === 45) {
+      groups.push({ enemyId: 'boss_air_raid_ace', count: 1, interval: 1, delay: 4.5, pathIndex: lane(1) });
+      bossAnnouncement = 'NIGHTMARE W45 — HEAVY AIR RAID CLIMAX: Sky-Valkyrie Air Boss!';
+    } else if (waveNumber === 50) {
+      groups.push({ enemyId: 'boss_the_emperor', count: 1, interval: 1, delay: 5.5, pathIndex: 0 });
+      bossAnnouncement = 'NIGHTMARE W50 — SUPREME FINAL BOSS: THE EMPEROR HAS ARRIVED!';
     }
-  } else if (waveNumber >= 25 && waveNumber % 5 === 0) {
-    let endlessBoss = 'boss_plague_doctor';
-    if (waveNumber >= 40) endlessBoss = 'boss_calamity_sovereign';
-    else if (waveNumber >= 35) endlessBoss = 'boss_apex_predator';
-    else if (waveNumber >= 30) endlessBoss = 'boss_eradicator_mk2';
+  } else if (modeId === 'endless' && waveNumber >= 25 && waveNumber % 5 === 0) {
+    if (waveNumber % 25 === 0 && waveNumber >= 50) {
+      groups.push({ enemyId: 'boss_the_emperor', count: 1, interval: 1, delay: 5.5, pathIndex: 0 });
+      bossAnnouncement = `WAVE ${waveNumber} — ENDLESS EMPEROR: THE EMPEROR!`;
+    } else if (waveNumber === 30 || waveNumber === 55) {
+      groups.push({ enemyId: 'boss_trio_fast', count: 1, interval: 1, delay: 3.5, pathIndex: 0 });
+      groups.push({ enemyId: 'boss_trio_tank', count: 1, interval: 1, delay: 6.5, pathIndex: lane(1) });
+      groups.push({ enemyId: 'boss_air_sniper', count: 1, interval: 1, delay: 8.5, pathIndex: 0 });
+      bossAnnouncement = `WAVE ${waveNumber} — ENDLESS 3-BOSS TRIO!`;
+    } else {
+      let endlessBoss = 'boss_plague_doctor';
+      if (waveNumber >= 40) endlessBoss = 'boss_calamity_sovereign';
+      else if (waveNumber >= 35) endlessBoss = 'boss_apex_predator';
+      else if (waveNumber === 20) endlessBoss = 'boss_air_raid_ace';
 
-    const count = waveNumber > 45 ? Math.min(3, Math.floor((waveNumber - 35) / 10)) : 1;
-    groups.push({ enemyId: endlessBoss, count, interval: 4.5, delay: 5.5, pathIndex: 0 });
-    bossAnnouncement =
-      waveNumber === 25
-        ? `WAVE 25 — SUB-BOSS APPROACHING: ${ENEMY_ARCHETYPES[endlessBoss].name}!`
-        : waveNumber === 30
-          ? `WAVE 30 — FINAL BOSS: ${ENEMY_ARCHETYPES[endlessBoss].name}!`
+      const count = waveNumber > 45 ? Math.min(3, Math.floor((waveNumber - 35) / 10)) : 1;
+      groups.push({ enemyId: endlessBoss, count, interval: 4.5, delay: 5.5, pathIndex: 0 });
+      bossAnnouncement =
+        waveNumber === 25
+          ? `WAVE 25 — SUB-BOSS APPROACHING: ${ENEMY_ARCHETYPES[endlessBoss].name}!`
           : `WAVE ${waveNumber} — ENDLESS BOSS: ${ENEMY_ARCHETYPES[endlessBoss].name}!`;
+    }
   }
 
   return {

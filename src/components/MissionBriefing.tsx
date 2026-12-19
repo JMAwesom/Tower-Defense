@@ -86,13 +86,23 @@ export function MissionBriefing({
       return `${kind} · ${z.label}`;
     });
   const bossWaves =
-    title === 'Gauntlet'
-      ? 'Wave 20 & Wave 25 Boss Rush + Dual Final Boss on Wave 30 · Rescues Chief Researcher'
-      : totalWaves === 1
-        ? '12:00 Timed Survival · Escalates every 2:00 until Director Helena descends'
-        : totalWaves > 0
-          ? 'Wave 25 sub-boss & Wave 30 final boss'
-          : 'Bosses from Wave 25';
+    title === 'Easy'
+      ? '18 Waves · Final Boss Plague Enforcer on Wave 18'
+      : title === 'Intermediate'
+        ? '22 Waves · Mini-Boss W18 & Final Boss Plague Doctor on Wave 22'
+        : title === 'Elite'
+          ? '25 Waves · Dual Bosses W23 & Final Boss Eradicator MK II on Wave 25'
+          : title === 'Expert'
+            ? '32 Waves · Air Raid W20, 3-Boss Trio W26 (Shield vs Air Sniper) & Apex Predator W32'
+            : title === 'Gauntlet'
+              ? '38 Waves · Boss Rush W20/W25/W32 & Dual Final Boss on W38 · Rescues Chief Researcher'
+              : title === 'Nightmare'
+                ? '50 Waves · Air Raids (W20/30/42-45), Trio W25, Scaled W35/38 & W50 THE EMPEROR'
+                : totalWaves === 1
+                  ? '12:00 Timed Survival · Escalates every 2:00 until Director Helena descends'
+                  : totalWaves > 0
+                    ? `${totalWaves} Waves · Boss Checkpoints`
+                    : 'Endless Scaling · Bosses & Emperor Rotations from Wave 25';
 
   return (
     <div

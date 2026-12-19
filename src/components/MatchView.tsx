@@ -730,6 +730,14 @@ export const MatchView: React.FC<MatchViewProps> = ({
                 {hud.enemiesRemaining}
               </span>
             </div>
+            {hud.isBreatherWave && (
+              <div
+                className="px-2 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/60 text-emerald-300 font-mono text-[10px] font-bold tracking-wider uppercase"
+                title="Randomized Breather Prep Wave — reduced enemy wave density so you can invest in upgrades and Shield protection."
+              >
+                PREP WAVE — FEWER ENEMIES
+              </div>
+            )}
           </div>
 
           <span className="h-6 w-px bg-slate-800 hidden sm:block" aria-hidden="true" />

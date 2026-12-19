@@ -600,9 +600,14 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
     nukeReticleGroup.add(nukeOuterRing, nukeShrinkRing, nukeFillDisc);
     scene.add(nukeReticleGroup);
 
-    // Pooled Boss Attack Telegraph Warning Rings (2.0s–3.5s telegraphs)
+    // Pooled Boss Attack Telegraph Warning Rings (2.0s–3.5s telegraphs) & Sniper Lock Beams
     const bossTelegraphFillGeo = new THREE.CircleGeometry(1, 32);
     bossTelegraphFillGeo.rotateX(-Math.PI / 2);
+    const sniperBeamGeo = new THREE.CylinderGeometry(0.16, 0.16, 1, 8);
+    const tmpSniperStart = new THREE.Vector3();
+    const tmpSniperEnd = new THREE.Vector3();
+    const tmpSniperDir = new THREE.Vector3();
+    const tmpSniperUp = new THREE.Vector3(0, 1, 0);
     interface BossTelegraphVisual {
       grp: THREE.Group;
       outerRing: THREE.Mesh;
@@ -610,6 +615,8 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
       fillDisc: THREE.Mesh;
       outerMat: THREE.MeshBasicMaterial;
       fillMat: THREE.MeshBasicMaterial;
+      sniperBeam: THREE.Mesh;
+      sniperBeamMat: THREE.MeshBasicMaterial;
     }
     const bossTelegraphPool: BossTelegraphVisual[] = [];
 
@@ -1205,7 +1212,25 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
         grp.add(outerRing, shrinkRing, fillDisc);
         grp.visible = false;
         scene.add(grp);
-        bossTelegraphPool.push({ grp, outerRing, shrinkRing, fillDisc, outerMat, fillMat });
+        const sniperBeamMat = new THREE.MeshBasicMaterial({
+          color: '#EF4444',
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+        });
+        const sniperBeam = new THREE.Mesh(sniperBeamGeo, sniperBeamMat);
+        sniperBeam.visible = false;
+        scene.add(sniperBeam);
+        bossTelegraphPool.push({
+          grp,
+          outerRing,
+          shrinkRing,
+          fillDisc,
+          outerMat,
+          fillMat,
+          sniperBeam,
+          sniperBeamMat,
+        });
       }
       for (let i = 0; i < bossTelegraphPool.length; i++) {
         const btVis = bossTelegraphPool[i];
@@ -1222,8 +1247,26 @@ export const Battlefield3D: React.FC<Battlefield3DProps> = ({
           btVis.outerRing.scale.setScalar(rWorld);
           btVis.shrinkRing.scale.setScalar(rWorld * (1 - frac * 0.85));
           btVis.fillDisc.scale.setScalar(rWorld * 0.96);
+
+          if (bt.isSniperTelegraph && bt.sourceX !== undefined && bt.sourceY !== undefined) {
+            const gySrc = getGroundY(s.map, bt.sourceX, bt.sourceY);
+            tmpSniperStart.set(simToWorldX(bt.sourceX), gySrc + 6.8, simToWorldZ(bt.sourceY));
+            tmpSniperEnd.set(simToWorldX(bt.x), gy + 1.4, simToWorldZ(bt.y));
+            tmpSniperDir.subVectors(tmpSniperEnd, tmpSniperStart);
+            const beamLen = Math.max(0.2, tmpSniperDir.length());
+            tmpSniperDir.normalize();
+            btVis.sniperBeam.visible = true;
+            btVis.sniperBeam.position.copy(tmpSniperStart).addScaledVector(tmpSniperDir, beamLen * 0.5);
+            btVis.sniperBeam.quaternion.setFromUnitVectors(tmpSniperUp, tmpSniperDir);
+            const pulse = 0.7 + (1 - frac) * 0.85 + Math.sin(nowSec * 18) * 0.2;
+            btVis.sniperBeam.scale.set(pulse, beamLen, pulse);
+            btVis.sniperBeamMat.opacity = 0.55 + (1 - frac) * 0.42;
+          } else {
+            btVis.sniperBeam.visible = false;
+          }
         } else {
           btVis.grp.visible = false;
+          btVis.sniperBeam.visible = false;
         }
       }
 
